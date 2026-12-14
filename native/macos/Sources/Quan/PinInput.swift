@@ -4,7 +4,10 @@ import QuanPasteCore
 final class PinDrop: NSView {
   static let types: [NSPasteboard.PasteboardType] = [
     .fileURL, .png, .tiff, .init("public.jpeg"), .init("org.webmproject.webp"),
+    .init("public.heic"), .init("com.compuserve.gif"),
   ]
+  var alternateClick: ((NSEvent) -> Void)?
+  private var trackingButton: Int?
   override init(frame: NSRect) {
     super.init(frame: frame)
     registerForDraggedTypes(Self.types)
@@ -13,11 +16,19 @@ final class PinDrop: NSView {
   required init?(coder: NSCoder) { fatalError() }
   // Remain hit-testable for dragging. Let the status button track ordinary clicks.
   override func mouseDown(with event: NSEvent) { superview?.mouseDown(with: event) }
-  override func rightMouseDown(with event: NSEvent) { superview?.rightMouseDown(with: event) }
-  override func otherMouseDown(with event: NSEvent) { superview?.otherMouseDown(with: event) }
   override func mouseUp(with event: NSEvent) { superview?.mouseUp(with: event) }
-  override func rightMouseUp(with event: NSEvent) { superview?.rightMouseUp(with: event) }
-  override func otherMouseUp(with event: NSEvent) { superview?.otherMouseUp(with: event) }
+  // NSButton does not reliably track secondary clicks if it has no context menu.
+  override func rightMouseDown(with event: NSEvent) { trackingButton = event.buttonNumber }
+  override func otherMouseDown(with event: NSEvent) { trackingButton = event.buttonNumber }
+  override func rightMouseUp(with event: NSEvent) { release(event) }
+  override func otherMouseUp(with event: NSEvent) { release(event) }
+  private func release(_ event: NSEvent) {
+    defer { trackingButton = nil }
+    guard trackingButton == event.buttonNumber,
+      bounds.contains(convert(event.locationInWindow, from: nil))
+    else { return }
+    alternateClick?(event)
+  }
   override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { .copy }
   override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
     app.pinInput(sender.draggingPasteboard, allowText: false) != nil
@@ -26,10 +37,19 @@ final class PinDrop: NSView {
 
 extension Agent {
   @discardableResult func pinInput(_ pb: NSPasteboard, allowText: Bool = true) -> Pin? {
-    if let file = NSURL(from: pb), file.isFileURL, let img = try? Codec.read(file as URL) {
+    if let link = pb.string(forType: .fileURL), let file = URL(string: link),
+      file.isFileURL, let img = try? Codec.read(file)
+    {
       return pin(NSImage(cgImage: img, size: .zero))
     }
-    if let image = NSImage(pasteboard: pb) { return pin(image) }
+    // A browser may advertise a remote URL and also provide raw image bytes.
+    // Use the local representation, never resolve a URL to download the image.
+    for type in PinDrop.types.dropFirst() where pb.types?.contains(type) == true {
+      if let data = pb.data(forType: type), let image = NSImage(data: data), image.isValid {
+        return pin(image)
+      }
+    }
+    if allowText, let image = NSImage(pasteboard: pb) { return pin(image) }
     guard allowText, let s = pb.string(forType: .string), !s.isEmpty else { return nil }
     if s.count == 7, s.first == "#", s.dropFirst().allSatisfy(\.isHexDigit),
       let rgb = Int(s.dropFirst(), radix: 16)

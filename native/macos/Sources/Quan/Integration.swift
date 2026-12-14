@@ -121,7 +121,10 @@ enum StatusGesture: String, CaseIterable {
 
 extension Agent {
   @MainActor @objc func statusClick(_ sender: NSStatusBarButton) {
-    if let event = NSApp.currentEvent,
+    statusClick(sender, event: NSApp.currentEvent)
+  }
+  @MainActor func statusClick(_ sender: NSStatusBarButton, event: NSEvent?) {
+    if let event,
       [.leftMouseUp, .rightMouseUp, .otherMouseUp].contains(event.type),
       let action = StatusGesture.action(button: event.buttonNumber, modifiers: event.modifierFlags)
     {

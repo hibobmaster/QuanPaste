@@ -36,7 +36,12 @@ class Pin: NSView {
   private let controls = NSStackView()
   override var acceptsFirstResponder: Bool { true }
   override func viewDidMoveToWindow() { window?.makeFirstResponder(self) }
+  static func shortcut(_ id: String) -> String {
+    guard let action = LocalBinding.all.first(where: { $0.id == "pin." + id }) else { return "" }
+    return "   " + action.value().label
+  }
   override func mouseEntered(with event: NSEvent) {
+    controls.arrangedSubviews.first?.toolTip = tr("复制", "Copy") + Self.shortcut("copy")
     // Keep very small pins draggable. The context menu remains available at every size.
     controls.isHidden = bounds.width < 64 || bounds.height < 36
   }
@@ -95,7 +100,7 @@ class Pin: NSView {
     controls.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.75).cgColor
     controls.layer?.cornerRadius = 6
     for (name, title, action) in [
-      ("doc.on.doc", tr("复制", "Copy") + "  ⌘C", #selector(copyImage)),
+      ("doc.on.doc", tr("复制", "Copy") + Self.shortcut("copy"), #selector(copyImage)),
       ("xmark", tr("关闭", "Close") + "  Esc", #selector(closePin)),
     ] {
       let button = NSButton(
@@ -190,7 +195,7 @@ class Pin: NSView {
   }
   override func menu(for event: NSEvent) -> NSMenu? {
     let m = NSMenu()
-    m.command(tr("复制", "Copy") + "   ⌘C") { [weak self] in self?.copyImage() }
+    m.command(tr("复制", "Copy") + Self.shortcut("copy")) { [weak self] in self?.copyImage() }
     m.command(tr("复制图片和文件", "Copy image and file")) { [weak self] in
       Task { await self?.copy(to: actionPasteboard, withFile: true) }
     }
@@ -202,8 +207,8 @@ class Pin: NSView {
         }
       }
     }
-    m.command(tr("另存为…", "Save As…") + "   ⌘S") { [weak self] in self?.savePin() }
-    m.command(tr("编辑标注", "Edit") + "   Space") { [weak self] in self?.editPin() }
+    m.command(tr("另存为…", "Save As…") + Self.shortcut("save")) { [weak self] in self?.savePin() }
+    m.command(tr("编辑标注", "Edit") + Self.shortcut("edit")) { [weak self] in self?.editPin() }
     m.command(tr("裁剪", "Crop")) { [weak self] in self?.cropMode = .permanent }
     m.addItem(.separator())
     m.command(tr("识别文字与条码", "Recognize text and codes")) { [weak self] in
@@ -231,7 +236,9 @@ class Pin: NSView {
       app.pinManager.changed()
     }
     m.addItem(.separator())
-    m.command(tr("关闭", "Close") + "   Esc") { [weak self] in self?.closePin() }
+    m.command(tr("关闭", "Close") + Self.shortcut("close") + " / Esc") { [weak self] in
+      self?.closePin()
+    }
     return m
   }
   override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { .copy }

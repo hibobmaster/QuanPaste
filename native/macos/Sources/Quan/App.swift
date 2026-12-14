@@ -73,7 +73,13 @@ class Agent: NSObject {
     status.button?.action = #selector(statusClick(_:))
     status.button?.sendAction(on: [.leftMouseUp, .rightMouseUp, .otherMouseUp])
     status.button?.image = MenuGlyph.image
-    if let button = status.button { button.addSubview(PinDrop(frame: button.bounds)) }
+    if let button = status.button {
+      let drop = PinDrop(frame: button.bounds)
+      drop.alternateClick = { [weak self, weak button] event in
+        if let button { self?.statusClick(button, event: event) }
+      }
+      button.addSubview(drop)
+    }
     var spec = EventTypeSpec(
       eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
     InstallEventHandler(
