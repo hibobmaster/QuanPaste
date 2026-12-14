@@ -37,6 +37,14 @@ final class RecognitionTests: XCTestCase {
       c.draw(cg, in: cg.pixelBounds.offsetBy(dx: 60, dy: 60))
       let result = try await RecognitionService.shared.recognize(c.makeImage()!)
       XCTAssertTrue(result.items.contains { $0.kind == .barcode && $0.value == "QP2026" }, name)
+      XCTAssertEqual(result.codes, "QP2026")
+      let isQR = name == "CIQRCodeGenerator"
+      let matches = SensitiveDetector(enabled: [isQR ? .qr : .code]).masks(
+        in: result, region: CGRect(x: 0, y: 0, width: c.width, height: c.height))
+      let excluded = SensitiveDetector(enabled: [isQR ? .code : .qr]).masks(
+        in: result, region: CGRect(x: 0, y: 0, width: c.width, height: c.height))
+      XCTAssertEqual(matches.count, 1)
+      XCTAssertTrue(excluded.isEmpty)
     }
   }
   func testRecognizeThenSeal() async throws {

@@ -45,6 +45,16 @@ struct SelectionGesture {
           CGPoint(x: $0.x + p.x - anchor.x, y: $0.y + p.y - anchor.y)
         }
       case .resize:
+        if source.tool == .redact, ids.count == 1 {
+          var lo = source.box.origin
+          var hi = CGPoint(x: source.box.maxX, y: source.box.maxY)
+          if anchor.x < rect.midX - rect.width / 4 { lo.x = min(hi.x - 1, lo.x + p.x - anchor.x) }
+          if anchor.x > rect.midX + rect.width / 4 { hi.x = max(lo.x + 1, hi.x + p.x - anchor.x) }
+          if anchor.y < rect.midY - rect.height / 4 { lo.y = min(hi.y - 1, lo.y + p.y - anchor.y) }
+          if anchor.y > rect.midY + rect.height / 4 { hi.y = max(lo.y + 1, hi.y + p.y - anchor.y) }
+          result.points = [lo, hi]
+          break
+        }
         result.points = source.points.map {
           CGPoint(x: pivot.x + ($0.x - pivot.x) * factor, y: pivot.y + ($0.y - pivot.y) * factor)
         }
@@ -75,6 +85,16 @@ extension Editor {
       CGPoint(x: rect.maxX, y: rect.maxY),
     ]
   }
+  func resizingHandles(_ rect: CGRect) -> [CGPoint] {
+    var result = corners(rect)
+    if selectedMarks.count == 1 && selectedMarks[0].tool == .redact {
+      result += [
+        CGPoint(x: rect.midX, y: rect.minY), CGPoint(x: rect.midX, y: rect.maxY),
+        CGPoint(x: rect.minX, y: rect.midY), CGPoint(x: rect.maxX, y: rect.midY),
+      ]
+    }
+    return result
+  }
   func rotationHandle(_ rect: CGRect) -> CGPoint {
     CGPoint(x: rect.midX, y: rect.maxY + 20 * scale)
   }
@@ -89,7 +109,7 @@ extension Editor {
     c.setStrokeColor(NSColor.systemBlue.cgColor)
     c.setLineWidth(scale)
     c.stroke(box)
-    var points = corners(box)
+    var points = resizingHandles(box)
     if selectedMarks.allSatisfy(\.canRotate) {
       let handle = rotationHandle(box)
       c.move(to: CGPoint(x: box.midX, y: box.maxY))
@@ -107,7 +127,7 @@ extension Editor {
   func selectMark(at p: CGPoint, extending: Bool, doubleClick: Bool) -> Bool {
     let box = handles
     var kind = SelectionGesture.Kind.move
-    if !box.isNull, corners(box).contains(where: { $0.distance(p) < 7 * scale }) {
+    if !box.isNull, resizingHandles(box).contains(where: { $0.distance(p) < 7 * scale }) {
       kind = .resize
     } else if !box.isNull, selectedMarks.allSatisfy(\.canRotate),
       rotationHandle(box).distance(p) < 8 * scale
@@ -147,8 +167,10 @@ extension Editor {
       ids.insert(item.id)
     }
     guard !ids.isEmpty else { return }
+    let removingMask = marks.contains { ids.contains($0.id) && $0.tool == .redact }
     session.checkpoint()
     marks.removeAll { ids.contains($0.id) }
     session.selected = []
+    if removingMask { maskInfo = reviewLabel() }
   }
 }

@@ -2,7 +2,7 @@ import AppKit
 import Darwin
 
 enum SensitiveCategory: String, CaseIterable {
-  case phone, email, identity, card, ip, secret, code
+  case phone, email, identity, card, ip, secret, qr, code
   var title: String {
     switch self {
     case .phone: return tr("手机号码", "Phone numbers")
@@ -11,7 +11,8 @@ enum SensitiveCategory: String, CaseIterable {
     case .card: return tr("银行卡号", "Payment card numbers")
     case .ip: return tr("IP 地址", "IP addresses")
     case .secret: return tr("常见密钥格式", "Common secret formats")
-    case .code: return tr("二维码和条形码", "QR codes and barcodes")
+    case .qr: return tr("二维码", "QR codes")
+    case .code: return tr("条形码", "Barcodes")
     }
   }
   static func enabled(_ prefs: UserDefaults = defaults) -> Set<Self> {
@@ -32,7 +33,7 @@ enum SensitiveCategory: String, CaseIterable {
     stack.orientation = .vertical
     stack.alignment = .leading
     stack.spacing = 7
-    stack.setFrameSize(CGSize(width: 320, height: 205))
+    stack.setFrameSize(CGSize(width: 320, height: 236))
     alert.accessoryView = stack
     alert.addButton(withTitle: tr("完成", "Done"))
     alert.addButton(withTitle: tr("取消", "Cancel"))
@@ -112,9 +113,16 @@ struct SensitiveDetector {
     for item in result.items {
       var candidates = [CGRect]()
       if item.kind == .barcode {
-        if enabled.contains(.code) { candidates.append(item.rect) }
+        if enabled.contains(item.isQR ? .qr : .code) { candidates.append(item.rect) }
       } else {
-        for (_, range) in matches(item.value) { candidates.append(item.bounds(of: range)) }
+        let normalized = item.value.precomposedStringWithCompatibilityMapping
+        if !normalized.utf8.elementsEqual(item.value.utf8), !matches(normalized).isEmpty {
+          // Unicode compatibility folding may change string indices. Cover
+          // the observation instead of using a range from another string.
+          candidates.append(item.rect)
+        } else {
+          for (_, range) in matches(item.value) { candidates.append(item.bounds(of: range)) }
+        }
       }
       for rect in candidates where !rect.isEmpty {
         let pad = max(3, ceil(rect.height * 0.15))
@@ -141,7 +149,7 @@ extension Editor {
     maskTask = Task { @MainActor [weak self] in
       do {
         let result = try await RecognitionService.shared.recognize(
-          img, codes: detector.enabled.contains(.code), locations: true)
+          img, codes: !detector.enabled.isDisjoint(with: [.qr, .code]), locations: true)
         let masks = detector.masks(in: result, region: r)
         try Task.checkCancellation()
         guard let self else { return }
@@ -151,8 +159,9 @@ extension Editor {
           tool = .move
           session.selected = []
         }
-        maskInfo = tr(
-          "已遮挡 \(masks.count) 处，请复查并补充", "\(masks.count) masked · Review for missed areas")
+        maskInfo =
+          masks.isEmpty
+          ? tr("未找到新匹配，请检查是否有遗漏", "No new matches. Check for missed areas.") : reviewLabel()
         maskTask = nil
         needsDisplay = true
       } catch {
@@ -163,8 +172,47 @@ extension Editor {
       }
     }
   }
+  var masksInSelection: [Annotation] {
+    marks.filter { $0.tool == .redact && !$0.box.isEmpty && $0.box.intersects(selection ?? full) }
+  }
+  func reviewLabel() -> String {
+    let masks = masksInSelection
+    if masks.isEmpty { return tr("已无实心遮挡，请检查后再输出", "No masks remain. Review before sharing.") }
+    if let index = masks.firstIndex(where: { session.selected.contains($0.id) }) {
+      return tr(
+        "遮挡 \(index+1) / \(masks.count) · Tab 下一处 · 拖动边缘调整",
+        "Mask \(index+1) / \(masks.count) · Tab for next · Drag edges to adjust")
+    }
+    return tr(
+      "已遮挡 \(masks.count) 处 · Tab 逐项检查，请补充遗漏",
+      "\(masks.count) masked · Tab to review · Check for missed areas")
+  }
+  func reviewMask(backwards: Bool) -> Bool {
+    let list = masksInSelection
+    guard !list.isEmpty, draft == nil, moving == nil, initial == nil else { return false }
+    let index = list.firstIndex(where: { session.selected.contains($0.id) }) ?? (backwards ? 0 : -1)
+    let mark = list[(index + (backwards ? -1 : 1) + list.count) % list.count]
+    session.selected = [mark.id]
+    tool = .move
+    if var canvas, !canvas.visiblePixels.contains(mark.box) {
+      canvas.origin = CGPoint(
+        x: canvas.viewport.midX - mark.box.midX / canvas.scale,
+        y: canvas.viewport.midY - mark.box.midY / canvas.scale)
+      canvas.clamp()
+      self.canvas = canvas
+    }
+    maskInfo = reviewLabel()
+    needsDisplay = true
+    return true
+  }
   func drawMaskInfo() {
-    guard let maskInfo else { return }
+    var message = maskInfo
+    if maskTask == nil && (styleTool == .blur || styleTool == .mosaic) {
+      message = tr(
+        "敏感信息请使用黑色遮挡。模糊和马赛克仅改变外观。",
+        "Use solid black for sensitive data. Blur and mosaic are visual effects.")
+    }
+    guard let maskInfo = message else { return }
     let attrs: [NSAttributedString.Key: Any] = [
       .font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: NSColor.white,
     ]

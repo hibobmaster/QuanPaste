@@ -47,3 +47,37 @@ final class SelectionTests: XCTestCase {
     XCTAssertEqual(session.document.annotations.first?.style.width, 3)
   }
 }
+
+extension SelectionTests {
+  @MainActor func testMaskReviewScrollEdgeResizeAndKeyboardNudgeUndo() throws {
+    let image = try XCTUnwrap(RenderPipeline.bitmap(600, 5400)?.makeImage())
+    let first = Annotation(
+      tool: .redact, points: [CGPoint(x: 50, y: 5010), CGPoint(x: 180, y: 5060)])
+    let next = Annotation(
+      tool: .redact, points: [CGPoint(x: 420, y: 350), CGPoint(x: 250, y: 290)])
+    let doc = ImageDocument(source: image, annotations: [first, next])
+    let e = Editor(image, CGRect(x: 0, y: 0, width: 800, height: 600), false, document: doc)
+    XCTAssertTrue(e.reviewMask(backwards: false))
+    XCTAssertEqual(e.session.selected, [first.id])
+    XCTAssertTrue(e.reviewMask(backwards: false))
+    XCTAssertTrue(e.canvas!.visiblePixels.contains(next.box))
+    XCTAssertEqual(e.resizingHandles(e.handles).count, 8)
+    let right = CGPoint(x: e.handles.maxX, y: e.handles.midY)
+    XCTAssertTrue(e.selectMark(at: right, extending: false, doubleClick: false))
+    let changed = try XCTUnwrap(e.moving).apply(to: CGPoint(x: right.x + 60, y: right.y - 42))
+    XCTAssertEqual(changed[1].box.width, next.box.width + 60)
+    XCTAssertEqual(changed[1].box.height, next.box.height)
+    e.moving = nil
+    e.session.nudge(dx: 1, dy: 0, at: 0)
+    e.session.nudge(dx: 1, dy: 0, at: 0.1)
+    XCTAssertEqual(e.marks[1].box.minX, next.box.minX + 2)
+    e.back(false)
+    XCTAssertEqual(e.marks[1], next)
+    XCTAssertTrue(e.reviewMask(backwards: true))
+    XCTAssertEqual(e.session.selected, [next.id])
+    e.deleteSelection()
+    XCTAssertEqual(e.masksInSelection.map(\.id), [first.id])
+    e.back(false)
+    XCTAssertEqual(e.masksInSelection.count, 2)
+  }
+}

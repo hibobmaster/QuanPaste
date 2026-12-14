@@ -277,8 +277,9 @@ class Editor: NSView {
     needsDisplay = true
   }
   func erase(at p: CGPoint) {
-    if let index = marks.lastIndex(where: { $0.hit(p, scale: scale) }) {
-      marks.remove(at: index)
+    if let index = marks.lastIndex(where: { $0.hit(p, scale: session.document.scale) }) {
+      let erased = marks.remove(at: index)
+      if erased.tool == .redact { maskInfo = reviewLabel() }
       needsDisplay = true
     }
   }
@@ -356,7 +357,9 @@ class Editor: NSView {
       dx: min(full.maxX - r.maxX, max(-r.minX, dx)), dy: min(full.maxY - r.maxY, max(-r.minY, dy)))
   }
   func commit() {
+    let addingMask = draft?.tool == .redact
     session.commit()
+    if addingMask { maskInfo = reviewLabel() }
     needsDisplay = true
   }
   override func mouseUp(with e: NSEvent) {
@@ -403,8 +406,8 @@ class Editor: NSView {
     needsDisplay = true
   }
   func back(_ forward: Bool) {
-    maskInfo = nil
     session.back(forward)
+    maskInfo = masked ? reviewLabel() : nil
     needsDisplay = true
   }
   override func flagsChanged(with e: NSEvent) {
@@ -463,6 +466,7 @@ class Editor: NSView {
     switch Int(e.keyCode) {
     case 96: refreshScreen()
     case 48:
+      if reviewMask(backwards: sh) { return }
       guard canvas == nil else { return }
       candidate = (candidate + (sh ? choices.count - 1 : 1)) % choices.count
       selection = nil
@@ -485,6 +489,12 @@ class Editor: NSView {
         cursor.y = min(
           full.height - 1, max(0, cursor.y + (e.keyCode == 125 ? -n : e.keyCode == 126 ? n : 0)))
         pointerInside = true
+        break
+      }
+      if !session.selected.isEmpty {
+        session.nudge(
+          dx: e.keyCode == 123 ? -n : e.keyCode == 124 ? n : 0,
+          dy: e.keyCode == 125 ? -n : e.keyCode == 126 ? n : 0)
         break
       }
       selection = shift(

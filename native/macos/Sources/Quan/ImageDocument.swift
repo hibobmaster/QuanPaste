@@ -29,7 +29,24 @@ final class EditorSession {
   }
   var tool = AnnotationTool.move
   var draft: Annotation?
-  var selected = Set<UUID>() { didSet { lastStyleChange = nil } }
+  var selected = Set<UUID>() {
+    didSet {
+      lastStyleChange = nil
+      lastNudge = nil
+    }
+  }
+  private var lastNudge: TimeInterval?
+  func nudge(dx: CGFloat, dy: CGFloat, at time: TimeInterval = ProcessInfo.processInfo.systemUptime)
+  {
+    guard !selected.isEmpty else { return }
+    if lastNudge.map({ time - $0 > 0.45 }) ?? true { checkpoint() }
+    lastNudge = time
+    for i in document.annotations.indices where selected.contains(document.annotations[i].id) {
+      document.annotations[i].points = document.annotations[i].points.map {
+        CGPoint(x: $0.x + dx, y: $0.y + dy)
+      }
+    }
+  }
   var lastStyleChange: TimeInterval?
   func applyStyle(
     _ style: AnnotationStyle, for tool: AnnotationTool,
@@ -52,6 +69,7 @@ final class EditorSession {
 
   func checkpoint() {
     lastStyleChange = nil
+    lastNudge = nil
     undo.append(document.annotations)
     if undo.count > 100 { undo.removeFirst() }
     redo.removeAll()

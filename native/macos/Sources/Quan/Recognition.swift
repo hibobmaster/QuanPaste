@@ -6,6 +6,7 @@ struct RecognizedItem {
   let kind: Kind
   let value: String
   let rect: CGRect  // image pixels, bottom left origin
+  var isQR = false
   var candidate: VNRecognizedText?
   var tile: CGRect = .zero
   func bounds(of range: Range<String.Index>) -> CGRect {
@@ -16,6 +17,9 @@ struct RecognizedItem {
 }
 struct RecognitionResult {
   var items = [RecognizedItem]()
+  var codes: String {
+    items.filter { $0.kind == .barcode }.map(\.value).filter { !$0.isEmpty }.joined(separator: "\n")
+  }
   var text: String { items.map(\.value).filter { !$0.isEmpty }.joined(separator: "\n") }
   mutating func merge(_ batch: [RecognizedItem]) {
     for item in batch {
@@ -118,7 +122,8 @@ actor RecognitionService {
             batch.append(
               RecognizedItem(
                 kind: .barcode, value: code.payloadStringValue ?? "",
-                rect: Self.pixels(code.boundingBox, tile: rect)))
+                rect: Self.pixels(code.boundingBox, tile: rect),
+                isQR: code.symbology == .qr || code.symbology == .microQR))
           }
         }
         return batch
@@ -137,7 +142,7 @@ actor RecognitionService {
   private var window: NSPanel?
   private var task: Task<Void, Never>?
   private var output: NSTextView?
-  private var result: String?
+  private var result: RecognitionResult?
   func show(_ image: CGImage) {
     close()
     let panel = NSPanel(
@@ -157,12 +162,20 @@ actor RecognitionService {
     text.string = tr("正在本机识别…", "Recognizing on this Mac…")
     let copy = NSButton(title: tr("复制全部", "Copy all"), target: self, action: #selector(copyAll))
     copy.isEnabled = false
-    let stack = NSStackView(views: [scroll, copy])
+    let selected = NSButton(
+      title: tr("复制所选", "Copy selection"), target: self, action: #selector(copySelected))
+    let codes = NSButton(
+      title: tr("复制条码与二维码", "Copy codes"), target: self, action: #selector(copyCodes))
+    selected.isEnabled = false
+    codes.isEnabled = false
+    let buttons = NSStackView(views: [selected, codes, copy])
+    buttons.spacing = 8
+    let stack = NSStackView(views: [scroll, buttons])
     stack.orientation = .vertical
     stack.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
     scroll.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -24).isActive = true
     panel.contentView = stack
-    panel.minSize = CGSize(width: 320, height: 200)
+    panel.minSize = CGSize(width: 410, height: 200)
     panel.center()
     panel.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
@@ -170,19 +183,31 @@ actor RecognitionService {
     output = text
     task = Task {
       do {
-        let value = try await RecognitionService.shared.recognize(image).text
+        let recognized = try await RecognitionService.shared.recognize(image)
         try Task.checkCancellation()
-        result = value
+        result = recognized
+        let value = recognized.text
+        codes.isEnabled = !recognized.codes.isEmpty
+        selected.isEnabled = !value.isEmpty
         text.string = value.isEmpty ? tr("未识别到内容", "No text or codes found") : value
         copy.isEnabled = !value.isEmpty
       } catch { if !Task.isCancelled { text.string = error.localizedDescription } }
     }
   }
-  @objc func copyAll() {
-    guard let result else { return }
+  private func copy(_ value: String?) {
+    guard let value, !value.isEmpty else {
+      NSSound.beep()
+      return
+    }
     actionPasteboard.clearContents()
-    actionPasteboard.setString(result, forType: .string)
+    actionPasteboard.setString(value, forType: .string)
   }
+  @objc func copySelected() {
+    guard let output else { return }
+    copy((output.string as NSString).substring(with: output.selectedRange()))
+  }
+  @objc func copyCodes() { copy(result?.codes) }
+  @objc func copyAll() { copy(result?.text) }
   func close() { window?.close() }
   func windowWillClose(_ notification: Notification) {
     task?.cancel()
