@@ -93,8 +93,8 @@ extension Pin {
       let text = Rules.shared.color(rgb: Int32(card), mode: mode)
       menu.command(tr("显示并复制 ", "Show and copy ") + text) { [weak self] in
         self?.image = Pin.swatch(card, format: mode)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
+        actionPasteboard.clearContents()
+        actionPasteboard.setString(text, forType: .string)
       }
     }
   }

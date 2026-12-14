@@ -65,7 +65,7 @@ class Pin: NSView {
     }
   }
   @objc private func copyImage() {
-    Task { await copy(to: .general) }
+    Task { await copy(to: actionPasteboard) }
   }
   func copy(to pb: NSPasteboard, withFile: Bool = false) async {
     guard let transformed = pixels else { return }
@@ -192,7 +192,7 @@ class Pin: NSView {
     let m = NSMenu()
     m.command(tr("复制", "Copy") + "   ⌘C") { [weak self] in self?.copyImage() }
     m.command(tr("复制图片和文件", "Copy image and file")) { [weak self] in
-      Task { await self?.copy(to: .general, withFile: true) }
+      Task { await self?.copy(to: actionPasteboard, withFile: true) }
     }
     m.command(tr("用外部应用打开", "Open in external app")) { [weak self] in
       guard let img = self?.pixels, let target = ImageTransfer.target() else { return }

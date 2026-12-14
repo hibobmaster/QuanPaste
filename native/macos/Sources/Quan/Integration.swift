@@ -4,8 +4,9 @@ import UniformTypeIdentifiers
 
 /// Only accept composited pixels. Never put a document or a history URL on the pasteboard.
 struct ImageTransfer {
-  static let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
-    "QuanPaste-Transfers", isDirectory: true)
+  static let directory = (VerificationScope.current?.root ?? FileManager.default.temporaryDirectory)
+    .appendingPathComponent(
+      "QuanPaste-Transfers", isDirectory: true)
   let url: URL
   let png: Data
   init(_ image: CGImage, in root: URL = Self.directory) throws {
@@ -42,7 +43,8 @@ struct ImageTransfer {
     guard pb.writeObjects([item]) else { throw CocoaError(.fileWriteUnknown) }
   }
   @MainActor static func copy(
-    _ image: CGImage, size: CGSize = .zero, withFile: Bool = false, to pb: NSPasteboard = .general
+    _ image: CGImage, size: CGSize = .zero, withFile: Bool = false,
+    to pb: NSPasteboard = actionPasteboard
   ) async throws {
     if withFile || defaults.bool(forKey: "copyWithFile") {
       let file = try await Task.detached { try ImageTransfer(image) }.value

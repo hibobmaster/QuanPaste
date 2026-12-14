@@ -5,7 +5,7 @@ import ServiceManagement
 
 let zh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
 func tr(_ cn: String, _ en: String) -> String { zh ? cn : en }
-let defaults = UserDefaults.standard
+let defaults = VerificationScope.current?.preferences ?? UserDefaults.standard
 let app = Agent()
 func alert(_ message: String) {
   let a = NSAlert()
@@ -101,7 +101,7 @@ class Agent: NSObject {
       busy = true
       Task { @MainActor in await capture(n == 3) }
     case 1:
-      pinInput(.general)
+      pinInput(actionPasteboard)
     case 2:
       pinManager.toggleVisibility(pinManager.items)
     case 4: windowsUI.open(true)

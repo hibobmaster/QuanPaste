@@ -524,7 +524,7 @@ class Editor: NSView {
   func colorString(_ rgb: Int32, _ format: Int32? = nil) -> String {
     Rules.shared.color(rgb: rgb, mode: format ?? (colorMode.rgb ? 1 : 0))
   }
-  func copyColor(_ format: Int32? = nil, to pb: NSPasteboard = .general) {
+  func copyColor(_ format: Int32? = nil, to pb: NSPasteboard = actionPasteboard) {
     guard let rgb = pixel(rendered()) else { return }
     if picker, let request = app.interactive?.request {
       let code: Int32 = request.format == "rgb" ? 1 : request.format == "hsl" ? 2 : 0

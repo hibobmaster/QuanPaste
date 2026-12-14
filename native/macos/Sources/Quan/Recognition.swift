@@ -178,8 +178,8 @@ actor RecognitionService {
   }
   @objc func copyAll() {
     guard let result else { return }
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(result, forType: .string)
+    actionPasteboard.clearContents()
+    actionPasteboard.setString(result, forType: .string)
   }
   func close() { window?.close() }
   func windowWillClose(_ notification: Notification) {

@@ -126,7 +126,7 @@ extension Agent {
           let p = pin(NSImage(cgImage: img, size: .zero))
           completion(CommandReply(p.id.uuidString))
         } catch { completion(CommandReply(error: error)) }
-      } else if let p = pinInput(.general) {
+      } else if let p = pinInput(actionPasteboard) {
         completion(CommandReply(p.id.uuidString))
       } else {
         completion(CommandReply(error: CommandFailure.failed))

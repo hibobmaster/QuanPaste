@@ -3,9 +3,13 @@ import CWebP
 import QuanPasteCore
 import UniformTypeIdentifiers
 
-let dataRoot = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+let dataRoot =
+  VerificationScope.current?.root
+  ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
   .appendingPathComponent("QuanPaste")
-let pictures = NSHomeDirectory() + "/Pictures/QuanPaste"
+let pictures =
+  VerificationScope.current?.root.appendingPathComponent("exports").path ?? NSHomeDirectory()
+  + "/Pictures/QuanPaste"
 struct Export {
   var format = defaults.string(forKey: "format") ?? "PNG"
   var quality = defaults.integer(forKey: "quality")

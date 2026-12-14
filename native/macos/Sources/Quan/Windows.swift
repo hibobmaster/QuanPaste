@@ -35,13 +35,13 @@ final class Windows: NSObject, NSWindowDelegate {
       if history { w.identifier = NSUserInterfaceItemIdentifier("QuanPaste.History") }
       w.title = history ? tr("截图历史", "History") : "QuanPaste"
       if history {
-        w.contentView = NSHostingView(rootView: Gallery())
+        w.contentView = NSHostingView(rootView: Gallery().defaultAppStorage(defaults))
         w.contentMinSize = NSSize(width: 680, height: 460)
       } else {
         let host = NSHostingView(
           rootView: Preferences { [weak w] height in
             w?.fitPreferences(height)
-          })
+          }.defaultAppStorage(defaults))
         let initialHeight = host.intrinsicContentSize.height
         host.sizingOptions = []
         w.contentView = host
