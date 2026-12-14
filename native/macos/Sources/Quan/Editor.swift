@@ -4,7 +4,13 @@ import QuanPasteCore
 
 class Editor: NSView {
   let session: EditorSession
-  let screen: CGRect, scale: CGFloat, picker: Bool
+  let screen: CGRect, picker: Bool
+  var canvas: Canvas?
+  var scale: CGFloat { canvas?.scale ?? session.document.scale }
+  var offset: CGPoint { canvas?.origin ?? .zero }
+  var drawingRect: CGRect {
+    CGRect(origin: offset, size: CGSize(width: full.width / scale, height: full.height / scale))
+  }
   var image: CGImage { session.document.source }
   var cursor = CGPoint.zero, start = CGPoint.zero
   var initial: CGRect?
@@ -49,12 +55,15 @@ class Editor: NSView {
   var full: CGRect { CGRect(x: 0, y: 0, width: image.width, height: image.height) }
   override var acceptsFirstResponder: Bool { true }
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-  init(_ img: CGImage, _ frame: CGRect, _ color: Bool, mode: ColorMode = ColorMode()) {
+  init(
+    _ img: CGImage, _ frame: CGRect, _ color: Bool, mode: ColorMode = ColorMode(),
+    document: ImageDocument? = nil
+  ) {
     colorMode = mode
 
     screen = frame
-    scale = CGFloat(img.width) / frame.width
-    session = EditorSession(ImageDocument(source: img, scale: scale))
+    session = EditorSession(
+      document ?? ImageDocument(source: img, scale: CGFloat(img.width) / frame.width))
     picker = color
     super.init(frame: CGRect(origin: .zero, size: frame.size))
     addTrackingArea(
@@ -62,6 +71,12 @@ class Editor: NSView {
         rect: bounds,
         options: [.activeAlways, .mouseMoved, .mouseEnteredAndExited, .inVisibleRect], owner: self,
         userInfo: nil))
+    if let document {
+      canvas = Canvas(image: full.size, frame: bounds, scale: document.scale)
+      selection = document.selection ?? full
+      choices = [full]
+      return
+    }
     let loc = NSEvent.mouseLocation
     cursor = CGPoint(x: (loc.x - frame.minX) * scale, y: (loc.y - frame.minY) * scale)
     pointerInside = frame.contains(loc)
@@ -86,8 +101,8 @@ class Editor: NSView {
   func point(_ e: NSEvent) -> CGPoint {
     let p = e.locationInWindow
     return CGPoint(
-      x: Rules.shared.coordinate(position: p.x, scale: scale, bound: full.width),
-      y: Rules.shared.coordinate(position: p.y, scale: scale, bound: full.height))
+      x: Rules.shared.coordinate(position: p.x - offset.x, scale: scale, bound: full.width),
+      y: Rules.shared.coordinate(position: p.y - offset.y, scale: scale, bound: full.height))
   }
   func detect() {
     candidate = 0
@@ -157,6 +172,7 @@ class Editor: NSView {
   var bar: CGRect {
     let r = selection ?? hover
     let width = min(CGFloat(CaptureTool.all.count) * 34, bounds.width)
+    if canvas != nil { return CGRect(x: bounds.midX - width / 2, y: 50, width: width, height: 38) }
     return CGRect(
       x: max(0, min(bounds.width - width, r.maxX / scale - width)),
       y: r.minY / scale > 48 ? r.minY / scale - 44 : min(bounds.height - 40, r.maxY / scale + 6),
@@ -175,7 +191,7 @@ class Editor: NSView {
     if draft?.tool == .polyline, let n = draft?.points.count, n > 1 {
       draft?.points[n - 1] = cursor
     }
-    if selection == nil { detect() }
+    if selection == nil && canvas == nil { detect() }
     needsDisplay = true
   }
   override func mouseDown(with e: NSEvent) {
@@ -192,6 +208,11 @@ class Editor: NSView {
       if pressStyle(at: e.locationInWindow) { return }
       if let i = button(at: e.locationInWindow) {
         performTool(i)
+        return
+      }
+      if let canvas,
+        !canvas.viewport.contains(e.locationInWindow) || !drawingRect.contains(e.locationInWindow)
+      {
         return
       }
       if tool != .move && r.contains(start) {
@@ -236,6 +257,7 @@ class Editor: NSView {
         resizing = !r.insetBy(dx: 6 * scale, dy: 6 * scale).contains(start)
         return
       }
+      if canvas != nil { return }
       marks = []
       session.undo = []
       session.redo = []
@@ -256,6 +278,20 @@ class Editor: NSView {
     }
   }
   override func scrollWheel(with e: NSEvent) {
+    if var canvas, e.locationInWindow.y >= canvas.viewport.minY {
+      if e.modifierFlags.contains(.command) {
+        canvas.zoom(
+          by: exp(max(-0.25, min(0.25, e.scrollingDeltaY * 0.03))), at: e.locationInWindow)
+      } else {
+        let factor: CGFloat = e.hasPreciseScrollingDeltas ? 1 : 18
+        canvas.origin.y -= e.scrollingDeltaY * factor
+        canvas.origin.x += e.scrollingDeltaX * factor
+        canvas.clamp()
+      }
+      self.canvas = canvas
+      needsDisplay = true
+      return
+    }
     if selection == nil, !picker, !choices.isEmpty, e.scrollingDeltaY != 0 {
       candidate = (candidate + (e.scrollingDeltaY > 0 ? choices.count - 1 : 1)) % choices.count
       needsDisplay = true
@@ -389,6 +425,7 @@ class Editor: NSView {
     switch Int(e.keyCode) {
     case 96: refreshScreen()
     case 48:
+      guard canvas == nil else { return }
       candidate = (candidate + (sh ? choices.count - 1 : 1)) % choices.count
       selection = nil
     case 36, 76: finish(.copy)
@@ -422,7 +459,7 @@ class Editor: NSView {
       y: max(0, min(full.height - 1, full.height - 1 - floor(cursor.y))), width: 1, height: 1)
   }
   var canSample: Bool {
-    pointerInside && highlighted == nil
+    canvas == nil && pointerInside && highlighted == nil
       && !styleLayout().contains(where: {
         $0.1.contains(CGPoint(x: cursor.x / scale, y: cursor.y / scale))
       })
@@ -528,13 +565,24 @@ class Editor: NSView {
       NSColor.darkGray.setFill()
       bounds.fill()
     }
-    c.draw(source, in: bounds)
+    if let canvas {
+      NSColor(white: 0.11, alpha: 1).setFill()
+      bounds.fill()
+      c.saveGState()
+      c.clip(to: canvas.viewport)
+      if board == .clear {
+        NSColor.darkGray.setFill()
+        drawingRect.fill()
+      }
+    }
+    c.draw(source, in: drawingRect)
     let attrs: [NSAttributedString.Key: Any] = [
       .foregroundColor: NSColor.white,
       .font: NSFont.monospacedSystemFont(ofSize: 14, weight: .medium),
     ]
     let r = selection ?? hover
-    let box = r.applying(CGAffineTransform(scaleX: 1 / scale, y: 1 / scale))
+    let box = r.applying(CGAffineTransform(scaleX: 1 / scale, y: 1 / scale)).offsetBy(
+      dx: offset.x, dy: offset.y)
     if !picker {
       c.addRect(bounds)
       c.addRect(box)
@@ -557,6 +605,7 @@ class Editor: NSView {
         at: CGPoint(x: label.minX + 5, y: label.minY + 4), withAttributes: attrs)
     }
     drawHandles(c)
+    if canvas != nil { c.restoreGState() }
     drawColor(source, c)
     if barVisible {
       drawStyles()

@@ -135,7 +135,9 @@ extension Editor {
         case .copy, .pin:
           let display = NSImage(
             cgImage: img,
-            size: NSSize(width: CGFloat(img.width) / scale, height: CGFloat(img.height) / scale))
+            size: NSSize(
+              width: CGFloat(img.width) / session.document.scale,
+              height: CGFloat(img.height) / session.document.scale))
           if action == .copy {
             NSPasteboard.general.clearContents()
             guard NSPasteboard.general.writeObjects([display]) else {
@@ -144,7 +146,8 @@ extension Editor {
           } else {
             let inset = CGFloat(frameStyle.padding)
             let point = CGPoint(x: rect.minX - inset, y: rect.minY - inset)
-            app.pin(display, at: session.document.screenPoint(point, in: screen))
+            app.pin(
+              display, at: canvas == nil ? session.document.screenPoint(point, in: screen) : nil)
           }
         }
         if let displayID { CaptureRegion(display: displayID, rect: rect, scale: scale).save() }

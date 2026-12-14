@@ -1,0 +1,52 @@
+import AppKit
+import XCTest
+
+@testable import Quan
+
+final class ScrollTests: XCTestCase {
+  func testModesAndEnd() {
+    var auto = ScrollRun(automatic: true)
+    XCTAssertEqual(auto.consume(.duplicate), .wait)
+    XCTAssertEqual(auto.consume(.duplicate), .wait)
+    XCTAssertEqual(auto.consume(.duplicate), .manual)
+    XCTAssertFalse(auto.automatic)
+    XCTAssertEqual(auto.consume(.duplicate), .wait)
+    XCTAssertEqual(auto.consume(.accepted(56)), .preview)
+    XCTAssertEqual(auto.consume(.uncertain), .pause)
+    auto = ScrollRun(automatic: true)
+    XCTAssertEqual(auto.consume(.accepted(60)), .preview)
+    for _ in 0..<2 { _ = auto.consume(.duplicate) }
+    XCTAssertEqual(auto.consume(.duplicate), .finish)
+    XCTAssertEqual(auto.consume(.limit), .limit)
+  }
+  func testCanvasIsIndependentOfLongImage() {
+    onMain {
+      _ = NSApplication.shared
+      let area = CGRect(x: 0, y: 0, width: 800, height: 600)
+      let source = RenderPipeline.bitmap(400, 24000)!.makeImage()!
+      let e = Editor(source, area, false, document: ImageDocument(source: source, scale: 2))
+      XCTAssertEqual(e.selection, source.pixelBounds)
+      XCTAssertTrue(area.contains(e.bar))
+      XCTAssertEqual(e.drawingRect.maxY, e.canvas!.viewport.maxY)
+      let p = e.canvas!.viewport.center
+      let before = e.canvas!.point(p)
+      e.canvas?.zoom(by: 2, at: p)
+      XCTAssertEqual(e.canvas!.point(p), before)
+      XCTAssertEqual(e.session.document.scale, 2)
+      XCTAssertEqual(e.scale, 1)
+      XCTAssertEqual(e.crop()?.height, 24000)
+    }
+  }
+  func testFrameAssembly() async {
+    let a = FrameAssembler()
+    let image = RenderPipeline.bitmap(100, 200)!.makeImage()!
+    let ready = await a.start(image)
+    let duplicate = await a.append(image)
+    let preview = await a.preview()
+    XCTAssertTrue(ready)
+    XCTAssertEqual(duplicate, .duplicate)
+    XCTAssertEqual(preview.1, 200)
+    XCTAssertEqual(preview.2, 1)
+    XCTAssertFalse(preview.3)
+  }
+}

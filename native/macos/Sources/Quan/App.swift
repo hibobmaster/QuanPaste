@@ -38,6 +38,7 @@ class Agent: NSObject {
   var panels = [Panel]()
   var pins = [Panel]()
   let hotkeys = HotKeyManager()
+  var scrolling: ScrollController?
   let captureSession = CaptureSession()
   var busy = false
   let windowsUI = Windows()

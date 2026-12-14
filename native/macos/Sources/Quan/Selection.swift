@@ -84,6 +84,7 @@ extension Editor {
     guard !box.isNull else { return }
     c.saveGState()
     defer { c.restoreGState() }
+    c.translateBy(x: offset.x, y: offset.y)
     c.scaleBy(x: 1 / scale, y: 1 / scale)
     c.setStrokeColor(NSColor.systemBlue.cgColor)
     c.setLineWidth(scale)
