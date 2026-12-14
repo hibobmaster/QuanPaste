@@ -193,6 +193,9 @@ class Pin: NSView {
     m.command(tr("编辑标注", "Edit") + "   Space") { [weak self] in self?.editPin() }
     m.command(tr("裁剪", "Crop")) { [weak self] in self?.cropMode = .permanent }
     m.addItem(.separator())
+    m.command(tr("识别文字与条码", "Recognize text and codes")) { [weak self] in
+      if let img = self?.pixels { RecognitionPanel.shared.show(img) }
+    }
     cardMenu(m)
     appearanceMenu(m)
     app.pinManager.addCommands(to: m, for: self)

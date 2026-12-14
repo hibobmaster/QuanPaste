@@ -1,0 +1,193 @@
+import AppKit
+import Vision
+
+struct RecognizedItem {
+  enum Kind { case text, barcode }
+  let kind: Kind
+  let value: String
+  let rect: CGRect  // image pixels, bottom left origin
+  var candidate: VNRecognizedText?
+  var tile: CGRect = .zero
+  func bounds(of range: Range<String.Index>) -> CGRect {
+    guard let candidate, let box = try? candidate.boundingBox(for: range) else { return rect }
+    let result = RecognitionService.pixels(box.boundingBox, tile: tile)
+    return result.isEmpty ? rect : result
+  }
+}
+struct RecognitionResult {
+  var items = [RecognizedItem]()
+  var text: String { items.map(\.value).filter { !$0.isEmpty }.joined(separator: "\n") }
+  mutating func merge(_ batch: [RecognizedItem]) {
+    for item in batch {
+      if let i = items.lastIndex(where: { other in
+        guard other.kind == item.kind, other.rect.intersects(item.rect) else { return false }
+        let overlap = other.rect.intersection(item.rect)
+        return overlap.width * overlap.height > 0.55
+          * min(item.rect.width * item.rect.height, other.rect.width * other.rect.height)
+      }) {
+        if item.value.count > items[i].value.count { items[i] = item }
+      } else {
+        items.append(item)
+      }
+    }
+  }
+  mutating func order() {
+    items.sort { $0.rect.maxY > $1.rect.maxY }
+    var line = [RecognizedItem]()
+    var sorted = [RecognizedItem]()
+    for item in items {
+      if let first = line.first,
+        abs(first.rect.midY - item.rect.midY) > min(first.rect.height, item.rect.height) * 0.55
+      {
+        sorted += line.sorted { $0.rect.minX < $1.rect.minX }
+        line = []
+      }
+      line.append(item)
+    }
+    items = sorted + line.sorted { $0.rect.minX < $1.rect.minX }
+  }
+}
+
+actor RecognitionService {
+  static let shared = RecognitionService()
+  private var foreground = 0
+  static func pixels(_ normalized: CGRect, tile: CGRect) -> CGRect {
+    normalized.applying(CGAffineTransform(scaleX: tile.width, y: tile.height)).offsetBy(
+      dx: tile.minX, dy: tile.minY
+    ).integral.intersection(tile)
+  }
+  static func tiles(_ bounds: CGRect) -> [CGRect] {
+    var result = [CGRect]()
+    let edge: CGFloat = 3072
+    let overlap: CGFloat = 320
+    var y = bounds.maxY
+    while y > 0 {
+      let height = min(edge, y)
+      var x: CGFloat = 0
+      while x < bounds.width {
+        let width = min(edge, bounds.width - x)
+        result.append(CGRect(x: x, y: y - height, width: width, height: height))
+        if x + width >= bounds.width { break }
+        x += width - overlap
+      }
+      if y <= height { break }
+      y -= height - overlap
+    }
+    return result
+  }
+  func recognize(
+    _ image: CGImage, background: Bool = false, codes: Bool = true, locations: Bool = false
+  ) async throws -> RecognitionResult {
+    if !background { foreground += 1 }
+    defer { if !background { foreground -= 1 } }
+    var result = RecognitionResult()
+    for rect in Self.tiles(image.pixelBounds) {
+      while background && foreground > 0 { try await Task.sleep(for: .milliseconds(20)) }
+      try Task.checkCancellation()
+      let batch = try autoreleasepool { () throws -> [RecognizedItem] in
+        let top = CGRect(
+          x: rect.minX, y: CGFloat(image.height) - rect.maxY, width: rect.width, height: rect.height
+        )
+        guard let tile = image.cropping(to: top) else { throw CocoaError(.fileReadCorruptFile) }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        let supported = try request.supportedRecognitionLanguages()
+        request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US"].filter {
+          supported.contains($0)
+        }
+        request.usesLanguageCorrection = false
+        request.minimumTextHeight = 0.003
+        let barcodes = VNDetectBarcodesRequest()
+        let requests: [VNRequest] = codes ? [request, barcodes] : [request]
+        try VNImageRequestHandler(cgImage: tile, orientation: .up, options: [:]).perform(requests)
+        var batch = [RecognizedItem]()
+        for observation in request.results ?? [] {
+          guard let candidate = observation.topCandidates(1).first, !candidate.string.isEmpty else {
+            continue
+          }
+          batch.append(
+            RecognizedItem(
+              kind: .text, value: candidate.string,
+              rect: Self.pixels(observation.boundingBox, tile: rect),
+              candidate: locations ? candidate : nil, tile: rect))
+        }
+        if codes {
+          for code in barcodes.results ?? [] {
+            batch.append(
+              RecognizedItem(
+                kind: .barcode, value: code.payloadStringValue ?? "",
+                rect: Self.pixels(code.boundingBox, tile: rect)))
+          }
+        }
+        return batch
+      }
+      try Task.checkCancellation()
+      result.merge(batch)
+      await Task.yield()
+    }
+    result.order()
+    return result
+  }
+}
+
+@MainActor final class RecognitionPanel: NSObject, NSWindowDelegate {
+  static let shared = RecognitionPanel()
+  private var window: NSPanel?
+  private var task: Task<Void, Never>?
+  private var output: NSTextView?
+  private var result: String?
+  func show(_ image: CGImage) {
+    close()
+    let panel = NSPanel(
+      contentRect: CGRect(x: 0, y: 0, width: 500, height: 350),
+      styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+    panel.isReleasedWhenClosed = false
+    panel.title = tr("本地文字与条码识别", "Local text and barcode recognition")
+    panel.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
+    panel.delegate = self
+    panel.hidesOnDeactivate = false
+    let scroll = NSTextView.scrollableTextView()
+    let text = scroll.documentView as! NSTextView
+    text.isEditable = false
+    text.isSelectable = true
+    text.textContainerInset = NSSize(width: 12, height: 12)
+    text.font = .systemFont(ofSize: 15)
+    text.string = tr("正在本机识别…", "Recognizing on this Mac…")
+    let copy = NSButton(title: tr("复制全部", "Copy all"), target: self, action: #selector(copyAll))
+    copy.isEnabled = false
+    let stack = NSStackView(views: [scroll, copy])
+    stack.orientation = .vertical
+    stack.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
+    scroll.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -24).isActive = true
+    panel.contentView = stack
+    panel.minSize = CGSize(width: 320, height: 200)
+    panel.center()
+    panel.makeKeyAndOrderFront(nil)
+    NSApp.activate(ignoringOtherApps: true)
+    window = panel
+    output = text
+    task = Task {
+      do {
+        let value = try await RecognitionService.shared.recognize(image).text
+        try Task.checkCancellation()
+        result = value
+        text.string = value.isEmpty ? tr("未识别到内容", "No text or codes found") : value
+        copy.isEnabled = !value.isEmpty
+      } catch { if !Task.isCancelled { text.string = error.localizedDescription } }
+    }
+  }
+  @objc func copyAll() {
+    guard let result else { return }
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(result, forType: .string)
+  }
+  func close() { window?.close() }
+  func windowWillClose(_ notification: Notification) {
+    task?.cancel()
+    task = nil
+    output?.string = ""
+    output = nil
+    result = nil
+    window = nil
+  }
+}

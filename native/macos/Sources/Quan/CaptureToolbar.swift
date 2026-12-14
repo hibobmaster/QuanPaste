@@ -3,7 +3,7 @@ import AppKit
 struct CaptureTool {
   enum Action: Equatable {
     case draw(AnnotationTool)
-    case scroll, quick, region, undo, redo, pin, save, copy, cancel
+    case recognize, scroll, quick, region, undo, redo, pin, save, copy, cancel
   }
   let action: Action
   var tool: AnnotationTool? {
@@ -53,6 +53,7 @@ struct CaptureTool {
       "point.topleft.down.to.point.bottomright.curvepath", "D"),
     CaptureTool(.draw(.rounded), "圆角矩形", "Rounded rectangle", "rectangle.roundedtop", "U"),
     CaptureTool(.draw(.loupe), "放大标注", "Magnify", "plus.magnifyingglass", "G"),
+    CaptureTool(.recognize, "识别文字与条码", "Recognize text and codes", "text.viewfinder", "K"),
     CaptureTool(.scroll, "滚动长截图", "Scrolling capture", "scroll", "J"),
     CaptureTool(.region, "选区尺寸与比例", "Dimensions and aspect ratio", "aspectratio", "I"),
     CaptureTool(.quick, "快速保存", "Quick save", "bolt", "S", [.shift, .command]),
@@ -98,6 +99,7 @@ extension Editor {
     if draft?.tool == .polyline { finishPolyline() }
     switch CaptureTool.all[i].action {
     case .quick: finish(.quick)
+    case .recognize: if let image = crop() { RecognitionPanel.shared.show(image) }
     case .scroll: startScroll()
     case .region: regionMenu()
     case .undo: back(false)

@@ -18,7 +18,7 @@ final class Thumbnails: ObservableObject {
   }
 }
 
-enum ShotCommand { case preview, copy, pin, save, webp, delete }
+enum ShotCommand { case recognize, preview, copy, pin, save, webp, delete }
 struct Gallery: View {
   let store: Store
   @StateObject private var thumbs: Thumbnails
@@ -224,6 +224,10 @@ struct Gallery: View {
       do {
         let image = try await store.load(id)
         try Task.checkCancellation()
+        if command == .recognize {
+          RecognitionPanel.shared.show(image)
+          return
+        }
         if command == .save || command == .webp {
           var config = Export()
           if command == .webp { config.format = "WEBP" }
@@ -250,6 +254,7 @@ struct Gallery: View {
 struct ShotActions: View {
   let action: (ShotCommand) -> Void
   var body: some View {
+    Button(tr("识别文字与条码", "Recognize text and codes")) { action(.recognize) }
     Button(tr("预览", "Preview")) { action(.preview) }
     Button(tr("复制", "Copy")) { action(.copy) }
     Button(tr("贴图", "Pin")) { action(.pin) }

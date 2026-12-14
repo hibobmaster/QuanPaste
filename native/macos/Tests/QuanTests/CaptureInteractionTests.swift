@@ -67,6 +67,13 @@ final class CaptureInteractionTests: XCTestCase {
   func testToolbarMappings() {
     onMain {
       let e = editor()
+      XCTAssertTrue(e.toolbarIndices.contains(-1))
+      for (slot, index) in e.toolbarIndices.enumerated() {
+        let p = CGPoint(x: e.bar.minX + (CGFloat(slot) + 0.5) * e.cellWidth, y: e.bar.midY)
+        XCTAssertEqual(e.button(at: p), index)
+      }
+      e.setFrameSize(NSSize(width: 1280, height: 800))
+      XCTAssertEqual(e.toolbarIndices, Array(CaptureTool.all.indices))
       XCTAssertEqual(Set(CaptureTool.all.compactMap(\.tool)), Set(AnnotationTool.allCases))
       for (i, item) in CaptureTool.all.enumerated() {
         XCTAssertNotNil(
