@@ -88,7 +88,13 @@ private final class ScrollFixture: NSView {
 }
 
 extension WorkflowCheck {
-  static func liveScroll(automatic: Bool) async throws {
+  enum ScrollCheck: String {
+    case manual = "manual (fixture-driven)"
+    case simulated = "automatic loop (simulated input, no event posting)"
+    case automatic = "automatic (system events)"
+  }
+  static func liveScroll(_ mode: ScrollCheck) async throws {
+    let automatic = mode != .manual
     guard let display = NSScreen.screens.first else { throw Failure("No display") }
     let layout = FixtureLayout(display)
     let child = Process()
@@ -115,10 +121,27 @@ extension WorkflowCheck {
     }
     try require(target?.selection == layout.region, "Active window selection")
     app.end()
-    let model = ScrollController(display: display, rect: layout.region)
+    var advances = 0
+    let controlled = ScrollDriver(
+      available: { target, point in
+        child.isRunning && target.pid == child.processIdentifier && ScrollTarget.at(point) == target
+      },
+      advance: { target, point, distance in
+        guard child.isRunning, target.pid == child.processIdentifier,
+          ScrollTarget.at(point) == target,
+          Int(CGFloat(distance) * layout.scale) == layout.step
+        else { return false }
+        advances += 1
+        do {
+          try pipe.fileHandleForWriting.write(contentsOf: Data([UInt8(min(3, advances))]))
+          return true
+        } catch { return false }
+      })
+    let model = ScrollController(
+      display: display, rect: layout.region, driver: mode == .simulated ? controlled : .system)
     try require(model.target?.pid == child.processIdentifier, "Wrong test target")
     if automatic { try require(model.automatic, "Automatic permission or focus") }
-    if !AXIsProcessTrusted() || !CGPreflightPostEventAccess() {
+    if mode == .manual, !AXIsProcessTrusted() || !CGPreflightPostEventAccess() {
       try require(!model.automatic, "Manual fallback")
     }
     model.automatic = automatic
@@ -154,6 +177,10 @@ extension WorkflowCheck {
       if model.paused || (automatic && !model.automatic) { throw Failure(model.hint) }
       return !app.panels.isEmpty
     }
+    if mode == .simulated {
+      try require(
+        advances == 6 && model.run.accepted == 3, "Automatic frame count and bottom detection")
+    }
     guard let editor = app.panels.first?.contentView as? Editor,
       let result = editor.crop(), result.width == layout.width, result.height == layout.total,
       let a = ScanLines(result),
@@ -165,7 +192,7 @@ extension WorkflowCheck {
       / Double(a.bytes.count)
     try require(mean < 3, "Screen sample mismatch \(mean)")
     print(
-      "PASS live", automatic ? "automatic" : "manual (fixture-driven)", "scroll", result.width, "x",
+      "PASS live", mode.rawValue, "scroll", result.width, "x",
       result.height, "mean grayscale error", mean)
   }
 }

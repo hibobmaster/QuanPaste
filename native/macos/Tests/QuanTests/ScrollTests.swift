@@ -4,6 +4,25 @@ import XCTest
 @testable import Quan
 
 final class ScrollTests: XCTestCase {
+  @MainActor func testScrollRoutingOnlyUsesTheSelectedWindow() throws {
+    let window = ScrollTarget(
+      pid: 12, window: 31, bounds: CGRect(x: 10, y: 10, width: 100, height: 80))
+    let center = window.bounds.center
+    var events = 0
+    let driver = ScrollDriver(
+      available: { _, _ in true },
+      advance: { target, point, delta in
+        XCTAssertEqual(target, window)
+        XCTAssertEqual(point, center)
+        XCTAssertEqual(delta, 30)
+        events += 1
+        return true
+      })
+    XCTAssertFalse(driver.send(nil, to: center, distance: 30))
+    XCTAssertFalse(driver.send(window, to: center, distance: 0))
+    XCTAssertTrue(driver.send(window, to: center, distance: 30))
+    XCTAssertEqual(events, 1)
+  }
   func testModesAndEnd() {
     var auto = ScrollRun(automatic: true)
     XCTAssertEqual(auto.consume(.duplicate), .wait)

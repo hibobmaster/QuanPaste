@@ -31,9 +31,10 @@ import ScreenCaptureKit
       "event posting", CGPreflightPostEventAccess())
     if CGPreflightScreenCaptureAccess() {
       try await verifyCaptureModes()
-      try await liveScroll(automatic: false)
+      try await liveScroll(.manual)
+      try await liveScroll(.simulated)
       if AXIsProcessTrusted() && CGPreflightPostEventAccess() {
-        try await liveScroll(automatic: true)
+        try await liveScroll(.automatic)
       } else {
         print("SKIP live automatic scroll: accessibility or event posting is unavailable")
       }

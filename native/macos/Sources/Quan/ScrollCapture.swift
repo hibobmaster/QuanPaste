@@ -46,6 +46,19 @@ struct ScrollTarget: Equatable {
   }
 }
 
+/// The normal driver checks permission, foreground ownership and geometry on
+/// every event. Tests can advance their own synthetic content over a private pipe.
+struct ScrollDriver {
+  let available: @MainActor (ScrollTarget, CGPoint) -> Bool
+  let advance: @MainActor (ScrollTarget, CGPoint, Int32) -> Bool
+  static let system = Self(
+    available: { $0.canScroll($1) }, advance: { $0.send($2, to: $1) })
+  @MainActor func send(_ target: ScrollTarget?, to point: CGPoint, distance: Int32) -> Bool {
+    guard let target, distance > 0 else { return false }
+    return advance(target, point, distance)
+  }
+}
+
 struct ScrollRun {
   enum Step: Equatable { case wait, preview, manual, pause, finish, limit }
   var automatic: Bool
@@ -94,6 +107,7 @@ actor FrameAssembler {
   let rect: CGRect
   let scale: CGFloat
   let target: ScrollTarget?
+  private let driver: ScrollDriver
   let point: CGPoint
   let assembler = FrameAssembler()
   var panel: Panel?
@@ -106,7 +120,8 @@ actor FrameAssembler {
   @Published var canUndo = false
   @Published var ready = false
   @Published var automatic: Bool
-  init(display: NSScreen, rect: CGRect) {
+  init(display: NSScreen, rect: CGRect, driver: ScrollDriver = .system) {
+    self.driver = driver
     self.display = display
     self.rect = rect
     scale = display.backingScaleFactor
@@ -114,7 +129,8 @@ actor FrameAssembler {
       x: display.frame.minX + rect.midX / scale,
       y: (NSScreen.screens.first?.frame.maxY ?? 0) - display.frame.minY - rect.midY / scale)
     target = ScrollTarget.at(point)
-    let auto = target?.canScroll(point) == true
+    let auto: Bool
+    if let target { auto = driver.available(target, point) } else { auto = false }
     automatic = auto
     run = ScrollRun(automatic: auto)
   }
@@ -156,7 +172,7 @@ actor FrameAssembler {
         }
         while !Task.isCancelled {
           if automatic {
-            guard target?.send(Int32(rect.height / scale * 0.45), to: point) == true else {
+            guard driver.send(target, to: point, distance: Int32(rect.height / scale * 0.45)) else {
               automatic = false
               run.automatic = false
               hint = tr("请切换到目标窗口并手动滚动", "Focus the target and scroll manually")
@@ -173,7 +189,7 @@ actor FrameAssembler {
             }
             continue
           }
-          if automatic && target?.canScroll(point) != true {
+          if automatic, let target, !driver.available(target, point) {
             automatic = false
             pause(tr("目标已失去焦点，请恢复窗口后继续", "Target lost focus. Refocus it to resume."))
             return
