@@ -147,6 +147,7 @@ struct Preferences: View {
   @AppStorage("quality") var quality = 90
   @State var hoveredTab: Int?
   @State var folderHovered = false
+  @State var integrations = false
   @State var showLicense = false
   @State var section = 0
   @State var screen = CGPreflightScreenCaptureAccess()
@@ -263,6 +264,11 @@ struct Preferences: View {
             )
           )
           .onChange(of: restorePins) { app.pinManager.enableRestoration(restorePins) }
+      }
+      Divider()
+      SettingsControl(tr("剪贴板、外部应用与菜单栏", "Clipboard, external app and menu bar")) {
+        Button(tr("配置…", "Configure…")) { integrations = true }
+          .sheet(isPresented: $integrations) { IntegrationSettings() }
       }
       if login == .requiresApproval {
         Divider()

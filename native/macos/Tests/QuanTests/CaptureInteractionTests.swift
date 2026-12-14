@@ -53,6 +53,11 @@ final class CaptureInteractionTests: XCTestCase {
       e.flagsChanged(with: self.key(60, [], .flagsChanged))
       XCTAssertTrue(e.colorMode.rgb)
       XCTAssertEqual(e.selection?.minX, 110)
+      e.initial = e.selection
+      e.flagsChanged(with: self.key(56, .shift, .flagsChanged))
+      e.flagsChanged(with: self.key(56, [], .flagsChanged))
+      e.initial = nil
+      XCTAssertTrue(e.colorMode.rgb)
       e.back(false)
       XCTAssertEqual(e.pixel(e.rendered()), 0xffffff)
       e.back(true)

@@ -130,7 +130,7 @@ final class HotKeyManager: ObservableObject {
         k == "OFF"
         ? tr("已停用", "Off")
         : (active[k] == nil && !suspended ? "⚠ " : "") + Shortcut(value: k).caps.joined()
-      app.status.menu?.item(withTag: a.rawValue)?.title = a.name + "    " + label
+      app.statusMenu?.item(withTag: a.rawValue)?.title = a.name + "    " + label
     }
   }
 }

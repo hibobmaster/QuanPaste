@@ -65,12 +65,13 @@ class Pin: NSView {
     }
   }
   @objc private func copyImage() {
-    copy(to: .general)
+    Task { await copy(to: .general) }
   }
-  func copy(to pb: NSPasteboard) {
+  func copy(to pb: NSPasteboard, withFile: Bool = false) async {
     guard let transformed = pixels else { return }
-    pb.clearContents()
-    pb.writeObjects([NSImage(cgImage: transformed, size: originalSize)])
+    do {
+      try await ImageTransfer.copy(transformed, size: originalSize, withFile: withFile, to: pb)
+    } catch { alert(error.localizedDescription) }
   }
   @objc func closePin() {
     guard let panel = window else { return }
@@ -190,6 +191,17 @@ class Pin: NSView {
   override func menu(for event: NSEvent) -> NSMenu? {
     let m = NSMenu()
     m.command(tr("复制", "Copy") + "   ⌘C") { [weak self] in self?.copyImage() }
+    m.command(tr("复制图片和文件", "Copy image and file")) { [weak self] in
+      Task { await self?.copy(to: .general, withFile: true) }
+    }
+    m.command(tr("用外部应用打开", "Open in external app")) { [weak self] in
+      guard let img = self?.pixels, let target = ImageTransfer.target() else { return }
+      Task {
+        do { try await ImageTransfer.open(img, with: target) } catch {
+          alert(error.localizedDescription)
+        }
+      }
+    }
     m.command(tr("另存为…", "Save As…") + "   ⌘S") { [weak self] in self?.savePin() }
     m.command(tr("编辑标注", "Edit") + "   Space") { [weak self] in self?.editPin() }
     m.command(tr("裁剪", "Crop")) { [weak self] in self?.cropMode = .permanent }
@@ -214,7 +226,9 @@ class Pin: NSView {
       self?.window?.collectionBehavior.formSymmetricDifference(.canJoinAllSpaces)
     }
     m.command(tr("锁定", "Lock"), checked: locked) { [weak self] in self?.locked.toggle() }
-    m.command(tr("鼠标穿透", "Click through")) { [weak self] in self?.window?.ignoresMouseEvents = true
+    m.command(tr("鼠标穿透", "Click through")) { [weak self] in
+      self?.window?.ignoresMouseEvents = true
+      app.pinManager.changed()
     }
     m.addItem(.separator())
     m.command(tr("关闭", "Close") + "   Esc") { [weak self] in self?.closePin() }

@@ -75,7 +75,10 @@ final class Delegate: NSObject, NSApplicationDelegate {
     if !CommandLine.arguments.contains("--verify-ui"), defaults.bool(forKey: "restorePins") {
       app.pinManager.enableRestoration(true, load: true)
     }
-    if !CommandLine.arguments.contains("--verify-ui") { HistoryIndex.shared.start() }
+    if !CommandLine.arguments.contains("--verify-ui") {
+      HistoryIndex.shared.start()
+      Task.detached(priority: .utility) { ImageTransfer.purge() }
+    }
     if CommandLine.arguments.contains("--verify-ui") {
       Task { @MainActor in
         print(
@@ -97,7 +100,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
           if measure { await measureIdle("capture") }
         }
         for gallery in [false, true] {
-          guard let menu = app.status.menu,
+          guard let menu = app.statusMenu,
             let index = menu.items.firstIndex(where: { $0.tag == (gallery ? 4 : 5) })
           else { exit(1) }
           menu.performActionForItem(at: index)

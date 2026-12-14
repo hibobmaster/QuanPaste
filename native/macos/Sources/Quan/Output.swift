@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-enum OutputAction { case copy, pin, save, quick }
+enum OutputAction { case copy, copyFile, external, pin, save, quick }
 enum BoardMode: CaseIterable {
   case original, white, clear
   var label: String {
@@ -130,7 +130,10 @@ extension Editor {
     let snapshot =
       defaults.bool(forKey: "editableHistory") && (limit > 0 || replacing)
       ? session.snapshot(rect, style: frameStyle) : nil
-    let hidden = action == .save ? app.panels.filter { $0.isVisible } : []
+    let automated = app.interactive != nil
+    let hidden =
+      !automated && (action == .save || action == .external)
+      ? app.panels.filter { $0.isVisible } : []
     hidden.forEach { $0.orderOut(nil) }
     Task { @MainActor in
       defer {
@@ -148,7 +151,8 @@ extension Editor {
       var revision: String? = limit > 0 ? UUID().uuidString.lowercased() : nil
       var replacedHistory = false
       do {
-        let automated = app.interactive != nil
+        let target = !automated && action == .external ? ImageTransfer.target() : nil
+        if !automated && action == .external && target == nil { return }
         if automated { try await app.returnImage(img) }
         if !automated && action == .save {
           guard try await config.saveAs(img, store: .shared) != nil else { return }
@@ -169,13 +173,12 @@ extension Editor {
         }
         switch action {
         case .save, .quick: break
-        case .copy, .pin:
+        case .external:
+          if let target { try await ImageTransfer.open(img, with: target) }
+        case .copy, .copyFile, .pin:
           if automated { break }
-          if action == .copy {
-            NSPasteboard.general.clearContents()
-            guard NSPasteboard.general.writeObjects([display]) else {
-              throw CocoaError(.fileWriteUnknown)
-            }
+          if action != .pin {
+            try await ImageTransfer.copy(img, size: display.size, withFile: action == .copyFile)
           } else {
             let inset = CGFloat(frameStyle.padding)
             let point = CGPoint(x: rect.minX - inset, y: rect.minY - inset)
@@ -197,7 +200,9 @@ extension Editor {
         alert(error.localizedDescription)
         return
       }
-      if (action == .pin || action == .copy) && defaults.bool(forKey: "autoExport") {
+      if !automated && (action == .pin || action == .copy || action == .copyFile)
+        && defaults.bool(forKey: "autoExport")
+      {
         do { _ = try await Store.shared.quickSave(img, config) } catch {
           alert(error.localizedDescription)
         }

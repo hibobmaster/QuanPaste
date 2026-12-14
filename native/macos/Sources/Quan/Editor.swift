@@ -415,7 +415,10 @@ class Editor: NSView {
         colorMode.rgb.toggle()
         needsDisplay = true
       }
-      shiftAlone = mods == .shift && NSEvent.pressedMouseButtons == 0
+      // Only a gesture in this editor should suppress an isolated Shift tap.
+      shiftAlone =
+        mods == .shift && initial == nil && moving == nil && draft == nil && !erasing
+        && draggingColor == nil
     } else {
       shiftAlone = false
     }

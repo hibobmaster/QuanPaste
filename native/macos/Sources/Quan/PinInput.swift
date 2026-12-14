@@ -11,7 +11,13 @@ final class PinDrop: NSView {
     autoresizingMask = [.width, .height]
   }
   required init?(coder: NSCoder) { fatalError() }
-  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+  // Remain hit-testable for dragging. Let the status button track ordinary clicks.
+  override func mouseDown(with event: NSEvent) { superview?.mouseDown(with: event) }
+  override func rightMouseDown(with event: NSEvent) { superview?.rightMouseDown(with: event) }
+  override func otherMouseDown(with event: NSEvent) { superview?.otherMouseDown(with: event) }
+  override func mouseUp(with event: NSEvent) { superview?.mouseUp(with: event) }
+  override func rightMouseUp(with event: NSEvent) { superview?.rightMouseUp(with: event) }
+  override func otherMouseUp(with event: NSEvent) { superview?.otherMouseUp(with: event) }
   override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { .copy }
   override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
     app.pinInput(sender.draggingPasteboard, allowText: false) != nil

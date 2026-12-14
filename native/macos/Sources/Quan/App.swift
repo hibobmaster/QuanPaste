@@ -37,6 +37,7 @@ class Agent: NSObject {
   var channel: LocalChannel?
   var interactive: InteractiveRequest?
   var status: NSStatusItem!
+  var statusMenu: NSMenu?
   var panels = [Panel]()
   let pinManager = PinManager()
   var pins: [Panel] { pinManager.panels }
@@ -62,13 +63,15 @@ class Agent: NSObject {
         "Restore mouse input", "Quit",
       ]
     for (i, n) in names.enumerated() {
+      if i == 4 { m.group(tr("贴图分组", "Pin groups")).delegate = pinManager }
       if [4, 7].contains(i) { m.addItem(.separator()) }
       m.addItem(item(n, self, #selector(run(_:)), i))
     }
     m.insertItem(captureMenu(), at: 1)
-    let groups = m.group(tr("贴图分组", "Pin groups"))
-    groups.delegate = pinManager
-    status.menu = m
+    statusMenu = m
+    status.button?.target = self
+    status.button?.action = #selector(statusClick(_:))
+    status.button?.sendAction(on: [.leftMouseUp, .rightMouseUp, .otherMouseUp])
     status.button?.image = MenuGlyph.image
     if let button = status.button { button.addSubview(PinDrop(frame: button.bounds)) }
     var spec = EventTypeSpec(

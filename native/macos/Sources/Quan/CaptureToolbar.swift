@@ -3,7 +3,8 @@ import AppKit
 struct CaptureTool {
   enum Action: Equatable {
     case draw(AnnotationTool)
-    case mask, recognize, scroll, quick, region, undo, redo, pin, save, copy, cancel
+    case mask, recognize, scroll, quick, copyFile, external, region, undo, redo, pin, save, copy,
+      cancel
   }
   let action: Action
   var tool: AnnotationTool? {
@@ -60,6 +61,10 @@ struct CaptureTool {
     CaptureTool(.scroll, "滚动长截图", "Scrolling capture", "scroll", "J"),
     CaptureTool(.region, "选区尺寸与比例", "Dimensions and aspect ratio", "aspectratio", "I"),
     CaptureTool(.quick, "快速保存", "Quick save", "bolt", "S", [.shift, .command]),
+    CaptureTool(
+      .copyFile, "复制图片和文件", "Copy image and file", "doc.on.clipboard", "C", [.option, .command]),
+    CaptureTool(
+      .external, "用外部应用打开", "Open in external app", "arrow.up.right.square", "E", .command),
     CaptureTool(.undo, "撤销", "Undo", "arrow.uturn.backward", "Z", .command),
     CaptureTool(.redo, "重做", "Redo", "arrow.uturn.forward", "Z", [.command, .shift]),
     CaptureTool(.pin, "贴图", "Pin", "pin", "P"),
@@ -102,6 +107,8 @@ extension Editor {
     if draft?.tool == .polyline { finishPolyline() }
     switch CaptureTool.all[i].action {
     case .quick: finish(.quick)
+    case .external: finish(.external)
+    case .copyFile: finish(.copyFile)
     case .mask: maskSensitive()
     case .recognize: if let image = crop() { RecognitionPanel.shared.show(image) }
     case .scroll: startScroll()

@@ -18,7 +18,9 @@ final class Thumbnails: ObservableObject {
   }
 }
 
-enum ShotCommand { case edit, recognize, preview, copy, pin, save, webp, delete }
+enum ShotCommand {
+  case edit, recognize, preview, copy, copyFile, external, pin, save, webp, delete
+}
 struct Gallery: View {
   let store: Store
   @StateObject private var thumbs: Thumbnails
@@ -319,11 +321,11 @@ struct Gallery: View {
         let display = NSImage(cgImage: image, size: .zero)
         if command == .pin {
           app.pin(display).sourceID = id
+        } else if command == .external {
+          guard let target = ImageTransfer.target() else { return }
+          try await ImageTransfer.open(image, with: target)
         } else {
-          NSPasteboard.general.clearContents()
-          guard NSPasteboard.general.writeObjects([display]) else {
-            throw CocoaError(.fileWriteUnknown)
-          }
+          try await ImageTransfer.copy(image, withFile: command == .copyFile)
         }
         app.windowsUI.dismissHistory()
       } catch { if !Task.isCancelled { Quan.alert(error.localizedDescription) } }
@@ -340,6 +342,8 @@ struct ShotActions: View {
     Button(tr("复制", "Copy")) { action(.copy) }
     Button(tr("贴图", "Pin")) { action(.pin) }
     Divider()
+    Button(tr("复制图片和文件", "Copy image and file")) { action(.copyFile) }
+    Button(tr("用外部应用打开", "Open in external app")) { action(.external) }
     Button(tr("保存为默认格式", "Save in default format")) { action(.save) }
     Button(tr("保存为 WebP", "Save as WebP")) { action(.webp) }
     Divider()
