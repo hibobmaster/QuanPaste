@@ -109,6 +109,12 @@ extension WorkflowCheck {
       return ScrollTarget.at(center)?.pid == child.processIdentifier
     }
     try await Task.sleep(for: .milliseconds(350))
+    await app.capture(false, measuring: true, start: .active(child.processIdentifier))
+    let target = app.panels.compactMap { $0.contentView as? Editor }.first {
+      $0.displayID == display.displayID
+    }
+    try require(target?.selection == layout.region, "Active window selection")
+    app.end()
     let model = ScrollController(display: display, rect: layout.region)
     try require(model.target?.pid == child.processIdentifier, "Wrong test target")
     if automatic { try require(model.automatic, "Automatic permission or focus") }

@@ -99,7 +99,10 @@ class Agent: NSObject {
     switch n {
     case 0, 3:
       busy = true
-      Task { @MainActor in await capture(n == 3) }
+      Task { @MainActor in
+        captureSession.cancel(status)
+        await capture(n == 3)
+      }
     case 1:
       pinInput(actionPasteboard)
     case 2:
@@ -155,10 +158,25 @@ class Agent: NSObject {
     panels = []
     busy = false
   }
+  @MainActor func updateWindows(_ content: SCShareableContent) {
+    windows = content.windows.compactMap { w in
+      guard w.windowLayer == 0, let pid = w.owningApplication?.processID, pid != getpid() else {
+        return nil
+      }
+      return (w.frame, pid)
+    }
+  }
   @MainActor func capture(
     _ color: Bool, measuring: Bool = false, start: CaptureSession.Start = .normal
   ) async {
-    defer { busy = false }
+    defer {
+      busy = false
+      if panels.isEmpty { afterSelection = nil }
+    }
+    var foreground: CGRect?
+    if case .active(let pid) = start {
+      foreground = ScrollTarget.ordered().first { $0.pid == pid }?.bounds
+    }
     guard CGPreflightScreenCaptureAccess() || (!measuring && CGRequestScreenCaptureAccess()) else {
       if measuring { return }
       PrivacyPane.screen.prompt()
@@ -167,18 +185,15 @@ class Agent: NSObject {
     do {
       let content = try await SCShareableContent.excludingDesktopWindows(
         false, onScreenWindowsOnly: true)
-      windows = content.windows.compactMap { w in
-        guard w.windowLayer == 0, let pid = w.owningApplication?.processID, pid != getpid() else {
-          return nil
-        }
-        return (w.frame, pid)
-      }
+      updateWindows(content)
       let mode = Editor.ColorMode()
       var target: Panel?
       let previous = CaptureRegion.load()
       let mainTop = NSScreen.screens.first?.frame.maxY ?? 0
       var activeRect: CGRect?
-      if case .active(let pid) = start, let r = windows.first(where: { $0.1 == pid })?.0 {
+      if case .active(let pid) = start,
+        let r = foreground ?? windows.first(where: { $0.1 == pid })?.0
+      {
         activeRect = CGRect(x: r.minX, y: mainTop - r.maxY, width: r.width, height: r.height)
       }
       let activeDisplay = NSScreen.screens.max { a, b in
@@ -206,11 +221,7 @@ class Agent: NSObject {
             on: screen.displayID, scale: editor.scale, in: editor.full)
         case .sized(let size):
           if screen.frame.contains(NSEvent.mouseLocation) {
-            editor.selection = CaptureRegion.constrained(
-              CGRect(
-                x: (editor.full.width - size.width) / 2, y: (editor.full.height - size.height) / 2,
-                width: size.width, height: size.height
-              ).integral, aspect: nil, in: editor.full)
+            editor.selection = CaptureRegion.centered(size, in: editor.full)
           }
         case .active:
           if let activeRect, activeDisplay == screen {

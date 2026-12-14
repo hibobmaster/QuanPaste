@@ -57,6 +57,7 @@ class Editor: NSView {
   var candidate = 0, moving: SelectionGesture?, resizing = false
   var choices = [CGRect]()
   var edges: Edges?
+  private var edgeRevision = 0
   var full: CGRect { CGRect(x: 0, y: 0, width: image.width, height: image.height) }
   override var acceptsFirstResponder: Bool { true }
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -85,10 +86,22 @@ class Editor: NSView {
     let loc = NSEvent.mouseLocation
     cursor = CGPoint(x: (loc.x - frame.minX) * scale, y: (loc.y - frame.minY) * scale)
     pointerInside = frame.contains(loc)
-    detect()
+    rebuildEdges(img)
+  }
+  func rebuildEdges(_ img: CGImage) {
+    edges = nil
+    edgeRevision += 1
+    let current = edgeRevision
+    if !picker {
+      detect()
+    } else {
+      choices = [full]
+      return
+    }
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       let edges = Edges(img)
       DispatchQueue.main.async { [weak self = self] in
+        guard self?.edgeRevision == current else { return }
         self?.edges = edges
         if self?.candidate == 0 {
           self?.detect()
@@ -233,6 +246,7 @@ class Editor: NSView {
           } else if e.clickCount > 1 {
             finishPolyline()
           } else {
+            if let count = draft?.points.count, count > 0 { draft?.points[count - 1] = start }
             draft?.points.append(start)
           }
           return
@@ -689,8 +703,10 @@ class Editor: NSView {
           CGRect(x: x - 2, y: y - 2, width: 4, height: 4).fill()
         }
       }
+      let width = max(128, ceil(dimensions(r).size(withAttributes: attrs).width) + 10)
       let label = CGRect(
-        x: min(bounds.width - 128, box.minX), y: min(bounds.height - 25, box.maxY), width: 128,
+        x: min(bounds.width - width, max(0, box.minX)), y: min(bounds.height - 25, box.maxY),
+        width: width,
         height: 25)
       NSColor.black.setFill()
       label.fill()

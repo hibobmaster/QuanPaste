@@ -6,25 +6,33 @@ struct ScrollTarget: Equatable {
   let pid: pid_t
   let window: CGWindowID
   let bounds: CGRect
-  static func at(_ point: CGPoint) -> Self? {
+  static func ordered() -> [Self] {
     guard
       let list = CGWindowListCopyWindowInfo(
         [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
-    else { return nil }
-    for w in list {
+    else { return [] }
+    return list.compactMap { w in
       guard let pid = w[kCGWindowOwnerPID as String] as? pid_t, pid != getpid(),
         let id = w[kCGWindowNumber as String] as? UInt32,
         (w[kCGWindowLayer as String] as? Int) == 0,
         let location = w[kCGWindowBounds as String] as? NSDictionary,
-        let rect = CGRect(dictionaryRepresentation: location), rect.contains(point)
-      else { continue }
+        let rect = CGRect(dictionaryRepresentation: location), !rect.isEmpty
+      else { return nil }
       return Self(pid: pid, window: id, bounds: rect)
     }
-    return nil
+  }
+  static func at(_ point: CGPoint) -> Self? {
+    ordered().first { $0.bounds.contains(point) }
+  }
+  func isFocused(_ point: CGPoint, front: pid_t?, windows: [Self]) -> Bool {
+    front == pid && windows.first(where: { $0.pid == pid }) == self
+      && windows.first(where: { $0.bounds.contains(point) }) == self
   }
   @MainActor func canScroll(_ point: CGPoint) -> Bool {
-    Self.at(point) == self && NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
-      && AXIsProcessTrusted() && CGPreflightPostEventAccess()
+    AXIsProcessTrusted() && CGPreflightPostEventAccess()
+      && isFocused(
+        point, front: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+        windows: Self.ordered())
   }
   @MainActor func send(_ distance: Int32, to point: CGPoint) -> Bool {
     guard canScroll(point),

@@ -33,6 +33,11 @@ struct CaptureRegion: Codable {
     else { return nil }
     return CGSize(width: (w * scale).rounded(), height: (h * scale).rounded())
   }
+  static func centered(_ size: CGSize, in bounds: CGRect) -> CGRect {
+    let origin = CGPoint(
+      x: floor(bounds.midX - size.width / 2), y: floor(bounds.midY - size.height / 2))
+    return constrained(CGRect(origin: origin, size: size), aspect: nil, in: bounds)
+  }
   static func constrained(_ r: CGRect, aspect: CGFloat?, in bounds: CGRect, anchor: CGPoint? = nil)
     -> CGRect
   {
@@ -194,9 +199,12 @@ extension Agent {
 
 extension Editor {
   func dimensions(_ r: CGRect) -> String {
-    let factor = logicalUnits ? scale : 1
-    return "\(Int((r.width/factor).rounded())) × \(Int((r.height/factor).rounded()))"
-      + (logicalUnits ? " pt" : "")
+    let factor = logicalUnits ? session.document.scale : 1
+    func label(_ n: CGFloat) -> String {
+      let value = n / factor
+      return value.rounded() == value ? String(Int(value)) : String(Double(value))
+    }
+    return label(r.width) + " × " + label(r.height) + (logicalUnits ? " pt" : "")
   }
   func regionMenu() {
     let menu = NSMenu()
@@ -207,7 +215,8 @@ extension Editor {
             logicalUnits ? "W × H  (pt)" : "W × H  (px)",
             dimensions(r).replacingOccurrences(of: " pt", with: ""))
         else { return }
-        guard let size = CaptureRegion.size(value, scale: logicalUnits ? scale : 1),
+        guard
+          let size = CaptureRegion.size(value, scale: logicalUnits ? session.document.scale : 1),
           size.width <= full.width, size.height <= full.height
         else {
           NSSound.beep()
@@ -292,8 +301,9 @@ extension Editor {
         let refreshed = try await CaptureSession.image(
           display, content: content, cursor: defaults.bool(forKey: "includeCursor"))
         guard refreshed.pixelBounds == full else { throw CocoaError(.fileReadUnknown) }
-        session.document.source = refreshed
-        edges = nil
+        if board == .original { session.document.source = refreshed } else { original = refreshed }
+        app.updateWindows(content)
+        rebuildEdges(refreshed)
         needsDisplay = true
       } catch { alert(error.localizedDescription) }
     }

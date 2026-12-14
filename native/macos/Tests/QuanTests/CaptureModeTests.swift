@@ -37,3 +37,35 @@ final class CaptureModeTests: XCTestCase {
     XCTAssertNil(session.countdown)
   }
 }
+
+extension CaptureModeTests {
+  @MainActor func testOddDimensionsAndLogicalPointsSurviveCanvasZoom() throws {
+    let bounds = CGRect(x: 0, y: 0, width: 800, height: 640)
+    let size = CGSize(width: 401, height: 155)
+    let r = CaptureRegion.centered(size, in: bounds)
+    XCTAssertEqual(r.origin, CGPoint(x: 199, y: 242))
+    XCTAssertEqual(r.integral.size, size)
+    let source = try XCTUnwrap(RenderPipeline.bitmap(800, 640)?.makeImage())
+    let doc = ImageDocument(source: source, scale: 2)
+    let e = Editor(source, bounds, false, document: doc)
+    e.logicalUnits = true
+    XCTAssertEqual(e.dimensions(r), "200.5 × 77.5 pt")
+    e.canvas?.zoom(by: 3, at: bounds.center)
+    XCTAssertEqual(e.dimensions(r), "200.5 × 77.5 pt")
+    XCTAssertEqual(CaptureRegion.size("200.5 × 77.5", scale: 2), size)
+    XCTAssertEqual(CaptureRegion.centered(CGSize(width: 900, height: 1200), in: bounds), bounds)
+  }
+  func testFocusGuardRejectsWindowSwitchesAndOcclusion() {
+    let point = CGPoint(x: 50, y: 50)
+    let rect = CGRect(x: 0, y: 0, width: 200, height: 200)
+    let target = ScrollTarget(pid: 11, window: 4, bounds: rect)
+    let covering = ScrollTarget(pid: 12, window: 5, bounds: rect)
+    let moved = ScrollTarget(pid: 11, window: 4, bounds: rect.offsetBy(dx: 5, dy: 0))
+    let dialog = ScrollTarget(pid: 11, window: 6, bounds: rect.offsetBy(dx: 480, dy: 0))
+    XCTAssertTrue(target.isFocused(point, front: 11, windows: [target, covering]))
+    XCTAssertFalse(target.isFocused(point, front: 12, windows: [target]))
+    XCTAssertFalse(target.isFocused(point, front: 11, windows: [covering, target]))
+    XCTAssertFalse(target.isFocused(point, front: 11, windows: [dialog, target]))
+    XCTAssertFalse(target.isFocused(point, front: 11, windows: [moved]))
+  }
+}

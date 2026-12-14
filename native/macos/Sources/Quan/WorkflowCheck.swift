@@ -30,6 +30,7 @@ import ScreenCaptureKit
       "Screen recording", CGPreflightScreenCaptureAccess(), "Accessibility", AXIsProcessTrusted(),
       "event posting", CGPreflightPostEventAccess())
     if CGPreflightScreenCaptureAccess() {
+      try await verifyCaptureModes()
       try await liveScroll(automatic: false)
       if AXIsProcessTrusted() && CGPreflightPostEventAccess() {
         try await liveScroll(automatic: true)
@@ -39,6 +40,36 @@ import ScreenCaptureKit
     } else {
       print("SKIP live manual and automatic scrolling: screen recording is unavailable")
     }
+  }
+  static func verifyCaptureModes() async throws {
+    let size = CGSize(width: 401, height: 155)
+    defaults.set(true, forKey: "includeCursor")
+    defer {
+      app.end()
+      defaults.removeObject(forKey: "includeCursor")
+    }
+    await app.capture(false, measuring: true, start: .sized(size))
+    func selected() -> Editor? {
+      app.panels.compactMap { $0.contentView as? Editor }.first { $0.selection != nil }
+    }
+    guard let editor = selected(), let rect = editor.selection, let id = editor.displayID else {
+      throw Failure("Custom size")
+    }
+    try require(rect.size == size, "Odd dimensions")
+    CaptureRegion(display: id, rect: rect, scale: editor.scale).save()
+    let mark = Annotation(tool: .arrow, points: [rect.origin, rect.center])
+    editor.marks = [mark]
+    let source = editor.image
+    editor.refreshScreen()
+    try await wait("Refresh") { !app.busy }
+    try require(
+      editor.image !== source && editor.selection == rect && editor.marks == [mark],
+      "Refresh selection and annotations")
+    app.end()
+    defaults.set(false, forKey: "includeCursor")
+    await app.capture(false, measuring: true, start: .previous)
+    try require(selected()?.selection == rect && selected()?.displayID == id, "Repeat region")
+    print("PASS custom size, cursor on/off, refresh, repeat region")
   }
   static func verifyEdits() async throws {
     let store = Store.shared
