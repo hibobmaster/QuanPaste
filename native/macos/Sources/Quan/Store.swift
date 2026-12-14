@@ -1,7 +1,6 @@
 import AppKit
 import CWebP
 import QuanPasteCore
-import SQLite3
 import UniformTypeIdentifiers
 
 let dataRoot = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -159,38 +158,19 @@ actor Store {
     try Codec.encode(img, config).write(to: url, options: .atomic)
     prefs.set(url.deletingLastPathComponent().path, forKey: "lastSaveDirectory")
   }
-  private func sql(_ query: String, _ id: String? = nil) throws -> [String] {
-    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-    var db: OpaquePointer?
-    defer { sqlite3_close(db) }
-    guard sqlite3_open(root.appendingPathComponent("history.db").path, &db) == SQLITE_OK else {
-      throw CocoaError(.fileReadUnknown)
-    }
-    sqlite3_busy_timeout(db, 2000)
-    var stmt: OpaquePointer?
-    defer { sqlite3_finalize(stmt) }
-    guard
-      sqlite3_exec(db, "CREATE TABLE IF NOT EXISTS shots(id TEXT UNIQUE)", nil, nil, nil)
-        == SQLITE_OK,
-      sqlite3_prepare_v2(db, query, -1, &stmt, nil) == SQLITE_OK
-    else { throw CocoaError(.fileReadCorruptFile) }
-    if let id {
-      sqlite3_bind_text(stmt, 1, id, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
-    }
-    var rows = [String]()
-    while true {
-      switch sqlite3_step(stmt) {
-      case SQLITE_DONE: return rows
-      case SQLITE_ROW:
-        if let v = sqlite3_column_text(stmt, 0) {
-          let key = String(cString: v)
-          if UUID(uuidString: key) != nil { rows.append(key) }
-        }
-      default: throw CocoaError(.fileWriteUnknown)
-      }
+  private var connection: HistoryDatabase?
+  func database() throws -> HistoryDatabase {
+    if let connection { return connection }
+    let db = try HistoryDatabase(root)
+    for row in try db.rows("SELECT id FROM cleanup") { try? finishCleanup(row[0], db) }
+    connection = db
+    return db
+  }
+  func ids() throws -> [String] {
+    try database().rows("SELECT id FROM shots ORDER BY rowid DESC").map { $0[0] }.filter {
+      UUID(uuidString: $0) != nil
     }
   }
-  func ids() throws -> [String] { try sql("SELECT id FROM shots ORDER BY rowid DESC") }
   func file(_ id: String, _ thumb: Bool) throws -> URL {
     guard UUID(uuidString: id) != nil else { throw CocoaError(.fileReadInvalidFileName) }
     return root.appendingPathComponent(thumb ? "thumbnails/\(id).webp" : "images/\(id).png")
@@ -206,6 +186,11 @@ actor Store {
         }
         total += Int64(size)
       }
+      for file in try documentFiles(id) {
+        if let bytes = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize {
+          total += Int64(bytes)
+        }
+      }
     }
     return total
   }
@@ -214,13 +199,12 @@ actor Store {
     return try Codec.read(file(id, thumb))
   }
   func remove(_ id: String) throws {
-    for thumb in [true, false] {
-      let url = try file(id, thumb)
-      if FileManager.default.fileExists(atPath: url.path) {
-        try FileManager.default.removeItem(at: url)
-      }
+    let db = try database()
+    try db.transaction {
+      try db.rows("INSERT OR IGNORE INTO cleanup VALUES(?)", [id])
+      try db.rows("DELETE FROM shots WHERE id=?", [id])
     }
-    _ = try sql("DELETE FROM shots WHERE id=?", id)
+    try finishCleanup(id, db)
   }
   func trim(_ limit: Int) throws {
     let rows = try ids()
@@ -229,14 +213,18 @@ actor Store {
     { try remove(id) }
   }
   // A fresh ID is also a new revision. Stale readers cannot reopen a replaced source.
-  @discardableResult func replace(_ old: String, with image: CGImage) throws -> String? {
+  @discardableResult func replace(
+    _ old: String, with image: CGImage, snapshot: EditableSnapshot? = nil
+  ) throws -> String? {
     guard try ids().contains(old) else { return nil }
     let new = UUID().uuidString.lowercased()
-    try add(image, limit: Int.max, id: new)
-    try remove(old)
+    try add(image, limit: Int.max, id: new, snapshot: snapshot, replacing: old)
     return new
   }
-  func add(_ img: CGImage, limit: Int, id: String = UUID().uuidString.lowercased()) throws {
+  func add(
+    _ img: CGImage, limit: Int, id: String = UUID().uuidString.lowercased(),
+    snapshot: EditableSnapshot? = nil, replacing: String? = nil
+  ) throws {
     guard limit > 0 else { return }
     guard UUID(uuidString: id) != nil, !(try ids()).contains(id) else {
       throw CocoaError(.fileWriteFileExists)
@@ -253,6 +241,9 @@ actor Store {
     ctx.interpolationQuality = .high
     ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
     guard let small = ctx.makeImage() else { throw CocoaError(.fileWriteUnknown) }
+    let db = try database()
+    // Record incomplete file writes for recovery after an interrupted save.
+    try db.rows("INSERT INTO cleanup VALUES(?)", [id])
     do {
       for thumb in [false, true] {
         let url = try file(id, thumb)
@@ -262,11 +253,21 @@ actor Store {
           thumb ? small : img, Export(format: thumb ? "WEBP" : "PNG", quality: 80, lossy: thumb)
         ).write(to: url, options: .atomic)
       }
-      _ = try sql("INSERT INTO shots VALUES(?)", id)
+      if let snapshot { try write(snapshot, id: id) }
+      try db.transaction {
+        try db.rows("INSERT INTO shots VALUES(?)", [id])
+        if snapshot != nil { try db.rows("INSERT INTO documents VALUES(?,1)", [id]) }
+        try db.rows("DELETE FROM cleanup WHERE id=?", [id])
+        if let old = replacing {
+          try db.rows("INSERT INTO cleanup VALUES(?)", [old])
+          try db.rows("DELETE FROM shots WHERE id=?", [old])
+        }
+      }
     } catch {
-      try? remove(id)
+      try? finishCleanup(id, db)
       throw error
     }
+    if let old = replacing { try finishCleanup(old, db) }
     try trim(limit)
   }
 }

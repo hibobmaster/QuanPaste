@@ -21,6 +21,13 @@ struct FrameStyle: Codable, Equatable {
     border = min(32, max(0, prefs.integer(forKey: "border")))
     shadow = prefs.bool(forKey: "shadow")
   }
+  static var plain: Self {
+    var value = Self()
+    value.radius = 0
+    value.border = 0
+    value.shadow = false
+    return value
+  }
   var padding: Int { border + (shadow ? 20 : 0) }
   func render(_ img: CGImage) -> CGImage? {
     guard padding > 0 || radius > 0 else { return img }
@@ -120,6 +127,9 @@ extension Editor {
     let rect = (selection ?? hover).integral.intersection(full)
     let config = Export().fitting(img)
     let limit = defaults.bool(forKey: "history") ? defaults.integer(forKey: "limit") : 0
+    let snapshot =
+      defaults.bool(forKey: "editableHistory") && (limit > 0 || replacing)
+      ? session.snapshot(rect, style: frameStyle) : nil
     let hidden = action == .save ? app.panels.filter { $0.isVisible } : []
     hidden.forEach { $0.orderOut(nil) }
     Task { @MainActor in
@@ -144,7 +154,9 @@ extension Editor {
         if action == .quick { _ = try await Store.shared.quickSave(img, config) }
         if replacing {
           RecognitionPanel.shared.close()
-          if let id = sourceID, let fresh = try await Store.shared.replace(id, with: img) {
+          if let id = sourceID,
+            let fresh = try await Store.shared.replace(id, with: img, snapshot: snapshot)
+          {
             revision = fresh
             replacedHistory = true
             NotificationCenter.default.post(name: .shotsChanged, object: nil)
@@ -184,7 +196,7 @@ extension Editor {
       }
       if limit > 0, !replacedHistory, let revision {
         do {
-          try await Store.shared.add(img, limit: limit, id: revision)
+          try await Store.shared.add(img, limit: limit, id: revision, snapshot: snapshot)
           NotificationCenter.default.post(name: .shotsChanged, object: nil)
         } catch { alert(error.localizedDescription) }
       }

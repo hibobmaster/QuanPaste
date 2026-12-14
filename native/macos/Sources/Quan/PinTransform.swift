@@ -128,6 +128,7 @@ extension Pin {
     guard !app.busy, let img = pixels else { return }
     let doc = ImageDocument(source: img, scale: CGFloat(img.width) / max(1, originalSize.width))
     let editor = app.edit(doc, on: window?.screen)
+    editor?.frameStyle = .plain
     editor?.sourcePin = self
     editor?.sourceID = sourceID
     editor?.tool = .rectangle

@@ -38,6 +38,7 @@ extension View {
 
 struct HistorySettings: View {
   var store: Store = .shared
+  @AppStorage("editableHistory") var editable = false
   @AppStorage("history") var enabled = true
   @AppStorage("limit") var limit = 100
   @State private var ids: [String] = []
@@ -87,6 +88,12 @@ struct HistorySettings: View {
               }.pickerStyle(.inline).labelsHidden()
             }.disabled(!enabled).accessibilityLabel(tr("保留上限", "Keep latest")).accessibilityValue(
               selection)
+          }
+          Divider()
+          SettingsControl(tr("保留可编辑底图", "Keep editable sources")) {
+            Toggle("", isOn: $editable).labelsHidden().toggleStyle(.switch).controlSize(.small)
+              .disabled(!enabled).help(
+                tr("增加本地占用，黑色遮挡将永久固化。", "Uses extra disk space. Black masks are permanent."))
           }
           if custom || !options.contains(limit) {
             Divider()
