@@ -56,6 +56,10 @@ final class Legacy: NSObject, XMLParserDelegate {
 }
 
 final class Delegate: NSObject, NSApplicationDelegate {
+  func applicationWillTerminate(_ notification: Notification) {
+    app.pinManager.saveSession()
+    app.pinManager.disk.sync {}
+  }
   func applicationDidFinishLaunching(_ notification: Notification) {
     Legacy().migrate(dataRoot.appendingPathComponent("settings.xml"), defaults)
     defaults.register(defaults: [
@@ -64,6 +68,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
     ])
     app.start()
     app.windowsUI.theme()
+    if !CommandLine.arguments.contains("--verify-ui"), defaults.bool(forKey: "restorePins") {
+      app.pinManager.enableRestoration(true, load: true)
+    }
     if CommandLine.arguments.contains("--verify-ui") {
       Task { @MainActor in
         print(

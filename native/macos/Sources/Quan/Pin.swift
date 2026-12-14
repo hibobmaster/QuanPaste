@@ -1,10 +1,15 @@
 import AppKit
 
 class Pin: NSView {
-  let id = UUID()
-  var groupName = ""
+  let id: UUID
+  var needsArchiveImage = true
+  var card: Int?
+  var sourceID: String? { didSet { app.pinManager.changed() } }
+  var groupName = "" { didSet { app.pinManager.changed() } }
   var image: NSImage {
     didSet {
+      needsArchiveImage = true
+      app.pinManager.changed()
       current = nil
       needsDisplay = true
     }
@@ -12,6 +17,7 @@ class Pin: NSView {
   var current: CGImage?
   var transform = PinTransform() {
     didSet {
+      app.pinManager.changed()
       current = nil
       needsDisplay = true
     }
@@ -71,10 +77,12 @@ class Pin: NSView {
     panel.close()
     panel.contentView = nil
   }
-  var locked = false
-  init(_ img: NSImage) {
+  var locked = false { didSet { app.pinManager.changed() } }
+  init(_ img: NSImage, id: UUID = UUID()) {
+    self.id = id
     image = img
     super.init(frame: .zero)
+    registerForDraggedTypes(PinDrop.types)
     addTrackingArea(
       NSTrackingArea(
         rect: .zero, options: [.activeAlways, .mouseEnteredAndExited, .inVisibleRect], owner: self,
@@ -170,6 +178,7 @@ class Pin: NSView {
       app.pinManager.alpha(app.pinManager.targets(self), delta: e.scrollingDeltaY / 100)
       return
     }
+    app.pinManager.changed()
     let f = exp(max(-0.2, min(0.2, e.scrollingDeltaY / 100)))
     if max(bounds.width, bounds.height) * f < 16000 && max(bounds.width, bounds.height) * f > 20 {
       w.setFrame(
@@ -184,17 +193,20 @@ class Pin: NSView {
     m.command(tr("编辑标注", "Edit") + "   Space") { [weak self] in self?.editPin() }
     m.command(tr("裁剪", "Crop")) { [weak self] in self?.cropMode = .permanent }
     m.addItem(.separator())
+    cardMenu(m)
     appearanceMenu(m)
     app.pinManager.addCommands(to: m, for: self)
     m.addItem(.separator())
     m.command(tr("置顶", "Always on top"), checked: window?.level == .floating) { [weak self] in
       guard let w = self?.window else { return }
+      app.pinManager.changed()
       w.level = w.level == .floating ? .normal : .floating
     }
     m.command(
       tr("所有桌面", "All Spaces"),
       checked: window?.collectionBehavior.contains(.canJoinAllSpaces) == true
     ) { [weak self] in
+      app.pinManager.changed()
       self?.window?.collectionBehavior.formSymmetricDifference(.canJoinAllSpaces)
     }
     m.command(tr("锁定", "Lock"), checked: locked) { [weak self] in self?.locked.toggle() }
@@ -203,5 +215,9 @@ class Pin: NSView {
     m.addItem(.separator())
     m.command(tr("关闭", "Close") + "   Esc") { [weak self] in self?.closePin() }
     return m
+  }
+  override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { .copy }
+  override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+    app.pinInput(sender.draggingPasteboard, allowText: false) != nil
   }
 }

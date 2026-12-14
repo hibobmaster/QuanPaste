@@ -1,0 +1,95 @@
+import AppKit
+import QuanPasteCore
+
+final class PinDrop: NSView {
+  static let types: [NSPasteboard.PasteboardType] = [
+    .fileURL, .png, .tiff, .init("public.jpeg"), .init("org.webmproject.webp"),
+  ]
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    registerForDraggedTypes(Self.types)
+    autoresizingMask = [.width, .height]
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+  override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { .copy }
+  override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+    app.pinInput(sender.draggingPasteboard, allowText: false) != nil
+  }
+}
+
+extension Agent {
+  @discardableResult func pinInput(_ pb: NSPasteboard, allowText: Bool = true) -> Pin? {
+    if let file = NSURL(from: pb), file.isFileURL, let img = try? Codec.read(file as URL) {
+      return pin(NSImage(cgImage: img, size: .zero))
+    }
+    if let image = NSImage(pasteboard: pb) { return pin(image) }
+    guard allowText, let s = pb.string(forType: .string), !s.isEmpty else { return nil }
+    if s.count == 7, s.first == "#", s.dropFirst().allSatisfy(\.isHexDigit),
+      let rgb = Int(s.dropFirst(), radix: 16)
+    {
+      let p = pin(Pin.swatch(rgb))
+      p.card = rgb
+      return p
+    }
+    let label = NSTextField(wrappingLabelWithString: s)
+    label.font = .systemFont(ofSize: 18)
+    label.frame.size.width = 360
+    let height = label.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: 360, height: 10000))
+      .height
+    let size = CGSize(width: 400, height: min(1200, height + 40))
+    let image = NSImage(size: size)
+    image.lockFocus()
+    NSColor.textBackgroundColor.setFill()
+    NSRect(origin: .zero, size: size).fill()
+    label.frame = NSRect(origin: .zero, size: size).insetBy(dx: 20, dy: 20)
+    label.draw(label.bounds)
+    image.unlockFocus()
+    return pin(image)
+  }
+}
+
+extension Pin {
+  static func swatch(_ rgb: Int, format: Int32 = 0) -> NSImage {
+    let color = NSColor(rgb: rgb)
+    let title = Rules.shared.color(rgb: Int32(rgb), mode: format)
+    let luminance =
+      color.redComponent * 0.299 + color.greenComponent * 0.587 + color.blueComponent * 0.114
+    return NSImage(size: CGSize(width: 264, height: 92), flipped: false) { r in
+      color.setFill()
+      r.fill()
+      let attrs: [NSAttributedString.Key: Any] = [
+        .font: NSFont.monospacedSystemFont(ofSize: 16, weight: .medium),
+        .foregroundColor: luminance > 0.6 ? NSColor.black : NSColor.white,
+      ]
+      let size = title.size(withAttributes: attrs)
+      title.draw(
+        at: CGPoint(x: r.midX - size.width / 2, y: r.midY - size.height / 2), withAttributes: attrs)
+      return true
+    }
+  }
+  func cardMenu(_ parent: NSMenu) {
+    guard let card else { return }
+    let menu = parent.group(tr("颜色卡片", "Color card"))
+    menu.command(tr("修改颜色…", "Edit color…")) { [weak self] in
+      guard let self, let value = askText(tr("颜色", "Color"), String(format: "#%06X", card)) else {
+        return
+      }
+      let hex = value.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
+      guard hex.count == 6, hex.allSatisfy(\.isHexDigit), let rgb = Int(hex, radix: 16) else {
+        NSSound.beep()
+        return
+      }
+      self.card = rgb
+      image = Pin.swatch(rgb)
+    }
+    for mode: Int32 in [0, 1, 2] {
+      let text = Rules.shared.color(rgb: Int32(card), mode: mode)
+      menu.command(tr("显示并复制 ", "Show and copy ") + text) { [weak self] in
+        self?.image = Pin.swatch(card, format: mode)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+      }
+    }
+  }
+}

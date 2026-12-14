@@ -11,6 +11,9 @@ import AppKit
 }
 
 final class PinManager: NSObject, NSMenuDelegate {
+  var archive: PinArchive?
+  let disk = DispatchQueue(label: "QuanPaste.pins", qos: .utility)
+  var pendingWrite: DispatchWorkItem?
   var panels = [Panel]()
   var items: [Pin] { panels.compactMap { $0.contentView as? Pin } }
   var groups: [String] { Set(items.map(\.groupName)).sorted() }
@@ -28,12 +31,14 @@ final class PinManager: NSObject, NSMenuDelegate {
     if solo == pin.id { exitSolo() }
     selected.remove(pin.id)
     beforeSolo.remove(pin.id)
+    discard(pin.id)
     panels.removeAll { $0.contentView === pin }
   }
   func toggle(_ pin: Pin) {
     if !selected.insert(pin.id).inserted { selected.remove(pin.id) }
   }
   func visible(_ pins: [Pin], _ show: Bool) {
+    changed()
     for pin in pins {
       if show { pin.window?.orderFrontRegardless() } else { pin.window?.orderOut(nil) }
     }
@@ -73,10 +78,12 @@ final class PinManager: NSObject, NSMenuDelegate {
     }
   }
   func endDragging() {
+    changed()
     dragStart = nil
     dragFrames = [:]
   }
   func alpha(_ pins: [Pin], delta: CGFloat) {
+    changed()
     for pin in pins where !pin.locked {
       guard let w = pin.window else { continue }
       w.alphaValue = max(0.1, min(1, w.alphaValue + delta))

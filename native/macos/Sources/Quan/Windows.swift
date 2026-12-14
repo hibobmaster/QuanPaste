@@ -139,6 +139,7 @@ struct Preferences: View {
   static let width: CGFloat = 540
   var fit: (CGFloat) -> Void
   var store: Store = .shared
+  @AppStorage("restorePins") var restorePins = false
   @AppStorage("theme") var theme = "Auto"
   @AppStorage("path") var path = pictures
   @AppStorage("format") var format = "PNG"
@@ -245,6 +246,17 @@ struct Preferences: View {
             })
         ).labelsHidden().toggleStyle(.switch).controlSize(.small).accessibilityLabel(
           tr("登录时启动", "Launch at login"))
+      }
+      Divider()
+      SettingsControl(tr("重启恢复贴图", "Restore pins after restart")) {
+        Toggle("", isOn: $restorePins).toggleStyle(.switch).controlSize(.small).labelsHidden()
+          .help(
+            tr(
+              "独立保存未关闭的贴图，包括剪贴板内容。关闭此项将清理这些副本。",
+              "Store open pins, including clipboard contents, separately. Turning this off removes these copies."
+            )
+          )
+          .onChange(of: restorePins) { app.pinManager.enableRestoration(restorePins) }
       }
       if login == .requiresApproval {
         Divider()

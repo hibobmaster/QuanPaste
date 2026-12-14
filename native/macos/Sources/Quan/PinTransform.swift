@@ -151,6 +151,7 @@ extension Pin {
     }
   }
   func resize(_ newSize: CGSize) {
+    app.pinManager.changed()
     guard let window else { return }
     let r = window.frame
     let size = CGSize(width: max(1, newSize.width), height: max(1, newSize.height))
@@ -183,6 +184,7 @@ extension Pin {
       image = NSImage(
         cgImage: cut, size: CGSize(width: crop.width / scale, height: crop.height / scale))
       thumbnailFrame = nil
+      card = nil
       let bg = transform.background
       transform = PinTransform(background: bg)
     }

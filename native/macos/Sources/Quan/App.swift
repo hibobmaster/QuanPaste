@@ -65,6 +65,7 @@ class Agent: NSObject {
     groups.delegate = pinManager
     status.menu = m
     status.button?.image = MenuGlyph.image
+    if let button = status.button { button.addSubview(PinDrop(frame: button.bounds)) }
     var spec = EventTypeSpec(
       eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
     InstallEventHandler(
@@ -91,52 +92,23 @@ class Agent: NSObject {
       busy = true
       Task { @MainActor in await capture(n == 3) }
     case 1:
-      let pb = NSPasteboard.general
-      if let file = NSURL(from: pb), file.isFileURL, file.pathExtension?.lowercased() == "webp",
-        let img = try? Codec.read(file as URL)
-      {
-        pin(NSImage(cgImage: img, size: .zero))
-      } else if let image = NSImage(pasteboard: pb) {
-        pin(image)
-      } else if let url = NSURL(from: pb), url.isFileURL,
-        let image = NSImage(contentsOf: url as URL)
-      {
-        pin(image)
-      } else if let s = pb.string(forType: .string) {
-        let label = NSTextField(wrappingLabelWithString: s)
-        label.font = .systemFont(ofSize: 18)
-        label.frame.size.width = 360
-        let size = NSSize(
-          width: 400,
-          height: min(
-            1200,
-            label.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: 360, height: 10000)).height
-              + 40))
-        let image = NSImage(size: size)
-        image.lockFocus()
-        NSColor.textBackgroundColor.setFill()
-        NSRect(origin: .zero, size: size).fill()
-        label.frame = NSRect(origin: .zero, size: size).insetBy(dx: 20, dy: 20)
-        label.draw(label.bounds)
-        if s.count == 7, s.first == "#", let c = Int(s.dropFirst(), radix: 16) {
-          NSColor(
-            srgbRed: CGFloat(c >> 16) / 255, green: CGFloat(c >> 8 & 255) / 255,
-            blue: CGFloat(c & 255) / 255, alpha: 1
-          ).setFill()
-          NSRect(x: 270, y: 8, width: 110, height: size.height - 16).fill()
-        }
-        image.unlockFocus()
-        pin(image)
-      }
+      pinInput(.general)
     case 2:
       pinManager.toggleVisibility(pinManager.items)
     case 4: windowsUI.open(true)
     case 5: windowsUI.open(false)
-    case 6: pins.forEach { $0.ignoresMouseEvents = false }
+    case 6:
+      pins.forEach {
+        $0.ignoresMouseEvents = false
+        ($0.contentView as? Pin)?.locked = false
+      }
+      pinManager.changed()
     default: break
     }
   }
-  func pin(_ image: NSImage, at origin: CGPoint? = nil) {
+  @discardableResult func pin(
+    _ image: NSImage, at origin: CGPoint? = nil, id: UUID = UUID(), show: Bool = true
+  ) -> Pin {
     let screen =
       NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main!
     let scale: CGFloat =
@@ -155,10 +127,13 @@ class Agent: NSObject {
           x: screen.frame.midX - p.frame.width / 2, y: screen.frame.midY - p.frame.height / 2))
     p.isOpaque = false
     p.backgroundColor = .clear
-    p.contentView = Pin(image)
+    let pin = Pin(image, id: id)
+    p.contentView = pin
     pinManager.exitSolo()
     pinManager.panels.append(p)
-    p.orderFrontRegardless()
+    if show { p.orderFrontRegardless() }
+    pinManager.changed()
+    return pin
   }
   func end() {
     for panel in panels {
