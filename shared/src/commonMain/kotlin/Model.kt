@@ -4,7 +4,7 @@ enum class WebPMode { LOSSLESS, LOSSY }
 data class ImageExportOptions(val format:ImageFormat=ImageFormat.PNG,val quality:Int=90,val webpMode:WebPMode=WebPMode.LOSSLESS,val preserveAlpha:Boolean=true){
     init { require(quality in 1..100) }
 }
-fun hotkeys(input:String):List<String> = input.uppercase().split(",").map {
+fun hotkeys(input:String, expectedCount:Int=5):List<String> = input.uppercase().split(",").map {
     val parts = it.trim().split("+")
     val key = parts.last()
     val mods = parts.dropLast(1)
@@ -18,11 +18,13 @@ fun hotkeys(input:String):List<String> = input.uppercase().split(",").map {
         else -> error("Invalid shortcut")
     }
 }.also {
-    require(it.size == 5 && it.filterNot { k -> k=="OFF" }.groupingBy { k -> k }.eachCount().values.all { n -> n==1 })
+    require(expectedCount > 0 && it.size == expectedCount && it.filterNot { k -> k=="OFF" }.groupingBy { k -> k }.eachCount().values.all { n -> n==1 })
 }
 enum class CaptureAction { COPY, PIN, SAVE }
 
 object Rules {
+    fun shortcutList(text: String, count: Int): String? =
+        runCatching { hotkeys(text, count).joinToString(",") }.getOrNull()
     fun keys(text: String): String? = runCatching { hotkeys(text).joinToString(",") }.getOrNull()
     fun coordinate(position: Double, scale: Double, bound: Double) =
         kotlin.math.floor(position * scale + 0.5).coerceIn(0.0, bound.coerceAtLeast(0.0))

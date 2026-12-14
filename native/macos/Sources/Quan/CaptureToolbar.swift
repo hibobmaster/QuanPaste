@@ -13,8 +13,13 @@ struct CaptureTool {
   let title: String
   let icon: String
   let symbol: NSImage?
-  let key: String
-  let flags: NSEvent.ModifierFlags
+  let initial: KeyChord
+  var binding: LocalBinding {
+    let id = tool?.rawValue ?? String(describing: action)
+    return LocalBinding(id: "editor." + id, title: title, initial: initial)
+  }
+  var key: String { binding.value().key }
+  var flags: NSEvent.ModifierFlags { binding.value().flags }
   init(
     _ action: Action, _ cn: String, _ en: String, _ icon: String, _ key: String,
     _ flags: NSEvent.ModifierFlags = []
@@ -24,16 +29,13 @@ struct CaptureTool {
     self.icon = icon
     symbol = NSImage(systemSymbolName: icon, accessibilityDescription: title)?
       .withSymbolConfiguration(.init(paletteColors: [.white]))
-    self.key = key
-    self.flags = flags
+    initial = KeyChord(key, flags)
   }
   var hint: String {
     let prefix = Shortcut.mods.filter { flags.contains($0.0) }.map { $0.2 }.joined()
-    return title + "  " + prefix + key + (key == "C" ? " / Enter" : "")
+    return title + "  " + prefix + key + (action == .copy ? " / Enter" : "")
   }
-  var code: UInt16 {
-    key == "Esc" ? 53 : UInt16(Shortcut.codes[Shortcut.names.firstIndex(of: key)!])
-  }
+  var code: UInt16 { binding.value().code }
   static let all = [
     CaptureTool(.draw(.move), "移动", "Move", "arrow.up.and.down.and.arrow.left.and.right", "V"),
     CaptureTool(.draw(.rectangle), "矩形", "Rectangle", "rectangle", "R"),

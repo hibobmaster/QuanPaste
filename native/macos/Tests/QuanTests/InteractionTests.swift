@@ -26,7 +26,9 @@ final class InteractionTests: XCTestCase {
     manager.apply(["OFF", "OFF", "CTRL+1", "C", "F12"], prefs: prefs)
     XCTAssertEqual(manager.count, 3)
     XCTAssertEqual(
-      validKeys(prefs.stringArray(forKey: "keys")!.joined(separator: ",")), manager.values)
+      validKeys(prefs.stringArray(forKey: "keys")!.joined(separator: ",")),
+      Array(manager.values.prefix(5)))
+    XCTAssertEqual(ActionRegistry.load(prefs), manager.values)
   }
 
   @MainActor func testTemporaryGallery() async throws {

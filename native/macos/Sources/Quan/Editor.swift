@@ -30,6 +30,7 @@ class Editor: NSView {
     get { session.tool }
     set { session.tool = newValue }
   }
+  var lensOptions = LensOptions()
   var palette = StylePalette()
   weak var sourcePin: Pin?
   var sourceID: String?
@@ -370,6 +371,18 @@ class Editor: NSView {
       for p in app.panels where p !== window { p.orderOut(nil) }
     }
     initial = nil
+    if let pending = app.afterSelection, selection != nil {
+      app.afterSelection = nil
+      if pending == .scroll {
+        startScroll()
+        return
+      }
+      if pending == .ocr, let img = crop() {
+        app.end()
+        RecognitionPanel.shared.show(img)
+        return
+      }
+    }
     if let gesture = moving, marks != gesture.original {
       let result = marks
       marks = gesture.original
@@ -455,6 +468,14 @@ class Editor: NSView {
       }
     case 51, 117: deleteSelection()
     case 123...126:
+      if picker {
+        cursor.x = min(
+          full.width - 1, max(0, cursor.x + (e.keyCode == 123 ? -n : e.keyCode == 124 ? n : 0)))
+        cursor.y = min(
+          full.height - 1, max(0, cursor.y + (e.keyCode == 125 ? -n : e.keyCode == 126 ? n : 0)))
+        pointerInside = true
+        break
+      }
       selection = shift(
         selection ?? hover, e.keyCode == 123 ? -n : e.keyCode == 124 ? n : 0,
         e.keyCode == 125 ? -n : e.keyCode == 126 ? n : 0)
@@ -518,9 +539,9 @@ class Editor: NSView {
     ]
     let value = colorString(rgb)
     let coord = "\(Int(sample.minX)), \(Int(sample.minY))"
-    // Use a fixed 25 × 15 grid so the preview stays aligned in both formats.
+    let showLens = !barVisible && !lensOptions.hidden
     let width: CGFloat = 187
-    let height: CGFloat = barVisible ? 70 : 181
+    let height: CGFloat = showLens ? 181 : 70
     let x = cursor.x / scale
     let y = cursor.y / scale
     var rect = CGRect(
@@ -531,21 +552,42 @@ class Editor: NSView {
     }
     NSColor(white: 0.08, alpha: 0.96).setFill()
     NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7).fill()
-    if !barVisible {
+    if showLens {
       let lens = CGRect(x: rect.minX + 6, y: rect.minY + 70, width: 175, height: 105)
-      let area = sample.insetBy(dx: -12, dy: -7)
+      let zoom = lensOptions.zoom
+      let area = lensOptions.sampleArea(sample)
       let clipped = area.intersection(full)
+      let start = CGPoint(
+        x: lens.midX - area.width * zoom / 2, y: lens.midY - area.height * zoom / 2)
+      c.saveGState()
+      c.clip(to: lens)
       c.interpolationQuality = .none
       if let part = source.cropping(to: clipped) {
         c.draw(
           part,
           in: CGRect(
-            x: lens.minX + (clipped.minX - area.minX) * 7,
-            y: lens.minY + (area.maxY - clipped.maxY) * 7, width: clipped.width * 7,
-            height: clipped.height * 7))
+            x: start.x + (clipped.minX - area.minX) * zoom,
+            y: start.y + (area.maxY - clipped.maxY) * zoom, width: clipped.width * zoom,
+            height: clipped.height * zoom))
       }
+      if lensOptions.grid {
+        c.setStrokeColor(NSColor.black.withAlphaComponent(0.28).cgColor)
+        c.setLineWidth(0.5)
+        for x in 0...Int(area.width) {
+          let v = start.x + CGFloat(x) * zoom
+          c.move(to: CGPoint(x: v, y: lens.minY))
+          c.addLine(to: CGPoint(x: v, y: lens.maxY))
+        }
+        for y in 0...Int(area.height) {
+          let v = start.y + CGFloat(y) * zoom
+          c.move(to: CGPoint(x: lens.minX, y: v))
+          c.addLine(to: CGPoint(x: lens.maxX, y: v))
+        }
+        c.strokePath()
+      }
+      c.restoreGState()
       c.setStrokeColor(NSColor.systemRed.cgColor)
-      c.stroke(lens.insetBy(dx: 84, dy: 49))
+      c.stroke(CGRect(x: lens.midX - zoom / 2, y: lens.midY - zoom / 2, width: zoom, height: zoom))
     }
     let swatch = CGRect(x: rect.minX + 10, y: rect.minY + 29, width: 14, height: 14)
     NSColor(

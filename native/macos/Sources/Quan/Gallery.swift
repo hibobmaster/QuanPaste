@@ -163,6 +163,11 @@ struct Gallery: View {
         revision += 1
       }
       .onAppear {
+        if let value = app.pendingQuery, !disableIndex {
+          query = value
+          searchFocused = true
+          app.pendingQuery = nil
+        }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
           guard let w = e.window, w === NSApp.keyWindow,
             w.identifier?.rawValue == "QuanPaste.History",
@@ -242,10 +247,15 @@ struct Gallery: View {
     }
     guard let selection, error == nil else { return false }
     let mods = e.modifierFlags.intersection([.command, .control, .option, .shift])
-    if mods == .command && e.keyCode == 8 {
+    let command = LocalBinding.match("history", e)
+    if command == "history.copy" {
       act(.copy, selection)
-    } else if mods == .command && e.keyCode == 1 {
+    } else if command == "history.save" {
       act(.save, selection)
+    } else if command == "history.preview" {
+      act(.preview, selection)
+    } else if command == "history.pin" {
+      act(.pin, selection)
     } else if mods.isEmpty {
       switch e.keyCode {
       case 123: move(-1)
@@ -253,8 +263,6 @@ struct Gallery: View {
       case 125: vertical(1)
       case 126: vertical(-1)
       case 36, 76: act(.copy, selection)
-      case 49: act(.preview, selection)
-      case 35: act(.pin, selection)
       case 51, 117: act(.delete, selection)
       default: return false
       }

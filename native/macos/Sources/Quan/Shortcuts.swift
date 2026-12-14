@@ -1,16 +1,6 @@
 import Carbon
 import SwiftUI
 
-enum ShortcutAction: Int, CaseIterable {
-  case capture, pin, toggle, color, history
-  var name: String {
-    (zh
-      ? ["截图", "贴图", "隐藏 / 显示贴图", "取色", "历史记录"]
-      : ["Capture", "Pin clipboard", "Toggle pins", "Pick color", "History"])[rawValue]
-  }
-  var icon: String { ["viewfinder", "pin", "eye", "eyedropper", "clock"][rawValue] }
-}
-
 struct Shortcut {
   static let names =
     Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789").map(String.init) + (1...12).map { "F\($0)" }
@@ -37,7 +27,7 @@ struct Shortcut {
 }
 
 final class HotKeyManager: ObservableObject {
-  @Published var values = defaultKeys
+  @Published var values = ActionRegistry.baseline
   @Published var errors = [Int: String]()
   var recording: ((String) -> Void)?
   private var active = [String: UInt32]()
@@ -46,13 +36,30 @@ final class HotKeyManager: ObservableObject {
   var count: Int { active.count }
   var register: ((String, UInt32) -> Bool)?
   var unregister: ((UInt32) -> Void)?
+  private var activation: NSObjectProtocol?
+  private var suspended = false
   func start() {
-    values =
-      validKeys((defaults.stringArray(forKey: "keys") ?? []).joined(separator: ",")) ?? defaultKeys
-    for (i, k) in values.enumerated() where k != "OFF" {
-      if !add(k) { errors[i] = failed }
+    values = ActionRegistry.load(defaults)
+    ActionRegistry.save(values, defaults)
+    activation = NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+    ) { [weak self] _ in self?.checkFrontmost() }
+    checkFrontmost()
+  }
+  func checkFrontmost() {
+    let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
+    excluded((defaults.stringArray(forKey: "excludedApps") ?? []).contains(id))
+  }
+  func excluded(_ skip: Bool) {
+    suspended = skip
+    if skip {
+      for key in Array(active.keys) { remove(key) }
+    } else {
+      for (i, k) in values.enumerated() where k != "OFF" && active[k] == nil {
+        errors[i] = add(k) ? nil : failed
+      }
     }
-    menu()
+    if register == nil { menu() }
   }
   private var failed: String { tr("注册失败，请尝试其他组合", "Registration failed. Try another shortcut.") }
   private func add(_ k: String) -> Bool {
@@ -81,7 +88,11 @@ final class HotKeyManager: ObservableObject {
   func pressed(_ token: UInt32) {
     guard let k = active.first(where: { $0.value == token })?.key, let i = values.firstIndex(of: k)
     else { return }
-    if let recording { recording(k) } else { app.action(i) }
+    if let recording {
+      recording(k)
+    } else if let action = ShortcutAction(rawValue: i) {
+      Task { @MainActor in ActionRegistry.run(action) }
+    }
   }
   func set(_ k: String, at i: Int) {
     if k != "OFF", let j = values.firstIndex(of: k), j != i {
@@ -93,10 +104,13 @@ final class HotKeyManager: ObservableObject {
     apply(new, only: i)
   }
   func apply(_ proposed: [String], only: Int? = nil, prefs: UserDefaults = defaults) {
-    guard let new = validKeys(proposed.joined(separator: ",")) else { return }
+    let list =
+      proposed.count == defaultKeys.count
+      ? proposed + values.dropFirst(defaultKeys.count) : proposed
+    guard let new = ActionRegistry.checked(list) else { return }
     let old = Set(active.keys)
     for (i, k) in new.enumerated()
-    where (only == nil || only == i) && k != "OFF" && active[k] == nil {
+    where !suspended && (only == nil || only == i) && k != "OFF" && active[k] == nil {
       if !add(k) {
         Set(active.keys).subtracting(old).forEach(remove)
         errors[i] = Shortcut(value: k).caps.joined() + " · " + failed
@@ -106,15 +120,16 @@ final class HotKeyManager: ObservableObject {
     old.subtracting(new).forEach(remove)
     values = new
     errors = errors.filter { new[$0.key] != "OFF" && active[new[$0.key]] == nil }
-    prefs.set(new, forKey: "keys")
+    ActionRegistry.save(new, prefs)
     if register == nil { menu() }
   }
   private func menu() {
-    for a in ShortcutAction.allCases {
+    for a in ShortcutAction.allCases where a.rawValue < 5 {
       let k = values[a.rawValue]
       let label =
         k == "OFF"
-        ? tr("已停用", "Off") : (active[k] == nil ? "⚠ " : "") + Shortcut(value: k).caps.joined()
+        ? tr("已停用", "Off")
+        : (active[k] == nil && !suspended ? "⚠ " : "") + Shortcut(value: k).caps.joined()
       app.status.menu?.item(withTag: a.rawValue)?.title = a.name + "    " + label
     }
   }
@@ -127,6 +142,7 @@ struct ShortcutSettings: View {
   @State private var hovered: Int?
   @State private var flags = ""
   @State private var monitor: Any?
+  @State private var more = false
   func stop() {
     if let monitor { NSEvent.removeMonitor(monitor) }
     monitor = nil
@@ -166,69 +182,74 @@ struct ShortcutSettings: View {
   var body: some View {
     VStack(spacing: 14) {
       VStack(spacing: 7) {
-        VStack(spacing: 0) {
-          ForEach(ShortcutAction.allCases, id: \.rawValue) { a in
-            let i = a.rawValue
-            let k = manager.values[i]
-            if i > 0 { Divider() }
-            VStack(alignment: .leading) {
-              HStack {
-                Image(systemName: a.icon).foregroundStyle(.secondary).frame(width: 20, height: 20)
-                Text(a.name)
-                Spacer(minLength: 16)
-                Button {
-                  record(i)
-                } label: {
-                  HStack(spacing: 4) {
-                    if index == i {
-                      Text(flags.isEmpty ? tr("请按下快捷键", "Press shortcut…") : flags).foregroundStyle(
-                        Color.accentColor)
-                    } else if k == "OFF" {
-                      Text(tr("已停用", "Off")).foregroundStyle(.secondary)
-                    } else {
-                      ForEach(Shortcut(value: k).caps, id: \.self) { cap in
-                        Text(cap).fontWeight(.medium)
+        ScrollView {
+          VStack(spacing: 0) {
+            ForEach(ShortcutAction.allCases, id: \.rawValue) { a in
+              let i = a.rawValue
+              let k = manager.values[i]
+              if i > 0 { Divider() }
+              VStack(alignment: .leading) {
+                HStack {
+                  Image(systemName: a.icon).foregroundStyle(.secondary).frame(width: 20, height: 20)
+                  Text(a.name)
+                  Spacer(minLength: 16)
+                  Button {
+                    record(i)
+                  } label: {
+                    HStack(spacing: 4) {
+                      if index == i {
+                        Text(flags.isEmpty ? tr("请按下快捷键", "Press shortcut…") : flags)
+                          .foregroundStyle(
+                            Color.accentColor)
+                      } else if k == "OFF" {
+                        Text(tr("已停用", "Off")).foregroundStyle(.secondary)
+                      } else {
+                        ForEach(Shortcut(value: k).caps, id: \.self) { cap in
+                          Text(cap).fontWeight(.medium)
+                        }
                       }
+                    }.padding(.horizontal, 12).frame(minWidth: 88, minHeight: 28)
+                      .background(
+                        hovered == i || index == i
+                          ? Color.accentColor.opacity(0.09) : Color.primary.opacity(0.06),
+                        in: RoundedRectangle(cornerRadius: 12)
+                      )
+                      .overlay(
+                        RoundedRectangle(cornerRadius: 12).strokeBorder(
+                          index == i ? Color.accentColor : Color.primary.opacity(0.14),
+                          lineWidth: index == i ? 2 : 1)
+                      )
+                      .contentShape(RoundedRectangle(cornerRadius: 12))
+                  }.buttonStyle(.plain).onHover { inside in
+                    if inside { hovered = i } else if hovered == i { hovered = nil }
+                  }.accessibilityLabel(a.name + " " + k)
+                  Menu {
+                    Button(tr("清除", "Clear")) { manager.set("OFF", at: i) }
+                    Button(tr("恢复默认", "Restore default")) {
+                      manager.set(ActionRegistry.baseline[i], at: i)
                     }
-                  }.padding(.horizontal, 12).frame(minWidth: 88, minHeight: 28)
-                    .background(
-                      hovered == i || index == i
-                        ? Color.accentColor.opacity(0.09) : Color.primary.opacity(0.06),
-                      in: RoundedRectangle(cornerRadius: 12)
-                    )
-                    .overlay(
-                      RoundedRectangle(cornerRadius: 12).strokeBorder(
-                        index == i ? Color.accentColor : Color.primary.opacity(0.14),
-                        lineWidth: index == i ? 2 : 1)
-                    )
-                    .contentShape(RoundedRectangle(cornerRadius: 12))
-                }.buttonStyle(.plain).onHover { inside in
-                  if inside { hovered = i } else if hovered == i { hovered = nil }
-                }.accessibilityLabel(a.name + " " + k)
-                Menu {
-                  Button(tr("清除", "Clear")) { manager.set("OFF", at: i) }
-                  Button(tr("恢复默认", "Restore default")) { manager.set(defaultKeys[i], at: i) }
-                } label: {
-                  Image(systemName: "ellipsis").frame(width: 26, height: 26)
-                    .foregroundStyle(Color.primary.opacity(menuHover == i ? 0.9 : 0.48))
-                    .background(
-                      Color.primary.opacity(menuHover == i ? 0.06 : 0),
-                      in: RoundedRectangle(cornerRadius: 7)
-                    )
-                    .contentShape(Rectangle())
-                }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                  .onHover { inside in
-                    if inside { menuHover = i } else if menuHover == i { menuHover = nil }
-                  }.help(
-                    tr("清除或恢复默认快捷键", "Clear or restore shortcut")
-                  ).accessibilityLabel(a.name + tr("选项", " options"))
-              }
-              if let error = manager.errors[i] {
-                Text(error).font(.caption).foregroundStyle(.red).padding(.leading, 28)
-              }
-            }.settingsRow()
-          }
-        }.settingsCard()
+                  } label: {
+                    Image(systemName: "ellipsis").frame(width: 26, height: 26)
+                      .foregroundStyle(Color.primary.opacity(menuHover == i ? 0.9 : 0.48))
+                      .background(
+                        Color.primary.opacity(menuHover == i ? 0.06 : 0),
+                        in: RoundedRectangle(cornerRadius: 7)
+                      )
+                      .contentShape(Rectangle())
+                  }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                    .onHover { inside in
+                      if inside { menuHover = i } else if menuHover == i { menuHover = nil }
+                    }.help(
+                      tr("清除或恢复默认快捷键", "Clear or restore shortcut")
+                    ).accessibilityLabel(a.name + tr("选项", " options"))
+                }
+                if let error = manager.errors[i] {
+                  Text(error).font(.caption).foregroundStyle(.red).padding(.leading, 28)
+                }
+              }.settingsRow()
+            }
+          }.settingsCard()
+        }.frame(height: 235)
         Text(
           tr(
             "点击快捷键开始录制，Esc 取消。字母或数字需配合 ⌘、⌥ 或 ⌃，可加 ⇧。F1–F12 可单独使用。",
@@ -246,7 +267,10 @@ struct ShortcutSettings: View {
           Button("F1 / F3") { manager.apply(["F1", "F3", "H", "C", "R"]) }
         }
         Spacer()
-        Button(tr("恢复默认", "Restore defaults")) { manager.apply(defaultKeys) }
+        Button(tr("高级设置…", "Advanced…")) { more = true }.sheet(isPresented: $more) {
+          InputOptions()
+        }
+        Button(tr("恢复默认", "Restore defaults")) { manager.apply(ActionRegistry.baseline) }
       }
     }
   }

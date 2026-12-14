@@ -47,17 +47,18 @@ class Pin: NSView {
       cropMode = nil
       return
     }
-    if mods == .command && e.keyCode == 1 {
+    let command = LocalBinding.match("pin", e)
+    if command == "pin.save" {
       savePin()
       return
     }
-    if mods.isEmpty && e.keyCode == 49 {
+    if command == "pin.edit" {
       editPin()
       return
     }
-    if mods == .command && e.keyCode == 8 {
+    if command == "pin.copy" {
       copyImage()
-    } else if (mods == .command && e.keyCode == 13) || (mods.isEmpty && e.keyCode == 53) {
+    } else if command == "pin.close" || (mods.isEmpty && e.keyCode == 53) {
       if !e.isARepeat { closePin() }
     } else {
       super.keyDown(with: e)

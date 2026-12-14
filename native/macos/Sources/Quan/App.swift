@@ -40,6 +40,9 @@ class Agent: NSObject {
   var pins: [Panel] { pinManager.panels }
   let hotkeys = HotKeyManager()
   var scrolling: ScrollController?
+  let corners = CornerMonitor()
+  var pendingQuery: String?
+  var afterSelection: ShortcutAction?
   let captureSession = CaptureSession()
   var busy = false
   let windowsUI = Windows()
@@ -79,6 +82,7 @@ class Agent: NSObject {
         return noErr
       }, 1, &spec, nil, nil)
     hotkeys.start()
+    corners.install()
   }
   @objc func run(_ sender: NSMenuItem) { action(sender.tag) }
   func action(_ n: Int) {
@@ -136,6 +140,7 @@ class Agent: NSObject {
     return pin
   }
   func end() {
+    afterSelection = nil
     for panel in panels {
       panel.close()
       panel.contentView = nil

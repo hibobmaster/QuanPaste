@@ -168,6 +168,9 @@ extension Agent {
     cursor.target = self
     cursor.action = #selector(toggleCursor(_:))
     m.addItem(cursor)
+    for action in [ShortcutAction.scroll, .ocr, .search] {
+      m.command(action.name) { ActionRegistry.run(action) }
+    }
     root.submenu = m
     return root
   }

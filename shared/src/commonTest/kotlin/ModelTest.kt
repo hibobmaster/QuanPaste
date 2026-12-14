@@ -10,6 +10,11 @@ class ModelTest {
         assertFails{hotkeys("SHIFT+3,S,H,C,R")}
         assertFails{hotkeys("F13,S,H,C,R")}
     }
+    @Test fun extensibleShortcuts() {
+        assertEquals("A,S,H,C,R,F5,OFF", Rules.shortcutList("a,s,h,c,r,F5,OFF",7))
+        assertNull(Rules.shortcutList("a,s,h,c,r,F5,OPT+A",7))
+        assertNull(Rules.shortcutList("a,s,h,c,r",7))
+    }
     @Test fun quality(){assertFails{ImageExportOptions(quality=101)}}
 }
 class RulesTest {
