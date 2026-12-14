@@ -19,11 +19,12 @@ import ScreenCaptureKit
     }
     throw Failure("Timeout: " + stage)
   }
-  static func run() async throws {
+  static func run(verifyIntent: IntentVerification?) async throws {
     guard let scope = VerificationScope.current, dataRoot == scope.root,
       defaults === scope.preferences, actionPasteboard.name != .general
     else { throw Failure("Isolation") }
     try await verifyEdits()
+    try await verifyAutomation(verifyIntent)
     try benchmarkScroll()
     print(
       "Screen recording", CGPreflightScreenCaptureAccess(), "Accessibility", AXIsProcessTrusted(),

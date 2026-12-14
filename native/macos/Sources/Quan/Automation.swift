@@ -96,7 +96,10 @@ extension Agent {
     interactive = nil
     current?.completion(reply)
   }
-  @MainActor func dispatch(_ request: CommandRequest, completion: @escaping (CommandReply) -> Void)
+  @MainActor func dispatch(
+    _ request: CommandRequest, screenAccess: () -> Bool = { CGPreflightScreenCaptureAccess() },
+    completion: @escaping (CommandReply) -> Void
+  )
     async
   {
     if request.verb == .ocr, let file = request.file {
@@ -132,7 +135,7 @@ extension Agent {
         completion(CommandReply(error: CommandFailure.failed))
       }
     case .color, .capture, .ocr:
-      guard CGPreflightScreenCaptureAccess() else {
+      guard screenAccess() else {
         completion(CommandReply(error: CommandFailure.permission))
         return
       }
@@ -176,8 +179,7 @@ extension Agent {
   return reply.value
 }
 
-@MainActor func startChannel() -> Bool {
-  let server = LocalChannel()
+@MainActor func startChannel(_ server: LocalChannel = LocalChannel()) -> Bool {
   do {
     try server.serve { bytes, send in
       Task { @MainActor in
@@ -192,11 +194,21 @@ extension Agent {
     return true
   } catch LocalChannel.Failure.occupied { return false } catch {
     FileHandle.standardError.write(Data("QuanPaste IPC unavailable\n".utf8))
-    return true
+    // Do not open the database or register hotkeys without single-instance ownership.
+    return false
   }
 }
 
-public func runCommandLine(_ args: [String]) async -> Int32 {
+public func runCommandLine(_ arguments: [String]) async -> Int32 {
+  var args = arguments
+  var verification: UUID?
+  if args.first == "--verify-command" {
+    guard args.count > 2, let id = UUID(uuidString: args[1]) else {
+      return CommandFailure.usage.rawValue
+    }
+    verification = id
+    args.removeFirst(2)
+  }
   if args == ["--help"] || args == ["-h"] {
     print(CommandRequest.usage)
     return 0
@@ -205,14 +217,17 @@ public func runCommandLine(_ args: [String]) async -> Int32 {
   do {
     let request = try CommandRequest.parse(args)
     let bytes = try JSONEncoder().encode(request)
-    let channel = LocalChannel()
+    let channel = verification.map(LocalChannel.verification) ?? LocalChannel()
+    let allowLaunch = verification == nil
     let response = try await Task.detached { () throws -> Data in
       do { return try channel.request(bytes) } catch LocalChannel.Failure.unavailable {
         if request.verb == .ocr, let file = request.file {
           let result = try await RecognitionService.shared.recognize(Codec.read(file))
           return try JSONEncoder().encode(CommandReply(result.text))
         }
-        guard Bundle.main.bundleURL.pathExtension == "app" else { throw CommandFailure.failed }
+        guard allowLaunch, Bundle.main.bundleURL.pathExtension == "app" else {
+          throw CommandFailure.failed
+        }
         let config = NSWorkspace.OpenConfiguration()
         config.activates = false
         config.createsNewApplicationInstance = true

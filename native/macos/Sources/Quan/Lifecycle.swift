@@ -55,7 +55,10 @@ final class Legacy: NSObject, XMLParserDelegate {
   }
 }
 
+public typealias IntentVerification = @MainActor (String, URL) async throws -> Void
+
 final class Delegate: NSObject, NSApplicationDelegate {
+  var verifyIntent: IntentVerification?
   func applicationWillTerminate(_ notification: Notification) {
     app.pinManager.saveSession()
     app.pinManager.disk.sync {}
@@ -65,7 +68,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
       Task { @MainActor in
         NSApp.setActivationPolicy(.accessory)
         do {
-          try await WorkflowCheck.run()
+          try await WorkflowCheck.run(verifyIntent: verifyIntent)
           print("Workflow OK")
           NSApp.terminate(nil)
         } catch {
@@ -164,9 +167,10 @@ private final class MenuApplication: NSApplication {
   }
 }
 
-public func runApplication() {
+public func runApplication(verifyIntent: IntentVerification? = nil) {
   let application = MenuApplication.shared
   let delegate = Delegate()
+  delegate.verifyIntent = verifyIntent
   application.delegate = delegate
   withExtendedLifetime(delegate) { application.run() }
 }

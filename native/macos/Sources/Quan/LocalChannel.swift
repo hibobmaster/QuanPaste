@@ -6,6 +6,11 @@ import Foundation
 final class LocalChannel {
   enum Failure: Error { case unavailable, invalid, occupied }
   let root: URL
+  static func verification(_ id: UUID) -> LocalChannel {
+    LocalChannel(
+      root: FileManager.default.temporaryDirectory.appendingPathComponent(
+        "qp-" + id.uuidString.prefix(12)))
+  }
   private var owner: Int32 = -1
   private var listener: DispatchSourceRead?
   private let queue = DispatchQueue(label: "QuanPaste.automation", qos: .userInitiated)
@@ -92,8 +97,9 @@ final class LocalChannel {
     owner = fd
     unlink(endpoint)
     let server = try socketFD()
+    var listening = false
+    defer { if !listening { Darwin.close(server) } }
     guard try address({ Darwin.bind(server, $0, $1) }) == 0, listen(server, 8) == 0 else {
-      Darwin.close(server)
       throw Failure.unavailable
     }
     _ = fcntl(server, F_SETFL, O_NONBLOCK)
@@ -126,6 +132,7 @@ final class LocalChannel {
     }
     listener = source
     source.resume()
+    listening = true
   }
   deinit {
     listener?.cancel()

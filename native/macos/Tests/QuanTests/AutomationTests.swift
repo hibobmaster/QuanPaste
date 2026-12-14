@@ -68,3 +68,27 @@ final class AutomationTests: XCTestCase {
     instance.end()
   }
 }
+
+extension AutomationTests {
+  @MainActor func testPermissionDeniedDoesNotStartAnInteractiveSession() async {
+    let instance = Agent()
+    for action in [CommandRequest.Verb.color, .ocr, .capture] {
+      var result: CommandReply?
+      await instance.dispatch(CommandRequest(verb: action), screenAccess: { false }) { result = $0 }
+      XCTAssertEqual(result?.code, CommandFailure.permission.rawValue)
+      XCTAssertFalse(instance.busy)
+      XCTAssertNil(instance.interactive)
+      XCTAssertTrue(instance.panels.isEmpty)
+    }
+  }
+  func testIsolatedCLIChannelNeverFallsBackToTheRegularApp() async throws {
+    let id = UUID()
+    let server = LocalChannel.verification(id)
+    XCTAssertNotEqual(server.root, LocalChannel().root)
+    defer { try? FileManager.default.removeItem(at: server.root) }
+    try server.serve { payload, send in send(payload) }
+    let bytes = Data("temporary".utf8)
+    XCTAssertEqual(try LocalChannel.verification(id).request(bytes), bytes)
+    XCTAssertThrowsError(try LocalChannel.verification(UUID()).request(bytes))
+  }
+}

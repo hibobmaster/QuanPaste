@@ -42,3 +42,27 @@ struct TextIntent: AppIntent {
     return .result(value: try await performQuanAction("ocr", file: file))
   }
 }
+
+// Execute each actual handler with isolated inputs. This tests the return value
+// types and application bridge, independently of the Shortcuts system catalog.
+@MainActor func checkAppIntent(_ name: String, _ source: URL) async throws {
+  let file = IntentFile(fileURL: source, type: .png)
+  let failure = CocoaError(.fileReadCorruptFile)
+  switch name {
+  case "ocr":
+    let action = TextIntent()
+    action.input = file
+    guard try await action.perform().value?.contains("8355") == true else { throw failure }
+  case "pin":
+    let action = PinImageIntent()
+    action.input = file
+    guard try await action.perform().value?.data == file.data else { throw failure }
+  case "color":
+    guard try await ColorIntent().perform().value == "#FFFFFF" else { throw failure }
+  case "capture":
+    guard let data = try await CaptureIntent().perform().value?.data,
+      data.starts(with: [137, 80, 78, 71, 13, 10, 26, 10])
+    else { throw failure }
+  default: throw failure
+  }
+}

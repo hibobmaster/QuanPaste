@@ -12,7 +12,7 @@ if args.first == "--test" {
   || args.first?.hasPrefix("-psn_") == true || args.first?.hasPrefix("-Apple") == true
   || args.first?.hasPrefix("-NS") == true
 {
-  runApplication()
+  runApplication(verifyIntent: checkAppIntent)
 } else {
   exit(await runCommandLine(args))
 }
