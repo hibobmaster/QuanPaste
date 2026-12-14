@@ -11,6 +11,7 @@ final class VerificationScope {
       || Bundle.allBundles.contains { $0.bundleURL.pathExtension == "xctest" }
     guard
       testing || ["--test", "--verify-ui", "--verify-workflow", "--scroll-fixture"].contains(mode)
+        || (mode == "--measure" && CommandLine.arguments.contains("--verify-ui"))
     else { return nil }
     atexit { VerificationScope.current?.cleanup() }
     return VerificationScope()

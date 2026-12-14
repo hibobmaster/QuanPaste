@@ -85,16 +85,27 @@ final class CaptureSession {
     status?.button?.title = ""
   }
 
+  @MainActor private(set) static var samples = 0
   @MainActor static func image(
     _ screen: NSScreen, content: SCShareableContent, cursor: Bool, rect: CGRect? = nil
   ) async throws -> CGImage {
     guard let display = content.displays.first(where: { $0.displayID == screen.displayID }) else {
       throw CocoaError(.fileReadUnknown)
     }
-    let filter = SCContentFilter(
-      display: display,
-      excludingApplications: content.applications.filter { $0.processID == getpid() },
-      exceptingWindows: [])
+    let filter: SCContentFilter
+    if rect != nil {
+      // Scroll controls are visible at session start. Filter their process's
+      // windows by ID so another process with the same bundle remains visible.
+      filter = SCContentFilter(
+        display: display,
+        excludingWindows:
+          content.windows.filter { $0.owningApplication?.processID == getpid() })
+    } else {
+      filter = SCContentFilter(
+        display: display,
+        excludingApplications: content.applications.filter { $0.processID == getpid() },
+        exceptingWindows: [])
+    }
     let config = SCStreamConfiguration()
     let s = screen.backingScaleFactor
     config.width = Int(screen.frame.width * s)
@@ -108,6 +119,7 @@ final class CaptureSession {
     }
     config.showsCursor = cursor
     config.colorSpaceName = CGColorSpace.sRGB
+    samples += 1
     return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
   }
 }

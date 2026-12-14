@@ -51,6 +51,7 @@ struct RecognitionResult {
 actor RecognitionService {
   static let shared = RecognitionService()
   private var foreground = 0
+  private(set) var requests = 0
   static func pixels(_ normalized: CGRect, tile: CGRect) -> CGRect {
     normalized.applying(CGAffineTransform(scaleX: tile.width, y: tile.height)).offsetBy(
       dx: tile.minX, dy: tile.minY
@@ -78,6 +79,7 @@ actor RecognitionService {
   func recognize(
     _ image: CGImage, background: Bool = false, codes: Bool = true, locations: Bool = false
   ) async throws -> RecognitionResult {
+    requests += 1
     if !background { foreground += 1 }
     defer { if !background { foreground -= 1 } }
     var result = RecognitionResult()

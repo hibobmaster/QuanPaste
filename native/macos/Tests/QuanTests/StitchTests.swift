@@ -105,3 +105,20 @@ extension StitchTests {
     XCTAssertEqual(stitch.append(page(1, height: 600, width: 700)), .accepted(1))
   }
 }
+
+extension StitchTests {
+  @MainActor func testLiveWindowDimensions() throws {
+    for s in [1, 2, 3] {
+      let page = try VerificationPage(
+        width: 560 * s, height: (348 + 3 * 156) * s, density: CGFloat(s))
+      func frame(_ offset: Int) throws -> CGImage {
+        try page.frame(offset, height: 348 * s, top: 28 * s, bottom: 18 * s)
+      }
+      var stitch = try XCTUnwrap(VerticalStitcher(try frame(0)))
+      for i in 1...3 {
+        XCTAssertEqual(
+          stitch.append(try frame(i * 156 * s)), .accepted(156 * s), "row \(i), scale \(s)")
+      }
+    }
+  }
+}

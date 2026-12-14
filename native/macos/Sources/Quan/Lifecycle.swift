@@ -61,6 +61,21 @@ final class Delegate: NSObject, NSApplicationDelegate {
     app.pinManager.disk.sync {}
   }
   func applicationDidFinishLaunching(_ notification: Notification) {
+    if CommandLine.arguments.dropFirst().first == "--verify-workflow" {
+      Task { @MainActor in
+        NSApp.setActivationPolicy(.accessory)
+        do {
+          try await WorkflowCheck.run()
+          print("Workflow OK")
+          NSApp.terminate(nil)
+        } catch {
+          FileHandle.standardError.write(
+            Data(("Workflow failed: " + error.localizedDescription + "\n").utf8))
+          exit(1)
+        }
+      }
+      return
+    }
     if !CommandLine.arguments.contains("--verify-ui"), !startChannel() {
       NSApp.terminate(nil)
       return
@@ -75,15 +90,17 @@ final class Delegate: NSObject, NSApplicationDelegate {
     if !CommandLine.arguments.contains("--verify-ui"), defaults.bool(forKey: "restorePins") {
       app.pinManager.enableRestoration(true, load: true)
     }
-    if !CommandLine.arguments.contains("--verify-ui") {
-      HistoryIndex.shared.start()
-      Task.detached(priority: .utility) { ImageTransfer.purge() }
-    }
+    HistoryIndex.shared.start()
+    Task.detached(priority: .utility) { ImageTransfer.purge() }
     if CommandLine.arguments.contains("--verify-ui") {
       Task { @MainActor in
         print(
           "screens", NSScreen.screens.count, "capture", CGPreflightScreenCaptureAccess(), "AX",
           AXIsProcessTrusted(), "keys", app.hotkeys.count)
+        if CommandLine.arguments.contains("--startup-only") {
+          NSApp.terminate(nil)
+          return
+        }
         let measure = CommandLine.arguments.contains("--measure")
         if measure { await measureIdle("startup") }
         if CGPreflightScreenCaptureAccess() {
@@ -114,9 +131,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
           if measure { await measureIdle(gallery ? "history" : "settings") }
         }
         if measure && CommandLine.arguments.contains("--idle-minute") {
-          // The history sample already waited five seconds after closing.
-          try? await Task.sleep(for: .seconds(50))
-          await measureIdle("idle-60s")
+          await measureIdle("idle-60s", seconds: 60)
         }
         if !measure { try? await Task.sleep(for: .seconds(2)) }
         NSApp.terminate(nil)

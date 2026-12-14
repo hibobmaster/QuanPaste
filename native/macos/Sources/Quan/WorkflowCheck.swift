@@ -1,0 +1,149 @@
+import AppKit
+import ScreenCaptureKit
+
+/// Run only on a disposable VerificationScope. The scroll target is a second
+/// process so ScreenCaptureKit can exclude all of the real capture panels.
+@MainActor enum WorkflowCheck {
+  struct Failure: LocalizedError {
+    let reason: String
+    init(_ reason: String) { self.reason = reason }
+    var errorDescription: String? { reason }
+  }
+  static func require(_ condition: Bool, _ message: String) throws {
+    if !condition { throw Failure(message) }
+  }
+  static func wait(_ stage: String, for condition: () async throws -> Bool) async throws {
+    for _ in 0..<300 {
+      if try await condition() { return }
+      try await Task.sleep(for: .milliseconds(50))
+    }
+    throw Failure("Timeout: " + stage)
+  }
+  static func run() async throws {
+    guard let scope = VerificationScope.current, dataRoot == scope.root,
+      defaults === scope.preferences, actionPasteboard.name != .general
+    else { throw Failure("Isolation") }
+    try await verifyEdits()
+    try benchmarkScroll()
+    print(
+      "Screen recording", CGPreflightScreenCaptureAccess(), "Accessibility", AXIsProcessTrusted(),
+      "event posting", CGPreflightPostEventAccess())
+    if CGPreflightScreenCaptureAccess() {
+      try await liveScroll(automatic: false)
+      if AXIsProcessTrusted() && CGPreflightPostEventAccess() {
+        try await liveScroll(automatic: true)
+      } else {
+        print("SKIP live automatic scroll: accessibility or event posting is unavailable")
+      }
+    } else {
+      print("SKIP live manual and automatic scrolling: screen recording is unavailable")
+    }
+  }
+  static func verifyEdits() async throws {
+    let store = Store.shared
+    let manager = app.pinManager
+    defaults.set(true, forKey: "history")
+    defaults.set(10, forKey: "limit")
+    defaults.set(true, forKey: "editableHistory")
+    manager.enableRestoration(true)
+    defer {
+      app.end()
+      manager.items.forEach { $0.closePin() }
+      manager.enableRestoration(false)
+    }
+    guard let context = RenderPipeline.bitmap(860, 280) else { throw Failure("Canvas") }
+    context.setFillColor(CGColor.white)
+    context.fill(CGRect(x: 0, y: 0, width: 860, height: 280))
+    guard let base = context.makeImage() else { throw Failure("Canvas image") }
+    let marks = ["qa@example.test", "QuanPaste 截图 8355"].enumerated().map { i, text in
+      Annotation(
+        tool: .text, points: [CGPoint(x: 42, y: 40 + i * 140)], text: text,
+        style: AnnotationStyle(rgb: 0, fontSize: 43))
+    }
+    let draft = EditorSession(ImageDocument(source: base, annotations: marks))
+    let image = draft.rendered()
+    let original = UUID().uuidString.lowercased()
+    let snap = draft.snapshot(image.pixelBounds, style: .plain)
+    try await store.add(image, limit: 10, id: original, snapshot: snap)
+    let index = HistoryIndex(store: store)
+    let start = CFAbsoluteTimeGetCurrent()
+    index.configure(enabled: true)
+    while let work = index.task { await work.value }
+    try require(try await store.search("example").first?.id == original, "Initial OCR")
+    print("OCR and index ms", (CFAbsoluteTimeGetCurrent() - start) * 1000)
+    let pin = app.pin(NSImage(cgImage: image, size: .zero))
+    pin.sourceID = original
+    manager.saveSession()
+    guard let old = try await store.editable(original), let editor = app.edit(old.document) else {
+      throw Failure("Open editable history")
+    }
+    editor.sourceID = original
+    editor.frameStyle = .plain
+    editor.maskSensitive()
+    await editor.maskTask?.value
+    try require(editor.masked, "Sensitive data localization")
+    editor.back(false)
+    try require(!editor.masked, "Undo")
+    editor.back(true)
+    try require(editor.masked, "Redo")
+    editor.finish(.copyFile) { _, _, _ in true }
+    try await wait("Redaction output") { app.panels.isEmpty && !app.busy }
+    guard let revision = try await store.ids().first, revision != original,
+      pin.sourceID == revision,
+      let copy = actionPasteboard.data(forType: .png),
+      let path = actionPasteboard.string(forType: .fileURL), let file = URL(string: path),
+      file.isFileURL
+    else { throw Failure("Revision/clipboard") }
+    try require(try Data(contentsOf: file) == copy, "Clipboard file")
+    let baseAfter = try await store.editable(revision)
+    try require(
+      baseAfter?.metadata.annotations.contains(where: { $0.text.contains("example") }) == false,
+      "Document text")
+    for file in try await store.documentFiles(original) {
+      try require(!FileManager.default.fileExists(atPath: file.path), "Old document")
+    }
+    manager.disk.sync {}
+    try require(try PinArchive.live.load().first?.0.sourceID == revision, "Replaced pin")
+    index.schedule()
+    while let work = index.task { await work.value }
+    for query in ["截图", "8355", "Quan", "图"] {
+      try require(try await store.search(query).first?.id == revision, "Search " + query)
+    }
+    try require(try await store.search("example").isEmpty, "Stale OCR")
+    try require(try await !store.index(original, text: "late result"), "Stale revision")
+    try await store.trim(0)
+    try require(try await store.search("8355").isEmpty, "Trim index")
+    print("PASS canvas, OCR, redaction, undo/redo, history, pin recovery, file clipboard")
+  }
+  static func benchmarkScroll() throws {
+    let width = 1280
+    let height = 1200
+    let step = 535
+    let count = 32
+    let total = height + count * step
+    let page = try VerificationPage(width: width, height: total, density: 2)
+    func frame(_ index: Int) throws -> CGImage {
+      try page.frame(index * step, height: height, top: 98, bottom: 64)
+    }
+    guard var stitch = try VerticalStitcher(frame(0)) else { throw Failure("First frame") }
+    let start = CFAbsoluteTimeGetCurrent()
+    for n in 1...count {
+      try autoreleasepool {
+        try require(try stitch.append(frame(n)) == .accepted(step), "Alignment at frame \(n)")
+        try require(stitch.image(previewHeight: 180) != nil, "Preview")
+      }
+    }
+    let merge = CFAbsoluteTimeGetCurrent()
+    guard let result = stitch.image() else { throw Failure("Final stitch") }
+    let end = CFAbsoluteTimeGetCurrent()
+    try require(result.height == total && result.width == width, "Stitch dimensions")
+    guard let a = ScanLines(result),
+      let b = try ScanLines(page.frame(0, height: total, top: 98, bottom: 64)), a.bytes == b.bytes
+    else {
+      throw Failure("Stitch samples")
+    }
+    print(
+      "PASS stitch", width, "x", total, "frames", count + 1, "align+previews ms",
+      (merge - start) * 1000, "compose ms", (end - merge) * 1000)
+  }
+}
