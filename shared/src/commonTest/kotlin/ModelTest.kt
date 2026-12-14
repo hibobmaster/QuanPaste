@@ -5,6 +5,10 @@ class ModelTest {
         assertEquals("A",hotkeys("a,s,h,c,r").first())
         assertFails{hotkeys("A,A,H,C,R")}
         assertEquals("F3",hotkeys("F1,F3,H,C,R")[1])
+        assertEquals("CTRL+SHIFT+CMD+2",hotkeys("CMD+SHIFT+CTRL+2,OFF,OFF,F12,OPT+F2").first())
+        assertFails{hotkeys("A,OPT+A,H,C,R")}
+        assertFails{hotkeys("SHIFT+3,S,H,C,R")}
+        assertFails{hotkeys("F13,S,H,C,R")}
     }
     @Test fun quality(){assertFails{ImageExportOptions(quality=101)}}
 }

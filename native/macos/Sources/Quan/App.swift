@@ -37,7 +37,7 @@ class Agent: NSObject {
   var status: NSStatusItem!
   var panels = [Panel]()
   var pins = [Panel]()
-  var keys = [EventHotKeyRef]()
+  let hotkeys = HotKeyManager()
   var busy = false
   let windowsUI = Windows()
   var windows = [(CGRect, pid_t)]()
@@ -68,33 +68,10 @@ class Agent: NSObject {
         GetEventParameter(
           e, UInt32(kEventParamDirectObject), UInt32(typeEventHotKeyID), nil,
           MemoryLayout.size(ofValue: id), nil, &id)
-        DispatchQueue.main.async { app.action(Int(id.id)) }
+        app.hotkeys.pressed(id.id)
         return noErr
       }, 1, &spec, nil, nil)
-    bind()
-  }
-  func bind() {
-    keys.forEach { UnregisterEventHotKey($0) }
-    keys = []
-    let codes = [
-      0, 11, 8, 2, 14, 3, 5, 4, 34, 38, 40, 37, 46, 45, 31, 35, 12, 15, 1, 17, 32, 9, 13, 7, 16, 6,
-      122, 99,
-    ]
-    let names = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ").map(String.init) + ["F1", "F3"]
-    for (i, k) in (defaults.stringArray(forKey: "keys") ?? ["A", "S", "H", "C", "R"]).prefix(5)
-      .enumerated()
-    {
-      guard let index = names.firstIndex(of: k) else { continue }
-      var ref: EventHotKeyRef?
-      let ok = RegisterEventHotKey(
-        UInt32(codes[index]), index >= 26 ? 0 : UInt32(optionKey),
-        EventHotKeyID(signature: 0x5150_4153, id: UInt32(i)), GetApplicationEventTarget(), 0, &ref)
-      status.menu?.item(at: i)?.title =
-        (zh
-        ? ["截图", "贴图", "隐藏 / 显示", "取色", "历史记录"] : ["Capture", "Pin", "Toggle", "Color", "History"])[
-          i] + "    " + (ok == noErr ? (index >= 26 ? k : "⌥" + k) : "⚠ " + k)
-      if let ref { keys.append(ref) }
-    }
+    hotkeys.start()
   }
   @objc func run(_ sender: NSMenuItem) { action(sender.tag) }
   func action(_ n: Int) {

@@ -1,0 +1,383 @@
+import SwiftUI
+
+final class Thumbnails: ObservableObject {
+  let store: Store
+  let cache = NSCache<NSString, NSImage>()
+  init(_ store: Store) {
+    self.store = store
+    cache.totalCostLimit = 16 * 1024 * 1024
+  }
+  @MainActor func get(_ id: String) async -> NSImage? {
+    if let hit = cache.object(forKey: id as NSString) { return hit }
+    guard !Task.isCancelled, let img = try? await store.load(id, true),
+      !Task.isCancelled
+    else { return nil }
+    let image = NSImage(cgImage: img, size: .zero)
+    cache.setObject(image, forKey: id as NSString, cost: img.bytesPerRow * img.height)
+    return image
+  }
+}
+
+enum ShotCommand { case preview, copy, pin, save, webp, delete }
+struct Gallery: View {
+  let store: Store
+  @StateObject private var thumbs: Thumbnails
+  init(store: Store = .shared) {
+    self.store = store
+    _thumbs = StateObject(wrappedValue: Thumbnails(store))
+  }
+  @State private var shots = [Shot]()
+  @State private var selection: String?
+  @State private var preview = false
+  @State private var size = 260.0
+  @State private var revision = 0
+  @State private var pending: Removal?
+  @State private var error: String?
+  @State private var loading = true
+  @State private var operation: Task<Void, Never>?
+  private var busy: Bool { operation != nil }
+  @State private var monitor: Any?
+  @State private var columns = 3
+  @AppStorage("history") var enabled = true
+  var groups: [[Shot]] {
+    var list = [[Shot]]()
+    for s in shots {
+      if list.isEmpty || list.last?.first?.day != s.day { list.append([]) }
+      list[list.count - 1].append(s)
+    }
+    return list
+  }
+  func heading(_ date: Date?) -> String {
+    guard let date else { return tr("更早", "Earlier") }
+    if Calendar.current.isDateInToday(date) { return tr("今天", "Today") }
+    if Calendar.current.isDateInYesterday(date) { return tr("昨天", "Yesterday") }
+    return date.formatted(date: .long, time: .omitted)
+  }
+  var body: some View {
+    VStack(spacing: 0) {
+      HStack(spacing: 14) {
+        Text(tr("截图历史", "History")).font(.title2.bold())
+        Text(quantity(shots.count)).foregroundStyle(.secondary)
+        Spacer()
+        if busy { ProgressView().controlSize(.small) }
+        if preview {
+          Button(tr("返回图库", "Back to grid")) { preview = false }
+        } else {
+          Image(systemName: "minus")
+          Slider(value: $size, in: 170...400).frame(width: 125).accessibilityLabel(
+            tr("缩略图大小", "Thumbnail size"))
+          Image(systemName: "plus")
+        }
+        Menu {
+          Button(tr("刷新", "Refresh")) { revision += 1 }
+          Button(tr("清空历史记录", "Clear history"), role: .destructive) {
+            pending = Removal(ids: shots.map(\.id))
+          }.disabled(shots.isEmpty)
+        } label: {
+          Image(systemName: "ellipsis.circle").font(.title3)
+        }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+      }.padding(18)
+      Divider()
+      if !enabled {
+        HStack {
+          Text(tr("已暂停记录，已有截图仍保留", "History is paused. Existing screenshots are kept."))
+          Button(tr("开启记录", "Enable history")) { enabled = true }
+        }.padding(8)
+      }
+      if let error {
+        ContentUnavailableView {
+          Label(error, systemImage: "exclamationmark.triangle")
+        } actions: {
+          Button(tr("重试", "Retry")) { revision += 1 }
+        }
+      } else if loading {
+        ProgressView().frame(maxHeight: .infinity)
+      } else if shots.isEmpty {
+        ContentUnavailableView(
+          tr("暂无截图", "No screenshots"), systemImage: "photo.on.rectangle",
+          description: Text(tr("完成截图后可在这里快速复用", "Your finished captures will appear here.")))
+      } else if preview, let selection {
+        ShotPreview(store: store, id: selection, action: { act($0, selection) }, move: move).id(
+          selection)
+      } else {
+        grid
+      }
+    }.background(Color(nsColor: .windowBackgroundColor)).confirmRemoval($pending, store: store)
+      .task(id: revision) {
+        do {
+          let result = try await store.entries()
+          try Task.checkCancellation()
+          error = nil
+          shots = result
+          if !result.contains(where: { $0.id == selection }) {
+            selection = result.first?.id
+            preview = false
+          }
+        } catch {
+          if Task.isCancelled { return }
+          self.error = error.localizedDescription
+        }
+        loading = false
+      }
+      .onReceive(NotificationCenter.default.publisher(for: .shotsChanged)) { _ in revision += 1 }
+      .onAppear {
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
+          guard let w = e.window, w === NSApp.keyWindow,
+            w.identifier?.rawValue == "QuanPaste.History",
+            pending == nil
+          else { return e }
+          return handle(e) ? nil : e
+        }
+      }.onDisappear {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        operation?.cancel()
+        thumbs.cache.removeAllObjects()
+      }
+  }
+  var grid: some View {
+    GeometryReader { geo in
+      let count = max(1, Int((geo.size.width - 24) / (size + 14)))
+      ScrollViewReader { proxy in
+        ScrollView {
+          LazyVGrid(
+            columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: count), spacing: 16
+          ) {
+            ForEach(groups, id: \.first?.id) { group in
+              Section {
+                ForEach(group) { shot in
+                  ShotTile(
+                    shot: shot, thumbs: thumbs, selected: selection == shot.id,
+                    select: { selection = shot.id }, action: { act($0, shot.id) }
+                  ).id(shot.id)
+                }
+              } header: {
+                HStack {
+                  Text(heading(group.first?.date)).font(.headline)
+                  Spacer()
+                  Text(quantity(group.count)).foregroundStyle(.secondary)
+                }
+              }
+            }
+          }.padding(20)
+        }.onChange(of: count, initial: true) { columns = count }
+          .onChange(of: selection, initial: true) { if let selection { proxy.scrollTo(selection) } }
+      }
+    }
+  }
+  func move(_ step: Int) {
+    guard let i = shots.firstIndex(where: { $0.id == selection }) else { return }
+    selection = shots[min(shots.count - 1, max(0, i + step))].id
+  }
+  func vertical(_ step: Int) {
+    let rows = groups.flatMap { group in
+      stride(from: 0, to: group.count, by: columns).map {
+        Array(group[$0..<min(group.count, $0 + columns)])
+      }
+    }
+    guard let r = rows.firstIndex(where: { $0.contains(where: { $0.id == selection }) }),
+      rows.indices.contains(r + step),
+      let c = rows[r].firstIndex(where: { $0.id == selection })
+    else { return }
+    selection = rows[r + step][min(c, rows[r + step].count - 1)].id
+  }
+  func handle(_ e: NSEvent) -> Bool {
+    if e.keyCode == 53 {
+      if preview { preview = false } else { app.windowsUI.dismissHistory() }
+      return true
+    }
+    guard let selection, error == nil else { return false }
+    let mods = e.modifierFlags.intersection([.command, .control, .option, .shift])
+    if mods == .command && e.keyCode == 8 {
+      act(.copy, selection)
+    } else if mods == .command && e.keyCode == 1 {
+      act(.save, selection)
+    } else if mods.isEmpty {
+      switch e.keyCode {
+      case 123: move(-1)
+      case 124: move(1)
+      case 125: vertical(1)
+      case 126: vertical(-1)
+      case 36, 76: act(.copy, selection)
+      case 49: act(.preview, selection)
+      case 35: act(.pin, selection)
+      case 51, 117: act(.delete, selection)
+      default: return false
+      }
+    } else {
+      return false
+    }
+    return true
+  }
+  func act(_ command: ShotCommand, _ id: String) {
+    guard !busy else { return }
+    selection = id
+    if command == .preview {
+      preview.toggle()
+      return
+    }
+    if command == .delete {
+      pending = Removal(ids: [id])
+      return
+    }
+    operation = Task { @MainActor in
+      defer { operation = nil }
+      do {
+        let image = try await store.load(id)
+        try Task.checkCancellation()
+        if command == .save || command == .webp {
+          var config = Export()
+          if command == .webp { config.format = "WEBP" }
+          let url = try await store.export(image, config)
+          try Task.checkCancellation()
+          NSWorkspace.shared.activateFileViewerSelecting([url])
+          return
+        }
+        let display = NSImage(cgImage: image, size: .zero)
+        if command == .pin {
+          app.pin(display)
+        } else {
+          NSPasteboard.general.clearContents()
+          guard NSPasteboard.general.writeObjects([display]) else {
+            throw CocoaError(.fileWriteUnknown)
+          }
+        }
+        app.windowsUI.dismissHistory()
+      } catch { if !Task.isCancelled { Quan.alert(error.localizedDescription) } }
+    }
+  }
+}
+
+struct ShotActions: View {
+  let action: (ShotCommand) -> Void
+  var body: some View {
+    Button(tr("预览", "Preview")) { action(.preview) }
+    Button(tr("复制", "Copy")) { action(.copy) }
+    Button(tr("贴图", "Pin")) { action(.pin) }
+    Divider()
+    Button(tr("保存为默认格式", "Save in default format")) { action(.save) }
+    Button(tr("保存为 WebP", "Save as WebP")) { action(.webp) }
+    Divider()
+    Button(tr("删除", "Delete"), role: .destructive) { action(.delete) }
+  }
+}
+struct ShotTile: View {
+  let shot: Shot
+  let thumbs: Thumbnails
+  let selected: Bool
+  let select: () -> Void
+  let action: (ShotCommand) -> Void
+  @State private var image: NSImage?
+  @State private var missing = false
+  @State private var hover = false
+  @Environment(\.accessibilityReduceMotion) var reduced
+  var body: some View {
+    VStack(spacing: 6) {
+      Color.secondary.opacity(0.08).aspectRatio(1.56, contentMode: .fit)
+        .overlay {
+          if let image {
+            Image(nsImage: image).resizable().scaledToFit()
+          } else if missing {
+            Text(tr("缩略图不可用", "Preview unavailable"))
+          } else {
+            ProgressView().controlSize(.small)
+          }
+        }.clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(
+          RoundedRectangle(cornerRadius: 10).stroke(
+            selected ? Color.accentColor : Color.secondary.opacity(0.18),
+            lineWidth: selected ? 2 : 1)
+        )
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { action(.preview) }
+        .onTapGesture { select() }
+        .overlay(alignment: .bottomTrailing) {
+          if selected || hover {
+            HStack(spacing: 12) {
+              Button {
+                action(.copy)
+              } label: {
+                Image(systemName: "doc.on.doc")
+              }.help(tr("复制", "Copy"))
+              Button {
+                action(.pin)
+              } label: {
+                Image(systemName: "pin")
+              }.help(tr("贴图", "Pin"))
+              Menu {
+                ShotActions(action: action)
+              } label: {
+                Image(systemName: "ellipsis")
+              }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            }.buttonStyle(.plain).padding(9).background(.regularMaterial, in: Capsule()).padding(8)
+          }
+        }
+      Text(shot.date?.formatted(date: .omitted, time: .shortened) ?? "—").font(
+        .caption.monospacedDigit()
+      ).foregroundStyle(.secondary)
+    }.contextMenu { ShotActions(action: action) }
+      .onHover { hover = $0 }.animation(reduced ? nil : .easeOut(duration: 0.12), value: hover)
+      .task(id: shot.id) {
+        let result = await thumbs.get(shot.id)
+        if !Task.isCancelled {
+          image = result
+          missing = result == nil
+        }
+      }.onDisappear { image = nil }
+  }
+}
+
+struct ShotPreview: View {
+  let store: Store
+  let id: String
+  let action: (ShotCommand) -> Void
+  let move: (Int) -> Void
+  @State private var image: NSImage?
+  @State private var zoom = 1.0
+  @State private var failed = false
+  var body: some View {
+    VStack {
+      GeometryReader { g in
+        if let image {
+          ScrollView([.horizontal, .vertical]) {
+            Image(nsImage: image).resizable().scaledToFit().frame(
+              width: g.size.width * zoom, height: g.size.height * zoom
+            )
+            .onTapGesture(count: 2) { action(.preview) }
+          }
+        } else if failed {
+          ContentUnavailableView(tr("原图不可用", "Original unavailable"), systemImage: "photo")
+        } else {
+          ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+      }
+      HStack {
+        Button {
+          move(-1)
+        } label: {
+          Image(systemName: "chevron.left")
+        }
+        Button {
+          move(1)
+        } label: {
+          Image(systemName: "chevron.right")
+        }
+        Spacer()
+        Image(systemName: "magnifyingglass")
+        Slider(value: $zoom, in: 1...6).frame(width: 140)
+        Spacer()
+        Button(tr("复制", "Copy")) { action(.copy) }
+        Button(tr("贴图", "Pin")) { action(.pin) }
+        Menu {
+          ShotActions(action: action)
+        } label: {
+          Image(systemName: "ellipsis")
+        }.fixedSize()
+      }.padding()
+    }.task(id: id) {
+      do {
+        let img = try await store.load(id)
+        if !Task.isCancelled { image = NSImage(cgImage: img, size: .zero) }
+      } catch { failed = true }
+    }
+  }
+}

@@ -68,7 +68,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
       Task { @MainActor in
         print(
           "screens", NSScreen.screens.count, "capture", CGPreflightScreenCaptureAccess(), "AX",
-          AXIsProcessTrusted(), "keys", app.keys.count)
+          AXIsProcessTrusted(), "keys", app.hotkeys.count)
         let measure = CommandLine.arguments.contains("--measure")
         if measure { await measureIdle("startup") }
         if CGPreflightScreenCaptureAccess() {

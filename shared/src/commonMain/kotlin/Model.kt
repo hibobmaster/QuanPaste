@@ -4,10 +4,22 @@ enum class WebPMode { LOSSLESS, LOSSY }
 data class ImageExportOptions(val format:ImageFormat=ImageFormat.PNG,val quality:Int=90,val webpMode:WebPMode=WebPMode.LOSSLESS,val preserveAlpha:Boolean=true){
     init { require(quality in 1..100) }
 }
-fun hotkeys(input:String):List<String> = input.uppercase().split(",").map{it.trim()}.also {
-    require(it.size==5 && it.distinct().size==5 && it.all { k->k.matches(Regex("[A-Z]|F[13]")) })
+fun hotkeys(input:String):List<String> = input.uppercase().split(",").map {
+    val parts = it.trim().split("+")
+    val key = parts.last()
+    val mods = parts.dropLast(1)
+    val ordered = listOf("CTRL","OPT","SHIFT","CMD").filter { m -> m in mods }
+    require(ordered.size == mods.size)
+    when {
+        mods.isEmpty() && key.matches(Regex("[A-Z]|OFF")) -> key
+        key.matches(Regex("F([1-9]|1[012])")) ||
+            key.matches(Regex("[A-Z0-9]")) && mods.any { m -> m != "SHIFT" } ->
+            (ordered + key).joinToString("+").replace(Regex("^OPT\\+([A-Z])$"), "$1")
+        else -> error("Invalid shortcut")
+    }
+}.also {
+    require(it.size == 5 && it.filterNot { k -> k=="OFF" }.groupingBy { k -> k }.eachCount().values.all { n -> n==1 })
 }
-
 enum class CaptureAction { COPY, PIN, SAVE }
 
 object Rules {

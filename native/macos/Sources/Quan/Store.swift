@@ -68,14 +68,16 @@ enum Codec {
         else { throw CocoaError(.fileReadCorruptFile) }
         // Give the provider ownership of the decoder's pixel buffer. Avoid
         // duplicating the full image when pinning large WebP files.
-        guard let src = CGDataProvider(
-          dataInfo: nil, data: p, size: Int(w) * Int(h) * 4,
-          releaseData: { _, bytes, _ in WebPFree(UnsafeMutableRawPointer(mutating: bytes)) })
+        guard
+          let src = CGDataProvider(
+            dataInfo: nil, data: p, size: Int(w) * Int(h) * 4,
+            releaseData: { _, bytes, _ in WebPFree(UnsafeMutableRawPointer(mutating: bytes)) })
         else {
           WebPFree(p)
           throw CocoaError(.fileReadCorruptFile)
         }
-        guard let image = CGImage(
+        guard
+          let image = CGImage(
             width: Int(w), height: Int(h), bitsPerComponent: 8, bitsPerPixel: 32,
             bytesPerRow: Int(w) * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
             bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue), provider: src,
@@ -201,5 +203,28 @@ actor Store {
       throw error
     }
     try trim(limit)
+  }
+}
+
+struct Shot: Identifiable, Equatable {
+  let id: String
+  let date: Date?
+  var day: Date? { date.map { Calendar.current.startOfDay(for: $0) } }
+}
+extension Store {
+  func entries() throws -> [Shot] {
+    try ids().map { id in
+      try Task.checkCancellation()
+      let info = try? file(id, false).resourceValues(forKeys: [
+        .creationDateKey, .contentModificationDateKey,
+      ])
+      return Shot(id: id, date: info?.creationDate ?? info?.contentModificationDate)
+    }.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
+  }
+  func deleteConfirmed(_ targets: [String], keeping limit: Int?) throws {
+    if let limit, Array(try ids().dropFirst(limit)) != targets {
+      throw CocoaError(.fileWriteFileExists)
+    }
+    for id in targets { try remove(id) }
   }
 }
