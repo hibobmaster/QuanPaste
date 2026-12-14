@@ -192,6 +192,20 @@ actor Store {
     guard UUID(uuidString: id) != nil else { throw CocoaError(.fileReadInvalidFileName) }
     return root.appendingPathComponent(thumb ? "thumbnails/\(id).webp" : "images/\(id).png")
   }
+  func storedBytes(_ ids: [String]) throws -> Int64 {
+    var total: Int64 = 0
+    for id in ids {
+      try Task.checkCancellation()
+      for thumbnail in [false, true] {
+        let url = try file(id, thumbnail)
+        guard let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize else {
+          throw CocoaError(.fileReadUnknown)
+        }
+        total += Int64(size)
+      }
+    }
+    return total
+  }
   func load(_ id: String, _ thumb: Bool = false) throws -> CGImage {
     try Task.checkCancellation()
     return try Codec.read(file(id, thumb))

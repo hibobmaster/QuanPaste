@@ -123,6 +123,8 @@ final class HotKeyManager: ObservableObject {
 struct ShortcutSettings: View {
   @ObservedObject var manager = app.hotkeys
   @State private var index: Int?
+  @State private var menuHover: Int?
+  @State private var hovered: Int?
   @State private var flags = ""
   @State private var monitor: Any?
   func stop() {
@@ -162,62 +164,90 @@ struct ShortcutSettings: View {
     }
   }
   var body: some View {
-    Section {
-      ForEach(ShortcutAction.allCases, id: \.rawValue) { a in
-        let i = a.rawValue
-        let k = manager.values[i]
-        VStack(alignment: .leading) {
-          HStack {
-            Label(a.name, systemImage: a.icon)
-            Spacer()
-            Button {
-              record(i)
-            } label: {
-              HStack(spacing: 4) {
-                if index == i {
-                  Text(flags.isEmpty ? tr("请按下快捷键", "Press shortcut…") : flags).foregroundStyle(
-                    Color.accentColor)
-                } else if k == "OFF" {
-                  Text(tr("已停用", "Off")).foregroundStyle(.secondary)
-                } else {
-                  ForEach(Shortcut(value: k).caps, id: \.self) { cap in
-                    Text(cap).fontWeight(.medium).padding(.horizontal, 5).frame(
-                      minWidth: 25, minHeight: 24
+    VStack(spacing: 14) {
+      VStack(spacing: 7) {
+        VStack(spacing: 0) {
+          ForEach(ShortcutAction.allCases, id: \.rawValue) { a in
+            let i = a.rawValue
+            let k = manager.values[i]
+            if i > 0 { Divider() }
+            VStack(alignment: .leading) {
+              HStack {
+                Image(systemName: a.icon).foregroundStyle(.secondary).frame(width: 20, height: 20)
+                Text(a.name)
+                Spacer(minLength: 16)
+                Button {
+                  record(i)
+                } label: {
+                  HStack(spacing: 4) {
+                    if index == i {
+                      Text(flags.isEmpty ? tr("请按下快捷键", "Press shortcut…") : flags).foregroundStyle(
+                        Color.accentColor)
+                    } else if k == "OFF" {
+                      Text(tr("已停用", "Off")).foregroundStyle(.secondary)
+                    } else {
+                      ForEach(Shortcut(value: k).caps, id: \.self) { cap in
+                        Text(cap).fontWeight(.medium)
+                      }
+                    }
+                  }.padding(.horizontal, 12).frame(minWidth: 88, minHeight: 28)
+                    .background(
+                      hovered == i || index == i
+                        ? Color.accentColor.opacity(0.09) : Color.primary.opacity(0.06),
+                      in: RoundedRectangle(cornerRadius: 12)
                     )
-                    .background(.background, in: RoundedRectangle(cornerRadius: 5))
-                    .overlay(RoundedRectangle(cornerRadius: 5).stroke(.secondary.opacity(0.25)))
-                  }
-                }
-              }.padding(4).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel(a.name + " " + k)
-            Menu {
-              Button(tr("清除", "Clear")) { manager.set("OFF", at: i) }
-              Button(tr("恢复默认", "Restore default")) { manager.set(defaultKeys[i], at: i) }
-            } label: {
-              Image(systemName: "chevron.down")
-            }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .overlay(
+                      RoundedRectangle(cornerRadius: 12).strokeBorder(
+                        index == i ? Color.accentColor : Color.primary.opacity(0.14),
+                        lineWidth: index == i ? 2 : 1)
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 12))
+                }.buttonStyle(.plain).onHover { inside in
+                  if inside { hovered = i } else if hovered == i { hovered = nil }
+                }.accessibilityLabel(a.name + " " + k)
+                Menu {
+                  Button(tr("清除", "Clear")) { manager.set("OFF", at: i) }
+                  Button(tr("恢复默认", "Restore default")) { manager.set(defaultKeys[i], at: i) }
+                } label: {
+                  Image(systemName: "ellipsis").frame(width: 26, height: 26)
+                    .foregroundStyle(Color.primary.opacity(menuHover == i ? 0.9 : 0.48))
+                    .background(
+                      Color.primary.opacity(menuHover == i ? 0.06 : 0),
+                      in: RoundedRectangle(cornerRadius: 7)
+                    )
+                    .contentShape(Rectangle())
+                }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                  .onHover { inside in
+                    if inside { menuHover = i } else if menuHover == i { menuHover = nil }
+                  }.help(
+                    tr("清除或恢复默认快捷键", "Clear or restore shortcut")
+                  ).accessibilityLabel(a.name + tr("选项", " options"))
+              }
+              if let error = manager.errors[i] {
+                Text(error).font(.caption).foregroundStyle(.red).padding(.leading, 28)
+              }
+            }.settingsRow()
           }
-          if let error = manager.errors[i] { Text(error).font(.caption).foregroundStyle(.red) }
-        }
+        }.settingsCard()
+        Text(
+          tr(
+            "点击快捷键开始录制，Esc 取消。字母或数字需配合 ⌘、⌥ 或 ⌃，可加 ⇧。F1–F12 可单独使用。",
+            "Click a shortcut to record it. Esc cancels. Use ⌘, ⌥ or ⌃ with letters or digits, optionally adding ⇧. F1–F12 work alone."
+          )
+        ).settingsNote(indent: 42)
       }
-    } header: {
-      Text(tr("点击按键录制全局快捷键，Esc 取消", "Click a shortcut to record it. Esc cancels."))
-    } footer: {
-      Text(
-        tr(
-          "字母或数字需配合 ⌘、⌥ 或 ⌃，可加 ⇧。F1–F12 可单独使用。",
-          "Use ⌘, ⌥ or ⌃ with letters or digits, optionally adding ⇧. F1–F12 can be used alone."))
-    }
-    .onDisappear { stop() }
-    .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
-      stop()
-    }
-    HStack {
-      Menu(tr("快捷键预设", "Presets")) {
-        Button("F1 / F3") { manager.apply(["F1", "F3", "H", "C", "R"]) }
-      }.fixedSize()
-      Spacer()
-      Button(tr("恢复默认", "Restore defaults")) { manager.apply(defaultKeys) }
+      .onDisappear { stop() }
+      .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) {
+        _ in
+        stop()
+      }
+      HStack {
+        SettingsMenu(title: tr("快捷键预设", "Presets")) {
+          Button("F1 / F3") { manager.apply(["F1", "F3", "H", "C", "R"]) }
+        }
+        Spacer()
+        Button(tr("恢复默认", "Restore defaults")) { manager.apply(defaultKeys) }
+      }
     }
   }
 }

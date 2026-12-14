@@ -24,16 +24,29 @@ final class Windows: NSObject, NSWindowDelegate {
     }
     if windows[history] == nil {
       let w = NSWindow(
-        contentRect: NSRect(x: 0, y: 0, width: history ? 960 : 800, height: history ? 680 : 560),
-        styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered,
+        contentRect: NSRect(
+          x: 0, y: 0, width: history ? 960 : Preferences.width, height: history ? 680 : 200),
+        styleMask: history
+          ? [.titled, .closable, .resizable, .miniaturizable]
+          : [.titled, .closable, .miniaturizable], backing: .buffered,
         defer: false)
       w.isReleasedWhenClosed = false
       w.delegate = self
       if history { w.identifier = NSUserInterfaceItemIdentifier("QuanPaste.History") }
       w.title = history ? tr("截图历史", "History") : "QuanPaste"
-      w.contentView =
-        history ? NSHostingView(rootView: Gallery()) : NSHostingView(rootView: Preferences())
-      w.contentMinSize = history ? NSSize(width: 680, height: 460) : NSSize(width: 660, height: 420)
+      if history {
+        w.contentView = NSHostingView(rootView: Gallery())
+        w.contentMinSize = NSSize(width: 680, height: 460)
+      } else {
+        let host = NSHostingView(
+          rootView: Preferences { [weak w] height in
+            w?.fitPreferences(height)
+          })
+        let initialHeight = host.intrinsicContentSize.height
+        host.sizingOptions = []
+        w.contentView = host
+        w.fitPreferences(initialHeight)
+      }
       w.center()
       windows[history] = w
     }
@@ -48,12 +61,92 @@ final class Windows: NSObject, NSWindowDelegate {
   }
 }
 
+extension NSWindow {
+  func fitPreferences(_ height: CGFloat) {
+    guard height > 0 else { return }
+    let size = NSSize(width: Preferences.width, height: ceil(height))
+    var target = frameRect(forContentRect: NSRect(origin: .zero, size: size))
+    guard target.size != frame.size else { return }
+    target.origin = NSPoint(x: frame.minX, y: frame.maxY - target.height)
+    if let screen { target.origin.y = max(target.minY, screen.visibleFrame.minY) }
+    setFrame(
+      target, display: true,
+      animate: isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+  }
+}
+
+extension View {
+  func settingsRow() -> some View {
+    frame(maxWidth: .infinity, minHeight: 28, alignment: .leading).padding(.vertical, 7)
+  }
+
+  func settingsCard() -> some View {
+    padding(.horizontal, 14)
+      .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+      .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color(nsColor: .separatorColor)))
+  }
+
+  func settingsNote(indent: CGFloat = 14) -> some View {
+    font(.system(size: 12)).foregroundStyle(.secondary)
+      .fixedSize(horizontal: false, vertical: true)
+      .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, indent)
+  }
+}
+
+struct SettingsControl<Content: View>: View {
+  let title: String
+  let content: Content
+
+  init(_ title: String, @ViewBuilder content: () -> Content) {
+    self.title = title
+    self.content = content()
+  }
+
+  var body: some View {
+    HStack(spacing: 8) {
+      Text(title).fixedSize()
+      Spacer(minLength: 16)
+      content
+    }.settingsRow()
+  }
+}
+
+struct SettingsMenu<Content: View>: View {
+  let title: String
+  @ViewBuilder let content: () -> Content
+  @State private var hovered = false
+
+  var body: some View {
+    Menu(content: content) {
+      HStack(spacing: 10) {
+        Text(title)
+        Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+          .foregroundStyle(.secondary)
+      }
+      .padding(.horizontal, 11).frame(height: 27)
+      .background(
+        Color.primary.opacity(hovered ? 0.11 : 0.07), in: RoundedRectangle(cornerRadius: 8)
+      )
+      .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.12)))
+      .contentShape(Rectangle())
+    }
+    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+    .onHover { hovered = $0 }
+  }
+}
+
 struct Preferences: View {
+  static let width: CGFloat = 540
+  var fit: (CGFloat) -> Void
+  var store: Store = .shared
   @AppStorage("theme") var theme = "Auto"
   @AppStorage("path") var path = pictures
   @AppStorage("format") var format = "PNG"
   @AppStorage("mode") var mode = "LOSSLESS"
   @AppStorage("quality") var quality = 90
+  @State var hoveredTab: Int?
+  @State var folderHovered = false
+  @State var showLicense = false
   @State var section = 0
   @State var screen = CGPreflightScreenCaptureAccess()
   @State var access = AXIsProcessTrusted()
@@ -63,89 +156,60 @@ struct Preferences: View {
     ? ["通用", "快捷键", "图片保存", "历史记录", "隐私与权限", "关于"]
     : ["General", "Shortcuts", "Export", "History", "Privacy", "About"]
   let symbols = ["gearshape", "keyboard", "photo", "clock", "hand.raised", "info.circle"]
+
   var body: some View {
-    NavigationSplitView {
-      List(selection: $section) {
-        ForEach(0..<titles.count, id: \.self) { i in
-          Label(titles[i], systemImage: symbols[i]).tag(i)
+    VStack(spacing: 18) {
+      HStack(spacing: 4) {
+        ForEach(titles.indices, id: \.self) { i in
+          let selected = section == i
+          Button {
+            section = i
+          } label: {
+            VStack(spacing: 3) {
+              Image(systemName: symbols[i]).font(.system(size: 18)).frame(width: 18, height: 18)
+              Text(titles[i]).font(.system(size: 12, weight: .medium))
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 5)
+            .foregroundStyle(selected ? Color.primary : Color.secondary)
+            .background(
+              Color.primary.opacity(selected ? 0.10 : hoveredTab == i ? 0.05 : 0),
+              in: RoundedRectangle(cornerRadius: 9)
+            )
+            .overlay(
+              RoundedRectangle(cornerRadius: 9).strokeBorder(
+                Color.primary.opacity(selected ? 0.08 : 0))
+            )
+            .contentShape(Rectangle())
+          }.buttonStyle(.plain)
+            .onHover { inside in
+              if inside { hoveredTab = i } else if hoveredTab == i { hoveredTab = nil }
+            }.accessibilityAddTraits(selected ? .isSelected : [])
         }
-      }.navigationSplitViewColumnWidth(180)
-    } detail: {
-      Form {
-        switch section {
-        case 0:
-          Picker(tr("外观", "Appearance"), selection: $theme) {
-            Text(tr("跟随系统", "System")).tag("Auto")
-            Text(tr("浅色", "Light")).tag("Light")
-            Text(tr("深色", "Dark")).tag("Dark")
-          }.onChange(of: theme) { app.windowsUI.theme() }
-          Toggle(
-            tr("登录时启动", "Launch at login"),
-            isOn: Binding(
-              get: { login == .enabled },
-              set: { enabled in
-                do {
-                  if enabled {
-                    try SMAppService.mainApp.register()
-                  } else {
-                    try SMAppService.mainApp.unregister()
-                  }
-                } catch { Quan.alert(error.localizedDescription) }
-                login = SMAppService.mainApp.status
-              }))
-          if login == .requiresApproval {
-            Button(tr("打开登录项设置", "Open Login Items")) {
-              SMAppService.openSystemSettingsLoginItems()
-            }
-          }
-        case 1: ShortcutSettings()
-        case 2:
-          Picker(tr("格式", "Format"), selection: $format) {
-            ForEach(["PNG", "JPEG", "WEBP"], id: \.self) { Text($0) }
-          }
-          if format == "WEBP" {
-            Picker(tr("压缩方式", "Compression"), selection: $mode) {
-              Text(tr("无损", "Lossless")).tag("LOSSLESS")
-              Text(tr("有损", "Lossy")).tag("LOSSY")
-            }
-          }
-          if format == "JPEG" || format == "WEBP" && mode == "LOSSY" {
-            Slider(
-              value: Binding(get: { Double(quality) }, set: { quality = Int($0) }), in: 1...100,
-              step: 1
-            ) { Text(tr("质量", "Quality") + " \(quality)") }
-          }
-          LabeledContent(tr("保存目录", "Folder")) {
-            Text(path).truncationMode(.middle).lineLimit(1).help(path)
-            Button(tr("选择…", "Choose…")) {
-              let p = NSOpenPanel()
-              p.canChooseFiles = false
-              p.canChooseDirectories = true
-              p.canCreateDirectories = true
-              if p.runModal() == .OK, let url = p.url {
-                path = url.path
-                defaults.removeObject(forKey: "lastSaveDirectory")
-              }
-            }
-          }
-          Text(tr("保存时可更改位置。下次会打开上次保存成功的目录，重新选择此目录可重置。",
-            "The save dialog remembers the last folder used. Choose a folder here to reset it."))
-            .font(.caption).foregroundStyle(.secondary)
-        case 3: HistorySettings()
-        case 4:
+      }
+      switch section {
+      case 0: general
+      case 1: ShortcutSettings()
+      case 2: exportSettings
+      case 3: HistorySettings(store: store)
+      case 4:
+        VStack(spacing: 0) {
           permission(.screen, screen)
+          Divider()
           permission(.accessibility, access)
-        default:
-          HStack {
-            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 80, height: 80)
-            VStack(alignment: .leading) {
-              Text("QuanPaste").font(.title)
-              Text("0.3.0 · MIT")
-            }
-          }
-        }
-      }.formStyle(.grouped).navigationTitle(titles[section])
-    }.onReceive(
+        }.settingsCard()
+      default: about.padding(.top, 9)
+      }
+    }
+    .padding(.horizontal, 24).padding(.top, 18).padding(.bottom, 24).frame(width: Self.width)
+    .fixedSize(horizontal: false, vertical: true)
+    .background(Color(nsColor: .windowBackgroundColor))
+    .background(
+      GeometryReader { proxy in
+        Color.clear.task(id: proxy.size.height) { fit(proxy.size.height) }
+      }
+    )
+    .frame(maxHeight: .infinity, alignment: .top)
+    .onReceive(
       NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
     ) { _ in
       screen = CGPreflightScreenCaptureAccess()
@@ -153,10 +217,173 @@ struct Preferences: View {
       login = SMAppService.mainApp.status
     }
   }
-  func permission(_ p: PrivacyPane, _ enabled: Bool) -> some View {
-    LabeledContent(p.section) {
-      Text(enabled ? tr("已授权", "Allowed") : tr("未授权", "Not allowed")).foregroundStyle(.secondary)
-      Button(tr("打开设置", "Settings")) { p.open() }
+  private var general: some View {
+    VStack(spacing: 0) {
+      SettingsControl(tr("外观", "Appearance")) {
+        Picker("", selection: $theme) {
+          Text(tr("跟随系统", "System")).tag("Auto")
+          Text(tr("浅色", "Light")).tag("Light")
+          Text(tr("深色", "Dark")).tag("Dark")
+        }.pickerStyle(.segmented).frame(width: 196).labelsHidden().accessibilityLabel(
+          tr("外观", "Appearance"))
+      }.onChange(of: theme) { app.windowsUI.theme() }
+      Divider()
+      SettingsControl(tr("登录时启动", "Launch at login")) {
+        Toggle(
+          "",
+          isOn: Binding(
+            get: { login == .enabled },
+            set: { enabled in
+              do {
+                if enabled {
+                  try SMAppService.mainApp.register()
+                } else {
+                  try SMAppService.mainApp.unregister()
+                }
+              } catch { Quan.alert(error.localizedDescription) }
+              login = SMAppService.mainApp.status
+            })
+        ).labelsHidden().toggleStyle(.switch).controlSize(.small).accessibilityLabel(
+          tr("登录时启动", "Launch at login"))
+      }
+      if login == .requiresApproval {
+        Divider()
+        Button(tr("打开登录项设置", "Open Login Items")) {
+          SMAppService.openSystemSettingsLoginItems()
+        }.settingsRow()
+      }
+    }.settingsCard()
+  }
+  private var exportSettings: some View {
+    VStack(spacing: 7) {
+      VStack(spacing: 0) {
+        SettingsControl(tr("格式", "Format")) {
+          SettingsMenu(title: format) {
+            Picker("", selection: $format) {
+              ForEach(["PNG", "JPEG", "WEBP"], id: \.self) { Text($0) }
+            }.pickerStyle(.inline).labelsHidden()
+          }.accessibilityLabel(tr("格式", "Format")).accessibilityValue(format)
+        }
+        if format == "WEBP" {
+          Divider()
+          SettingsControl(tr("压缩方式", "Compression")) {
+            SettingsMenu(title: mode == "LOSSY" ? tr("有损", "Lossy") : tr("无损", "Lossless")) {
+              Picker("", selection: $mode) {
+                Text(tr("无损", "Lossless")).tag("LOSSLESS")
+                Text(tr("有损", "Lossy")).tag("LOSSY")
+              }.pickerStyle(.inline).labelsHidden()
+            }.accessibilityLabel(tr("压缩方式", "Compression")).accessibilityValue(
+              mode == "LOSSY" ? tr("有损", "Lossy") : tr("无损", "Lossless"))
+          }
+        }
+        if format == "JPEG" || format == "WEBP" && mode == "LOSSY" {
+          Divider()
+          SettingsControl(tr("质量", "Quality") + " \(quality)") {
+            Slider(
+              value: Binding(get: { Double(quality) }, set: { quality = Int($0) }), in: 1...100,
+              step: 1
+            ) { Text(tr("质量", "Quality")) }.labelsHidden().frame(width: 260)
+          }
+        }
+        Divider()
+        SettingsControl(tr("保存目录", "Folder")) {
+          Button {
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+          } label: {
+            HStack(spacing: 4) {
+              Image(systemName: "folder").foregroundStyle(.secondary).frame(width: 20, height: 20)
+              Text((path as NSString).abbreviatingWithTildeInPath)
+                .truncationMode(.middle).lineLimit(1)
+                .foregroundStyle(Color.primary.opacity(folderHovered ? 1 : 0.85))
+                .underline(folderHovered)
+            }
+          }.buttonStyle(.plain).help(path)
+            .onHover { inside in
+              guard inside != folderHovered else { return }
+              folderHovered = inside
+              if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+            }.onDisappear {
+              if folderHovered {
+                NSCursor.pop()
+                folderHovered = false
+              }
+            }
+          Button(tr("选择…", "Choose…")) {
+            let p = NSOpenPanel()
+            p.canChooseFiles = false
+            p.canChooseDirectories = true
+            p.canCreateDirectories = true
+            if p.runModal() == .OK, let url = p.url {
+              path = url.path
+              defaults.removeObject(forKey: "lastSaveDirectory")
+            }
+          }
+        }
+      }.settingsCard()
+      Text(
+        tr(
+          "选择的文件夹用于下次保存。之后会记住上次保存成功的文件夹。",
+          "Choose where the next save dialog opens. After a successful save, it remembers the folder you used."
+        )
+      ).settingsNote()
+    }
+  }
+
+  private func permission(_ p: PrivacyPane, _ enabled: Bool) -> some View {
+    HStack(spacing: 0) {
+      VStack(alignment: .leading, spacing: 5) {
+        HStack(spacing: 9) {
+          Text(p.section).fontWeight(.medium)
+          HStack(spacing: 4) {
+            Circle().fill(enabled ? Color.green : Color.orange).frame(width: 7, height: 7)
+            Text(enabled ? tr("已授权", "Allowed") : tr("未授权", "Not allowed"))
+              .font(.system(size: 11)).foregroundStyle(.secondary)
+          }
+        }.fixedSize()
+        Text(
+          p == .screen
+            ? tr(
+              "macOS 将屏幕和音频归为一项。QuanPaste 只截取画面，不录音。",
+              "macOS groups screen and audio access. QuanPaste captures only pixels, never audio.")
+            : tr(
+              "识别鼠标下的控件，方便精确框选。也可手动选择区域。",
+              "Detects controls under the pointer for precise selection. Manual selection works without it."
+            )
+        )
+        .settingsNote(indent: 0)
+      }
+      Spacer(minLength: 16)
+      Group {
+        if enabled {
+          Button(tr("设置", "Settings")) { p.open() }.buttonStyle(.plain).foregroundStyle(.secondary)
+        } else {
+          Button(tr("打开设置", "Open Settings")) { p.open() }.buttonStyle(.bordered)
+        }
+      }.fixedSize()
+    }.padding(.vertical, 14)
+  }
+
+  private var about: some View {
+    let version =
+      Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.3.0"
+    return VStack(spacing: 6) {
+      Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 72, height: 72)
+        .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
+      Text("QuanPaste").font(.title.bold())
+      Text(tr("版本 ", "Version ") + version + " · " + tr("MIT 许可", "MIT License"))
+        .foregroundStyle(.secondary)
+      if let url = Bundle.main.url(forResource: "LICENSE", withExtension: nil),
+        let license = try? String(contentsOf: url, encoding: .utf8)
+      {
+        Button(tr("查看许可", "View License")) { showLicense = true }
+          .padding(.top, 8)
+          .sheet(isPresented: $showLicense) {
+            VStack(alignment: .trailing, spacing: 16) {
+              ScrollView { Text(license).textSelection(.enabled) }
+              Button(tr("完成", "Done")) { showLicense = false }.keyboardShortcut(.defaultAction)
+            }.padding(20).frame(width: 480, height: 400)
+          }
+      }
     }
   }
 }
