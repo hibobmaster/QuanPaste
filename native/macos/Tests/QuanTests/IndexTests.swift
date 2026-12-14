@@ -4,6 +4,18 @@ import XCTest
 @testable import Quan
 
 final class IndexTests: XCTestCase {
+  func testDebounceHidesOldResultsUntilCurrentSearchCompletes() {
+    let waiting = HistorySearch(revision: 1, input: "截图", settled: "截")
+    XCTAssertFalse(waiting.ready)
+    XCTAssertFalse(waiting.current("截"))
+    let running = HistorySearch(revision: 1, input: "截图", settled: "截图")
+    XCTAssertTrue(running.ready)
+    XCTAssertFalse(running.current("截"))
+    XCTAssertFalse(running.current(nil))
+    XCTAssertTrue(running.current("截图"))
+    XCTAssertNotEqual(running, HistorySearch(revision: 2, input: "截图", settled: "截图"))
+    XCTAssertEqual(HistorySearch.normalize(" ＱｕａｎＰａｓｔｅ \n"), "QuanPaste")
+  }
   @MainActor func testMaskedHistoryHasNoOldOCRorUndoData() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -54,7 +66,7 @@ final class IndexTests: XCTestCase {
     let index = try await store.pendingIndex()
     XCTAssertEqual(index.1, [id])
     try await store.index(id, text: "屏幕截图测试 QuanPaste Version 0217 \"quote\" * OR\nhello!")
-    for query in ["幕", "截图", "屏幕截图", "uanP", "0217", "\"quote\"", "* OR", "hello!"] {
+    for query in ["幕", "截图", "屏幕截图", "uanP", " ＱｕａｎＰａｓｔｅ ", "0217", "\"quote\"", "* OR", "hello!"] {
       let result = try await store.search(query)
       let fallback = try await store.search(query, forceScan: true)
       XCTAssertEqual(result.first?.id, id, query)

@@ -5,6 +5,17 @@ extension Notification.Name {
   static let historyQuery = Notification.Name("QuanPasteHistoryQuery")
 }
 
+struct HistorySearch: Equatable {
+  let revision: Int
+  let input: String
+  let settled: String
+  static func normalize(_ input: String) -> String {
+    input.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCompatibilityMapping
+  }
+  var ready: Bool { settled == input }
+  func current(_ displayed: String?) -> Bool { ready && displayed == input }
+}
+
 extension HistoryDatabase {
   func migrateSearch() throws {
     try exec(
@@ -120,8 +131,7 @@ extension Store {
     }
   }
   func search(_ input: String, forceScan: Bool = false) throws -> [Shot] {
-    let query = input.trimmingCharacters(in: .whitespacesAndNewlines)
-      .precomposedStringWithCompatibilityMapping
+    let query = HistorySearch.normalize(input)
     guard !query.isEmpty else { return try entries() }
     let db = try database()
     let rows: [[String]]

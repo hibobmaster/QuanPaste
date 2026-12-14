@@ -94,7 +94,20 @@ actor RecognitionService {
         let top = CGRect(
           x: rect.minX, y: CGFloat(image.height) - rect.maxY, width: rect.width, height: rect.height
         )
-        guard let tile = image.cropping(to: top) else { throw CocoaError(.fileReadCorruptFile) }
+        guard let cut = image.cropping(to: top) else { throw CocoaError(.fileReadCorruptFile) }
+        // Small strips of mixed Chinese and Latin text benefit from a larger
+        // raster. The aspect ratio stays fixed, so Vision's normalized boxes
+        // still map directly to the original tile. Keep the longest edge <= 3072.
+        let tile: CGImage
+        if min(cut.width, cut.height) < 360, max(cut.width, cut.height) <= 1536,
+          let ctx = RenderPipeline.bitmap(2 * cut.width, 2 * cut.height)
+        {
+          ctx.interpolationQuality = .high
+          ctx.draw(cut, in: CGRect(x: 0, y: 0, width: ctx.width, height: ctx.height))
+          tile = ctx.makeImage() ?? cut
+        } else {
+          tile = cut
+        }
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         let supported = try request.supportedRecognitionLanguages()

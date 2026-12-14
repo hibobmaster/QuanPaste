@@ -24,6 +24,7 @@ import ScreenCaptureKit
       defaults === scope.preferences, actionPasteboard.name != .general
     else { throw Failure("Isolation") }
     try await verifyEdits()
+    try await benchmarkIndex()
     try await verifyAutomation(verifyIntent)
     try benchmarkScroll()
     print(
@@ -147,6 +148,47 @@ import ScreenCaptureKit
     try await store.trim(0)
     try require(try await store.search("8355").isEmpty, "Trim index")
     print("PASS canvas, OCR, redaction, undo/redo, history, pin recovery, file clipboard")
+  }
+  static func benchmarkIndex() async throws {
+    let root = dataRoot.appendingPathComponent("index-check")
+    let store = Store(root)
+    let count = 12
+    guard let c = RenderPipeline.bitmap(860, 140) else { throw Failure("Index sample") }
+    c.setFillColor(CGColor.white)
+    c.fill(CGRect(x: 0, y: 0, width: 860, height: 140))
+    guard let base = c.makeImage() else { throw Failure("Index sample") }
+    for i in 1...count {
+      let mark = Annotation(
+        tool: .text, points: [CGPoint(x: 30, y: 38)],
+        text: "QuanPaste 截图 8355   \(i)", style: AnnotationStyle(rgb: 0, fontSize: 43))
+      guard let img = EditorSession(ImageDocument(source: base, annotations: [mark])).rendered()
+      else { throw Failure("Index render") }
+      try await store.add(img, limit: count)
+    }
+    let index = HistoryIndex(store: store)
+    let start = ProcessInfo.processInfo.systemUptime
+    index.configure(enabled: true)
+    while let task = index.task { await task.value }
+    let done = ProcessInfo.processInfo.systemUptime
+    try require(index.progress.done == count && index.progress.failed == 0, "Background indexing")
+    let queries = ["截图", "8355", "Quan", "图", " ｕａｎＰ "]
+    for _ in 0..<10 {
+      for term in queries {
+        let hits = try await store.search(term)
+        try require(
+          hits.count == count && hits.allSatisfy { $0.snippet != nil }, "Batch search \(term)")
+      }
+    }
+    let searched = ProcessInfo.processInfo.systemUptime
+    let db = try HistoryDatabase(root, readOnly: true)
+    let trigram = try !db.rows("SELECT name FROM sqlite_master WHERE name='text_search'").isEmpty
+    index.configure(enabled: false)
+    await index.task?.value
+    try require(try await store.search("8355").isEmpty, "Index disabled")
+    try require(try await store.ids().count == count, "Search must preserve images")
+    print(
+      "PASS background index", count, "images ms", (done - start) * 1000, "trigram", trigram,
+      "50 searches ms", (searched - done) * 1000)
   }
   static func benchmarkScroll() throws {
     let width = 1280

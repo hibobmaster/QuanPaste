@@ -25,6 +25,18 @@ final class RecognitionTests: XCTestCase {
     XCTAssertEqual(result.text.components(separatedBy: "2026").count, 2, result.text)
     XCTAssertTrue(result.items.contains { $0.rect.midY > 235 && $0.rect.midY < 300 })
   }
+  func testSmallMixedScriptAndTraditionalChinese() async throws {
+    for value in ["繁體中文 測試", "简体中文 测试", "QuanPaste 截图 8355"] {
+      let sample = await sample(value)
+      let result = try await RecognitionService.shared.recognize(sample, codes: false)
+      XCTAssertEqual(result.text.filter { !$0.isWhitespace }, value.filter { !$0.isWhitespace })
+      for item in result.items {
+        XCTAssertTrue(sample.pixelBounds.contains(item.rect))
+        XCTAssertGreaterThan(item.rect.midY, 55)
+        XCTAssertLessThan(item.rect.midY, 104)
+      }
+    }
+  }
   func testBarcode() async throws {
     for name in ["CIQRCodeGenerator", "CICode128BarcodeGenerator"] {
       let code = CIFilter(name: name, parameters: ["inputMessage": Data("QP2026".utf8)])!

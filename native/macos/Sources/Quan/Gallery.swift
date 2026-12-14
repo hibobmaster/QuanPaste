@@ -39,7 +39,11 @@ struct Gallery: View {
   @State private var revision = 0
   @State private var pending: Removal?
   @State private var error: String?
-  @State private var loading = true
+  @State private var displayedQuery: String?
+  private var search: HistorySearch {
+    HistorySearch(revision: revision, input: query, settled: settledQuery)
+  }
+  private var loading: Bool { !search.current(displayedQuery) }
   @State private var operation: Task<Void, Never>?
   private var busy: Bool { operation != nil }
   @State private var monitor: Any?
@@ -63,7 +67,7 @@ struct Gallery: View {
     VStack(spacing: 0) {
       HStack(spacing: 14) {
         Text(tr("截图历史", "History")).font(.title2.bold())
-        Text(quantity(shots.count)).foregroundStyle(.secondary)
+        Text(loading ? "…" : quantity(shots.count)).foregroundStyle(.secondary)
         Spacer()
         if !preview && !disableIndex {
           HStack(spacing: 6) {
@@ -95,7 +99,7 @@ struct Gallery: View {
           Button(tr("刷新", "Refresh")) { revision += 1 }
           Button(tr("清空历史记录", "Clear history"), role: .destructive) {
             pending = Removal(ids: shots.map(\.id))
-          }.disabled(shots.isEmpty || !query.isEmpty)
+          }.disabled(loading || shots.isEmpty || !query.isEmpty)
         } label: {
           Image(systemName: "ellipsis.circle").font(.title3)
         }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
@@ -107,14 +111,14 @@ struct Gallery: View {
           Button(tr("开启记录", "Enable history")) { enabled = true }
         }.padding(8)
       }
-      if let error {
+      if loading {
+        ProgressView().frame(maxHeight: .infinity)
+      } else if let error {
         ContentUnavailableView {
           Label(error, systemImage: "exclamationmark.triangle")
         } actions: {
           Button(tr("重试", "Retry")) { revision += 1 }
         }
-      } else if loading {
-        ProgressView().frame(maxHeight: .infinity)
       } else if shots.isEmpty {
         ContentUnavailableView(
           query.isEmpty ? tr("暂无截图", "No screenshots") : tr("无匹配截图", "No matches"),
@@ -134,8 +138,8 @@ struct Gallery: View {
         if !query.isEmpty { try? await Task.sleep(for: .milliseconds(200)) }
         if !Task.isCancelled { settledQuery = query }
       }
-      .task(id: "\(revision):\(settledQuery):\(query)") {
-        guard settledQuery == query else { return }
+      .task(id: search) {
+        guard search.ready else { return }
         do {
           let result = try await store.search(settledQuery)
           try Task.checkCancellation()
@@ -149,10 +153,11 @@ struct Gallery: View {
           if Task.isCancelled { return }
           self.error = error.localizedDescription
         }
-        loading = false
+        displayedQuery = settledQuery
       }
       .onReceive(NotificationCenter.default.publisher(for: .shotsChanged)) { _ in
         thumbs.cache.removeAllObjects()
+        displayedQuery = nil
         revision += 1
       }
       .onReceive(NotificationCenter.default.publisher(for: .indexChanged)) { _ in
@@ -256,7 +261,7 @@ struct Gallery: View {
       if preview { preview = false } else { app.windowsUI.dismissHistory() }
       return true
     }
-    guard let selection, error == nil else { return false }
+    guard !loading, let selection, error == nil else { return false }
     let mods = e.modifierFlags.intersection([.command, .control, .option, .shift])
     let command = LocalBinding.match("history", e)
     if command == "history.copy" {
@@ -283,7 +288,7 @@ struct Gallery: View {
     return true
   }
   func act(_ command: ShotCommand, _ id: String) {
-    guard !busy else { return }
+    guard !busy, !loading, error == nil else { return }
     selection = id
     if command == .preview {
       preview.toggle()
@@ -364,7 +369,7 @@ struct ShotTile: View {
   let query: String
   func highlight(_ input: String) -> AttributedString {
     var result = AttributedString(input)
-    if let range = result.range(of: query, options: .caseInsensitive) {
+    if let range = result.range(of: HistorySearch.normalize(query), options: .caseInsensitive) {
       result[range].backgroundColor = Color.yellow.opacity(0.45)
     }
     return result
