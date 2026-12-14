@@ -1,7 +1,30 @@
 import AppKit
 
 class Pin: NSView {
-  let image: NSImage
+  var image: NSImage {
+    didSet {
+      current = nil
+      needsDisplay = true
+    }
+  }
+  var current: CGImage?
+  var transform = PinTransform() {
+    didSet {
+      current = nil
+      needsDisplay = true
+    }
+  }
+  var thumbnailFrame: CGRect?
+  enum Crop { case thumbnail, permanent }
+  var cropMode: Crop? {
+    didSet {
+      cropStart = nil
+      cropBox = nil
+      needsDisplay = true
+    }
+  }
+  var cropStart: CGPoint?
+  var cropBox: CGRect?
   private let controls = NSStackView()
   override var acceptsFirstResponder: Bool { true }
   override func viewDidMoveToWindow() { window?.makeFirstResponder(self) }
@@ -12,6 +35,18 @@ class Pin: NSView {
   override func mouseExited(with event: NSEvent) { controls.isHidden = true }
   override func keyDown(with e: NSEvent) {
     let mods = e.modifierFlags.intersection([.command, .shift, .option, .control])
+    if e.keyCode == 53, cropMode != nil {
+      cropMode = nil
+      return
+    }
+    if mods == .command && e.keyCode == 1 {
+      savePin()
+      return
+    }
+    if mods.isEmpty && e.keyCode == 49 {
+      editPin()
+      return
+    }
     if mods == .command && e.keyCode == 8 {
       copyImage()
     } else if (mods == .command && e.keyCode == 13) || (mods.isEmpty && e.keyCode == 53) {
@@ -21,8 +56,12 @@ class Pin: NSView {
     }
   }
   @objc private func copyImage() {
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.writeObjects([image])
+    copy(to: .general)
+  }
+  func copy(to pb: NSPasteboard) {
+    guard let transformed = pixels else { return }
+    pb.clearContents()
+    pb.writeObjects([NSImage(cgImage: transformed, size: originalSize)])
   }
   @objc func closePin() {
     guard let panel = window else { return }
@@ -30,7 +69,7 @@ class Pin: NSView {
     panel.close()
     panel.contentView = nil
   }
-  var locked = false, flip = false, turn = 0
+  var locked = false
   init(_ img: NSImage) {
     image = img
     super.init(frame: .zero)
@@ -67,23 +106,44 @@ class Pin: NSView {
   required init?(coder: NSCoder) { fatalError() }
   override func draw(_ dirty: NSRect) {
     let c = NSGraphicsContext.current!.cgContext
-    let s = turn % 2 == 0 ? bounds.size : NSSize(width: bounds.height, height: bounds.width)
-    c.translateBy(x: bounds.midX, y: bounds.midY)
-    c.rotate(by: CGFloat(turn) * CGFloat.pi / 2)
-    c.scaleBy(x: flip ? -1 : 1, y: 1)
-    image.draw(in: NSRect(x: -s.width / 2, y: -s.height / 2, width: s.width, height: s.height))
+    c.clear(bounds)
+    transform.background.fill(bounds)
+    if let pixels { c.draw(pixels, in: bounds) }
+    if cropMode != nil {
+      if let cropBox {
+        c.addRect(bounds)
+        c.addRect(cropBox)
+        c.setFillColor(NSColor.black.withAlphaComponent(0.45).cgColor)
+        c.fillPath(using: .evenOdd)
+        c.setStrokeColor(NSColor.white.cgColor)
+        c.stroke(cropBox, width: 1)
+      } else {
+        (tr("拖动框选 · Esc 取消", "Drag to crop · Esc to cancel") as NSString).draw(
+          at: CGPoint(x: 4, y: 4),
+          withAttributes: [.backgroundColor: NSColor.black, .foregroundColor: NSColor.white])
+      }
+    }
   }
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
   override func mouseDown(with e: NSEvent) {
     window?.makeKey()
     window?.makeFirstResponder(self)
+    if cropMode != nil {
+      cropStart = e.locationInWindow
+      return
+    }
     guard !locked else { return }
-    if e.clickCount == 2 {
-      turn = 0
-      window?.setContentSize(image.size)
-      needsDisplay = true
-    } else {
-      window?.performDrag(with: e)
+    if e.clickCount == 2 { restoreSize() } else { window?.performDrag(with: e) }
+  }
+  override func mouseDragged(with e: NSEvent) {
+    guard let p = cropStart else { return }
+    cropBox = Annotation(tool: .move, points: [p, e.locationInWindow]).box.intersection(bounds)
+    needsDisplay = true
+  }
+  override func mouseUp(with e: NSEvent) {
+    if let mode = cropMode, let rect = cropBox {
+      cropRegion(rect, temporary: mode == .thumbnail)
+      cropMode = nil
     }
   }
   override func scrollWheel(with e: NSEvent) {
@@ -101,28 +161,28 @@ class Pin: NSView {
   }
   override func menu(for event: NSEvent) -> NSMenu? {
     let m = NSMenu()
-    for (i, n)
-      in (zh
-      ? ["旋转", "翻转", "锁定", "鼠标穿透", "复制", "关闭"]
-      : ["Rotate", "Flip", "Lock", "Click through", "Copy", "Close"]).enumerated()
-    {
-      let a = item(n, self, #selector(handle(_:)), i)
-      if i == 2 && locked { a.state = .on }
-      m.addItem(a)
+    m.command(tr("复制", "Copy") + "   ⌘C") { [weak self] in self?.copyImage() }
+    m.command(tr("另存为…", "Save As…") + "   ⌘S") { [weak self] in self?.savePin() }
+    m.command(tr("编辑标注", "Edit") + "   Space") { [weak self] in self?.editPin() }
+    m.command(tr("裁剪", "Crop")) { [weak self] in self?.cropMode = .permanent }
+    m.addItem(.separator())
+    appearanceMenu(m)
+    m.addItem(.separator())
+    m.command(tr("置顶", "Always on top"), checked: window?.level == .floating) { [weak self] in
+      guard let w = self?.window else { return }
+      w.level = w.level == .floating ? .normal : .floating
     }
+    m.command(
+      tr("所有桌面", "All Spaces"),
+      checked: window?.collectionBehavior.contains(.canJoinAllSpaces) == true
+    ) { [weak self] in
+      self?.window?.collectionBehavior.formSymmetricDifference(.canJoinAllSpaces)
+    }
+    m.command(tr("锁定", "Lock"), checked: locked) { [weak self] in self?.locked.toggle() }
+    m.command(tr("鼠标穿透", "Click through")) { [weak self] in self?.window?.ignoresMouseEvents = true
+    }
+    m.addItem(.separator())
+    m.command(tr("关闭", "Close") + "   Esc") { [weak self] in self?.closePin() }
     return m
-  }
-  @objc func handle(_ s: NSMenuItem) {
-    switch s.tag {
-    case 0:
-      turn = (turn + 1) % 4
-      window?.setContentSize(NSSize(width: bounds.height, height: bounds.width))
-    case 1: flip.toggle()
-    case 2: locked.toggle()
-    case 3: window?.ignoresMouseEvents = true
-    case 4: copyImage()
-    default: closePin()
-    }
-    needsDisplay = true
   }
 }

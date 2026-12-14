@@ -31,6 +31,7 @@ class Editor: NSView {
     set { session.tool = newValue }
   }
   var palette = StylePalette()
+  weak var sourcePin: Pin?
   var board: BoardMode = .original
   var original: CGImage?
   var frameStyle = FrameStyle()
@@ -428,7 +429,7 @@ class Editor: NSView {
       guard canvas == nil else { return }
       candidate = (candidate + (sh ? choices.count - 1 : 1)) % choices.count
       selection = nil
-    case 36, 76: finish(.copy)
+    case 36, 76: finish(sourcePin == nil ? .copy : .pin)
     case 8:
       if (picker || canSample) && !e.isARepeat {
         if mods.isEmpty {

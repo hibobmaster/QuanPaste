@@ -151,6 +151,8 @@ class Agent: NSObject {
       origin
         ?? NSPoint(
           x: screen.frame.midX - p.frame.width / 2, y: screen.frame.midY - p.frame.height / 2))
+    p.isOpaque = false
+    p.backgroundColor = .clear
     p.contentView = Pin(image)
     pins.append(p)
     p.orderFrontRegardless()
