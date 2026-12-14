@@ -114,6 +114,8 @@ extension Editor {
   }
   func finish(_ action: OutputAction) {
     guard !app.busy, let cropped = crop(), let img = frameStyle.render(cropped) else { return }
+    guard approveReplacement() else { return }
+    let replacing = masked && (sourceID != nil || sourcePin != nil)
     app.busy = true
     let rect = (selection ?? hover).integral.intersection(full)
     let config = Export().fitting(img)
@@ -128,16 +130,32 @@ extension Editor {
           self.window?.makeKey()
         }
       }
+      let display = NSImage(
+        cgImage: img,
+        size: NSSize(
+          width: CGFloat(img.width) / session.document.scale,
+          height: CGFloat(img.height) / session.document.scale))
+      var revision: String? = limit > 0 ? UUID().uuidString.lowercased() : nil
+      var replacedHistory = false
       do {
+        if action == .save {
+          guard try await config.saveAs(img, store: .shared) != nil else { return }
+        }
+        if action == .quick { _ = try await Store.shared.quickSave(img, config) }
+        if replacing {
+          RecognitionPanel.shared.close()
+          if let id = sourceID, let fresh = try await Store.shared.replace(id, with: img) {
+            revision = fresh
+            replacedHistory = true
+            NotificationCenter.default.post(name: .shotsChanged, object: nil)
+          }
+          try app.pinManager.replaceLinked(
+            sourceID, source: sourcePin, with: display, newID: revision)
+          sourceID = revision
+        }
         switch action {
-        case .save: guard try await config.saveAs(img, store: .shared) != nil else { return }
-        case .quick: _ = try await Store.shared.quickSave(img, config)
+        case .save, .quick: break
         case .copy, .pin:
-          let display = NSImage(
-            cgImage: img,
-            size: NSSize(
-              width: CGFloat(img.width) / session.document.scale,
-              height: CGFloat(img.height) / session.document.scale))
           if action == .copy {
             NSPasteboard.general.clearContents()
             guard NSPasteboard.general.writeObjects([display]) else {
@@ -146,8 +164,11 @@ extension Editor {
           } else {
             let inset = CGFloat(frameStyle.padding)
             let point = CGPoint(x: rect.minX - inset, y: rect.minY - inset)
-            app.pin(
-              display, at: canvas == nil ? session.document.screenPoint(point, in: screen) : nil)
+            if !(replacing && sourcePin != nil) {
+              app.pin(
+                display, at: canvas == nil ? session.document.screenPoint(point, in: screen) : nil
+              ).sourceID = revision
+            }
           }
         }
         if let displayID { CaptureRegion(display: displayID, rect: rect, scale: scale).save() }
@@ -161,9 +182,9 @@ extension Editor {
           alert(error.localizedDescription)
         }
       }
-      if limit > 0 {
+      if limit > 0, !replacedHistory, let revision {
         do {
-          try await Store.shared.add(img, limit: limit)
+          try await Store.shared.add(img, limit: limit, id: revision)
           NotificationCenter.default.post(name: .shotsChanged, object: nil)
         } catch { alert(error.localizedDescription) }
       }

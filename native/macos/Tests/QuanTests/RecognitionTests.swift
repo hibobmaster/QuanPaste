@@ -39,6 +39,16 @@ final class RecognitionTests: XCTestCase {
       XCTAssertTrue(result.items.contains { $0.kind == .barcode && $0.value == "QP2026" }, name)
     }
   }
+  func testRecognizeThenSeal() async throws {
+    let image = await sample("qa@example.test")
+    let result = try await RecognitionService.shared.recognize(image, locations: true)
+    let marks = SensitiveDetector(enabled: [.email]).masks(in: result, region: image.pixelBounds)
+    XCTAssertFalse(marks.isEmpty)
+    let doc = ImageDocument(source: image, annotations: marks)
+    let output = EditorSession(doc).rendered()
+    let final = try await RecognitionService.shared.recognize(output)
+    XCTAssertFalse(final.text.contains("example"))
+  }
   func testCancellation() async {
     let image = await sample("Do not persist")
     let work = Task { try await RecognitionService.shared.recognize(image, background: true) }

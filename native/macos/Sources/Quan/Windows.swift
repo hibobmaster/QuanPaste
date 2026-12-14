@@ -197,6 +197,10 @@ struct Preferences: View {
           permission(.screen, screen)
           Divider()
           permission(.accessibility, access)
+          Divider()
+          Button(tr("选择自动遮挡的敏感信息…", "Choose sensitive data to mask…")) {
+            SensitiveCategory.settings()
+          }.settingsRow()
         }.settingsCard()
       default: about.padding(.top, 9)
       }

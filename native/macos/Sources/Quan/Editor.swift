@@ -32,6 +32,9 @@ class Editor: NSView {
   }
   var palette = StylePalette()
   weak var sourcePin: Pin?
+  var sourceID: String?
+  var maskTask: Task<Void, Never>?
+  var maskInfo: String?
   var board: BoardMode = .original
   var original: CGImage?
   var frameStyle = FrameStyle()
@@ -196,7 +199,7 @@ class Editor: NSView {
     needsDisplay = true
   }
   override func mouseDown(with e: NSEvent) {
-    guard !app.busy else { return }
+    guard !app.busy, maskTask == nil else { return }
     window?.makeKey()
     shiftAlone = false
     start = point(e)
@@ -306,7 +309,7 @@ class Editor: NSView {
   }
   override func mouseDragged(with e: NSEvent) {
     if draggingColor != nil { return }
-    guard !app.busy else { return }
+    guard !app.busy, maskTask == nil else { return }
     cursor = point(e)
     let dx = cursor.x - start.x
     let dy = cursor.y - start.y
@@ -379,6 +382,7 @@ class Editor: NSView {
     needsDisplay = true
   }
   func back(_ forward: Bool) {
+    maskInfo = nil
     session.back(forward)
     needsDisplay = true
   }
@@ -396,8 +400,17 @@ class Editor: NSView {
     }
   }
   override func keyDown(with e: NSEvent) {
+    if maskTask != nil {
+      if e.keyCode == 53 {
+        maskTask?.cancel()
+        maskTask = nil
+        maskInfo = nil
+        needsDisplay = true
+      }
+      return
+    }
     shiftAlone = false
-    guard !app.busy else { return }
+    guard !app.busy, maskTask == nil else { return }
     let mods = e.modifierFlags.intersection([.command, .option, .control, .shift])
     let sh = mods.contains(.shift)
     let n: CGFloat = sh ? 10 : 1
@@ -608,6 +621,7 @@ class Editor: NSView {
     drawHandles(c)
     if canvas != nil { c.restoreGState() }
     drawColor(source, c)
+    drawMaskInfo()
     if barVisible {
       drawStyles()
       drawToolbar()

@@ -238,7 +238,7 @@ struct Gallery: View {
         }
         let display = NSImage(cgImage: image, size: .zero)
         if command == .pin {
-          app.pin(display)
+          app.pin(display).sourceID = id
         } else {
           NSPasteboard.general.clearContents()
           guard NSPasteboard.general.writeObjects([display]) else {

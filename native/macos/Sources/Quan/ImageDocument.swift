@@ -105,8 +105,16 @@ final class RenderPipeline {
     else { return nil }
     c.translateBy(x: -r.minX, y: -r.minY)
     c.draw(region, in: r)
-    for mark in document.annotations { mark.paint(c, document.scale, filters: filters) }
-    draft?.paint(c, document.scale, filters: filters)
+    var marks = document.annotations
+    if let draft { marks.append(draft) }
+    let masks = marks.filter { $0.tool == .redact }
+    func seal() { for mark in masks { mark.paint(c, document.scale, filters: filters) } }
+    // Prevent a later magnifier or translucent stroke from revealing covered pixels.
+    for mark in marks where mark.tool != .redact {
+      if mark.tool.filtered { seal() }
+      mark.paint(c, document.scale, filters: filters)
+    }
+    seal()
     return c.makeImage()
   }
 }

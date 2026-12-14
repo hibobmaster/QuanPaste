@@ -129,6 +129,7 @@ extension Pin {
     let doc = ImageDocument(source: img, scale: CGFloat(img.width) / max(1, originalSize.width))
     let editor = app.edit(doc, on: window?.screen)
     editor?.sourcePin = self
+    editor?.sourceID = sourceID
     editor?.tool = .rectangle
   }
   func savePin() {

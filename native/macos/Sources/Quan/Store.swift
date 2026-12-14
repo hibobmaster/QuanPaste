@@ -228,9 +228,19 @@ actor Store {
       Int(Rules.shared.retained(count: Int32(rows.count), limit: Int32(clamping: limit))))
     { try remove(id) }
   }
-  func add(_ img: CGImage, limit: Int) throws {
+  // A fresh ID is also a new revision. Stale readers cannot reopen a replaced source.
+  @discardableResult func replace(_ old: String, with image: CGImage) throws -> String? {
+    guard try ids().contains(old) else { return nil }
+    let new = UUID().uuidString.lowercased()
+    try add(image, limit: Int.max, id: new)
+    try remove(old)
+    return new
+  }
+  func add(_ img: CGImage, limit: Int, id: String = UUID().uuidString.lowercased()) throws {
     guard limit > 0 else { return }
-    let id = UUID().uuidString.lowercased()
+    guard UUID(uuidString: id) != nil, !(try ids()).contains(id) else {
+      throw CocoaError(.fileWriteFileExists)
+    }
     let ratio = min(1, 320.0 / Double(max(img.width, img.height)))
     let w = max(1, Int(Double(img.width) * ratio))
     let h = max(1, Int(Double(img.height) * ratio))
