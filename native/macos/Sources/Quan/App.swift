@@ -34,6 +34,8 @@ class Panel: NSPanel {
   }
 }
 class Agent: NSObject {
+  var channel: LocalChannel?
+  var interactive: InteractiveRequest?
   var status: NSStatusItem!
   var panels = [Panel]()
   let pinManager = PinManager()
@@ -139,7 +141,8 @@ class Agent: NSObject {
     pinManager.changed()
     return pin
   }
-  func end() {
+  func end(preserveRequest: Bool = false) {
+    if !preserveRequest { complete(CommandReply(error: CommandFailure.cancelled)) }
     afterSelection = nil
     for panel in panels {
       panel.close()
@@ -228,6 +231,7 @@ class Agent: NSObject {
       panels.forEach { $0.orderFrontRegardless() }
       panels.first { $0.frame.contains(NSEvent.mouseLocation) }?.makeKey()
     } catch {
+      complete(CommandReply(error: error))
       end()
       if measuring { return }
       if (error as NSError).domain == SCStreamErrorDomain

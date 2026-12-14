@@ -378,6 +378,14 @@ class Editor: NSView {
         return
       }
       if pending == .ocr, let img = crop() {
+        if app.interactive?.request.verb == .ocr {
+          app.busy = true
+          Task { @MainActor in
+            do { try await app.returnImage(img) } catch { app.complete(CommandReply(error: error)) }
+            app.end()
+          }
+          return
+        }
         app.end()
         RecognitionPanel.shared.show(img)
         return
@@ -515,6 +523,12 @@ class Editor: NSView {
   }
   func copyColor(_ format: Int32? = nil, to pb: NSPasteboard = .general) {
     guard let rgb = pixel(rendered()) else { return }
+    if picker, let request = app.interactive?.request {
+      let code: Int32 = request.format == "rgb" ? 1 : request.format == "hsl" ? 2 : 0
+      app.complete(CommandReply(colorString(rgb, code)))
+      app.end()
+      return
+    }
     pb.clearContents()
     guard pb.setString(colorString(rgb, format), forType: .string) else { return }
     if picker {

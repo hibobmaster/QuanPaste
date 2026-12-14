@@ -36,6 +36,7 @@ cat >"$app/Contents/Info.plist" <<'PLIST'
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
+bash packaging/macos/intents.sh "$app/Contents/Resources" "$bin"
 bash packaging/macos/icons.sh "$app"
 bash packaging/macos/check.sh "$app"
 if [[ "$mode" == development ]]; then

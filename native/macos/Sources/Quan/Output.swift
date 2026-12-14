@@ -148,10 +148,12 @@ extension Editor {
       var revision: String? = limit > 0 ? UUID().uuidString.lowercased() : nil
       var replacedHistory = false
       do {
-        if action == .save {
+        let automated = app.interactive != nil
+        if automated { try await app.returnImage(img) }
+        if !automated && action == .save {
           guard try await config.saveAs(img, store: .shared) != nil else { return }
         }
-        if action == .quick { _ = try await Store.shared.quickSave(img, config) }
+        if !automated && action == .quick { _ = try await Store.shared.quickSave(img, config) }
         if replacing {
           RecognitionPanel.shared.close()
           if let id = sourceID,
@@ -168,6 +170,7 @@ extension Editor {
         switch action {
         case .save, .quick: break
         case .copy, .pin:
+          if automated { break }
           if action == .copy {
             NSPasteboard.general.clearContents()
             guard NSPasteboard.general.writeObjects([display]) else {
@@ -186,6 +189,11 @@ extension Editor {
         if let displayID { CaptureRegion(display: displayID, rect: rect, scale: scale).save() }
         app.end()
       } catch {
+        if app.interactive != nil {
+          app.complete(CommandReply(error: error))
+          app.end()
+          return
+        }
         alert(error.localizedDescription)
         return
       }

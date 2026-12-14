@@ -1,0 +1,241 @@
+import AppKit
+
+struct CommandRequest: Codable, Equatable {
+  enum Verb: String, Codable { case capture, pin, color, ocr, history, settings }
+  let verb: Verb
+  var file: URL?
+  var output: URL?
+  var format = "hex"
+  var scroll = false
+  var query = ""
+  static let usage = """
+    QuanPaste capture [--scroll] [--output FILE.png]
+    QuanPaste pin [--file IMAGE]
+    QuanPaste color [--format hex|rgb|hsl]
+    QuanPaste ocr [--file IMAGE]
+    QuanPaste history [--search TEXT]
+    QuanPaste --settings | --help
+    """
+  static func parse(_ args: [String]) throws -> Self {
+    guard let first = args.first,
+      let verb = Verb(rawValue: first == "--settings" ? "settings" : first)
+    else { throw CommandFailure.usage }
+    var req = Self(verb: verb)
+    var index = 1
+    var seen = Set<String>()
+    while index < args.count {
+      let key = args[index]
+      guard seen.insert(key).inserted else { throw CommandFailure.usage }
+      index += 1
+      if key == "--scroll", verb == .capture {
+        req.scroll = true
+        continue
+      }
+      guard index < args.count, !args[index].isEmpty else { throw CommandFailure.usage }
+      let value = args[index]
+      index += 1
+      switch (verb, key) {
+      case (.ocr, "--file"), (.pin, "--file"):
+        req.file =
+          URL(fileURLWithPath: (value as NSString).expandingTildeInPath).standardizedFileURL
+      case (.capture, "--output"):
+        req.output =
+          URL(fileURLWithPath: (value as NSString).expandingTildeInPath).standardizedFileURL
+        guard req.output?.pathExtension.lowercased() == "png" else { throw CommandFailure.usage }
+      case (.color, "--format"):
+        guard ["hex", "rgb", "hsl"].contains(value.lowercased()) else { throw CommandFailure.usage }
+        req.format = value.lowercased()
+      case (.history, "--search"): req.query = value
+      default: throw CommandFailure.usage
+      }
+    }
+    return req
+  }
+}
+enum CommandFailure: Int32, Error, LocalizedError {
+  case failed = 1
+  case usage = 2
+  case cancelled = 3
+  case permission = 4
+  case busy = 5
+  var errorDescription: String? {
+    switch self {
+    case .failed: return tr("操作失败", "Operation failed")
+    case .usage: return CommandRequest.usage
+    case .cancelled: return tr("已取消", "Cancelled")
+    case .permission: return tr("需要屏幕录制权限", "Screen recording permission required")
+    case .busy: return tr("已有截图任务", "Another capture is active")
+    }
+  }
+}
+struct CommandReply: Codable {
+  let code: Int32
+  let value: String
+  init(_ value: String) {
+    self.value = value
+    code = 0
+  }
+  init(error: Error) {
+    code = (error as? CommandFailure)?.rawValue ?? CommandFailure.failed.rawValue
+    value = error.localizedDescription
+  }
+}
+
+final class InteractiveRequest {
+  let request: CommandRequest
+  let completion: (CommandReply) -> Void
+  init(_ request: CommandRequest, completion: @escaping (CommandReply) -> Void) {
+    self.request = request
+    self.completion = completion
+  }
+}
+
+extension Agent {
+  func complete(_ reply: CommandReply) {
+    let current = interactive
+    interactive = nil
+    current?.completion(reply)
+  }
+  @MainActor func dispatch(_ request: CommandRequest, completion: @escaping (CommandReply) -> Void)
+    async
+  {
+    if request.verb == .ocr, let file = request.file {
+      do {
+        guard file.isFileURL else { throw CommandFailure.usage }
+        let image = try await Task.detached { try Codec.read(file) }.value
+        completion(CommandReply(try await RecognitionService.shared.recognize(image).text))
+      } catch { completion(CommandReply(error: error)) }
+      return
+    }
+    guard interactive == nil, !busy, panels.isEmpty else {
+      completion(CommandReply(error: CommandFailure.busy))
+      return
+    }
+    switch request.verb {
+    case .settings:
+      windowsUI.open(false)
+      completion(CommandReply(""))
+    case .history:
+      openSearch(request.query)
+      completion(CommandReply(""))
+    case .pin:
+      if let file = request.file {
+        do {
+          guard file.isFileURL else { throw CommandFailure.usage }
+          let img = try Codec.read(file)
+          let p = pin(NSImage(cgImage: img, size: .zero))
+          completion(CommandReply(p.id.uuidString))
+        } catch { completion(CommandReply(error: error)) }
+      } else if let p = pinInput(.general) {
+        completion(CommandReply(p.id.uuidString))
+      } else {
+        completion(CommandReply(error: CommandFailure.failed))
+      }
+    case .color, .capture, .ocr:
+      guard CGPreflightScreenCaptureAccess() else {
+        completion(CommandReply(error: CommandFailure.permission))
+        return
+      }
+      interactive = InteractiveRequest(request, completion: completion)
+      if request.scroll { afterSelection = .scroll }
+      if request.verb == .ocr { afterSelection = .ocr }
+      busy = true
+      await capture(request.verb == .color)
+      if panels.isEmpty { complete(CommandReply(error: CommandFailure.failed)) }
+    }
+  }
+
+  @MainActor func returnImage(_ image: CGImage) async throws {
+    guard let request = interactive?.request else { return }
+    if request.verb == .ocr {
+      complete(CommandReply(try await RecognitionService.shared.recognize(image).text))
+      return
+    }
+    let file = try await Task.detached {
+      let config = Export(format: "PNG")
+      if let url = request.output {
+        guard url.isFileURL, url.pathExtension.lowercased() == "png" else {
+          throw CommandFailure.usage
+        }
+        try Codec.encode(image, config).write(to: url, options: .withoutOverwriting)
+        return url
+      }
+      return try Codec.save(image, config)
+    }.value
+    complete(CommandReply(file.path))
+  }
+}
+
+@MainActor public func performQuanAction(_ name: String, file: URL? = nil) async throws -> String {
+  guard let verb = CommandRequest.Verb(rawValue: name) else { throw CommandFailure.usage }
+  let req = CommandRequest(verb: verb, file: file)
+  let reply: CommandReply = await withCheckedContinuation { continuation in
+    Task { @MainActor in await app.dispatch(req) { continuation.resume(returning: $0) } }
+  }
+  if reply.code != 0 { throw CommandFailure(rawValue: reply.code) ?? .failed }
+  return reply.value
+}
+
+@MainActor func startChannel() -> Bool {
+  let server = LocalChannel()
+  do {
+    try server.serve { bytes, send in
+      Task { @MainActor in
+        let reply: (CommandReply) -> Void = { send((try? JSONEncoder().encode($0)) ?? Data()) }
+        do {
+          try await app.dispatch(
+            JSONDecoder().decode(CommandRequest.self, from: bytes), completion: reply)
+        } catch { reply(CommandReply(error: CommandFailure.usage)) }
+      }
+    }
+    app.channel = server
+    return true
+  } catch LocalChannel.Failure.occupied { return false } catch {
+    FileHandle.standardError.write(Data("QuanPaste IPC unavailable\n".utf8))
+    return true
+  }
+}
+
+public func runCommandLine(_ args: [String]) async -> Int32 {
+  if args == ["--help"] || args == ["-h"] {
+    print(CommandRequest.usage)
+    return 0
+  }
+  let reply: CommandReply
+  do {
+    let request = try CommandRequest.parse(args)
+    let bytes = try JSONEncoder().encode(request)
+    let channel = LocalChannel()
+    let response = try await Task.detached { () throws -> Data in
+      do { return try channel.request(bytes) } catch LocalChannel.Failure.unavailable {
+        if request.verb == .ocr, let file = request.file {
+          let result = try await RecognitionService.shared.recognize(Codec.read(file))
+          return try JSONEncoder().encode(CommandReply(result.text))
+        }
+        guard Bundle.main.bundleURL.pathExtension == "app" else { throw CommandFailure.failed }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = false
+        config.createsNewApplicationInstance = true
+        try await withCheckedThrowingContinuation {
+          (continuation: CheckedContinuation<Void, Error>) in
+          NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config) {
+            _, error in
+            if let error { continuation.resume(throwing: error) } else { continuation.resume() }
+          }
+        }
+        for _ in 0..<80 {
+          do { return try channel.request(bytes) } catch LocalChannel.Failure.unavailable {
+            try await Task.sleep(for: .milliseconds(100))
+          }
+        }
+        throw CommandFailure.failed
+      }
+    }.value
+    reply = try JSONDecoder().decode(CommandReply.self, from: response)
+  } catch { reply = CommandReply(error: error) }
+  if !reply.value.isEmpty {
+    let out = reply.code == 0 ? FileHandle.standardOutput : FileHandle.standardError
+    out.write(Data((reply.value + "\n").utf8))
+  }
+  return reply.code
+}

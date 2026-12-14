@@ -61,6 +61,10 @@ final class Delegate: NSObject, NSApplicationDelegate {
     app.pinManager.disk.sync {}
   }
   func applicationDidFinishLaunching(_ notification: Notification) {
+    if !CommandLine.arguments.contains("--verify-ui"), !startChannel() {
+      NSApp.terminate(nil)
+      return
+    }
     Legacy().migrate(dataRoot.appendingPathComponent("settings.xml"), defaults)
     defaults.register(defaults: [
       "history": true, "quality": 90, "limit": 100, "path": pictures, "format": "PNG",

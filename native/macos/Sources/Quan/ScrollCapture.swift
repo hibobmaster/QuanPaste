@@ -219,7 +219,8 @@ actor FrameAssembler {
       await update()
     }
   }
-  func close() {
+  func close(preserveRequest: Bool = false) {
+    if !preserveRequest { app.complete(CommandReply(error: CommandFailure.cancelled)) }
     task?.cancel()
     task = nil
     panel?.orderOut(nil)
@@ -234,8 +235,9 @@ actor FrameAssembler {
     task = Task {
       let result = await assembler.result()
       guard !Task.isCancelled else { return }
-      close()
+      close(preserveRequest: true)
       guard let result else {
+        app.complete(CommandReply(error: CommandFailure.failed))
         alert(tr("拼接失败", "Stitching failed"))
         return
       }
@@ -302,7 +304,7 @@ extension Editor {
       return
     }
     CaptureRegion(display: id, rect: rect, scale: scale).save()
-    app.end()
+    app.end(preserveRequest: true)
     app.busy = true
     app.scrolling = model
     model.present()
