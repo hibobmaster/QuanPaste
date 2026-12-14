@@ -38,10 +38,11 @@ class Agent: NSObject {
   var panels = [Panel]()
   var pins = [Panel]()
   let hotkeys = HotKeyManager()
+  let captureSession = CaptureSession()
   var busy = false
   let windowsUI = Windows()
   var windows = [(CGRect, pid_t)]()
-  func start() {
+  @MainActor func start() {
     NSApp.setActivationPolicy(.accessory)
     status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     status.button?.toolTip = "QuanPaste"
@@ -57,6 +58,7 @@ class Agent: NSObject {
       if [4, 7].contains(i) { m.addItem(.separator()) }
       m.addItem(item(n, self, #selector(run(_:)), i))
     }
+    m.insertItem(captureMenu(), at: 1)
     status.menu = m
     status.button?.image = MenuGlyph.image
     var spec = EventTypeSpec(
@@ -161,7 +163,9 @@ class Agent: NSObject {
     panels = []
     busy = false
   }
-  @MainActor func capture(_ color: Bool, measuring: Bool = false) async {
+  @MainActor func capture(
+    _ color: Bool, measuring: Bool = false, start: CaptureSession.Start = .normal
+  ) async {
     defer { busy = false }
     guard CGPreflightScreenCaptureAccess() || (!measuring && CGRequestScreenCaptureAccess()) else {
       if measuring { return }
@@ -178,26 +182,63 @@ class Agent: NSObject {
         return (w.frame, pid)
       }
       let mode = Editor.ColorMode()
+      var target: Panel?
+      let previous = CaptureRegion.load()
+      let mainTop = NSScreen.screens.first?.frame.maxY ?? 0
+      var activeRect: CGRect?
+      if case .active(let pid) = start, let r = windows.first(where: { $0.1 == pid })?.0 {
+        activeRect = CGRect(x: r.minX, y: mainTop - r.maxY, width: r.width, height: r.height)
+      }
+      let activeDisplay = NSScreen.screens.max { a, b in
+        func area(_ frame: CGRect) -> CGFloat {
+          let overlap = (activeRect ?? .null).intersection(frame)
+          return overlap.width * overlap.height
+        }
+        return area(a.frame) < area(b.frame)
+      }
       for screen in NSScreen.screens {
-        let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as! UInt32
-        guard let d = content.displays.first(where: { $0.displayID == id }) else { continue }
-        let f = SCContentFilter(
-          display: d,
-          excludingApplications: content.applications.filter { $0.processID == getpid() },
-          exceptingWindows: [])
-        let c = SCStreamConfiguration()
-        c.width = Int(screen.frame.width * screen.backingScaleFactor)
-        c.height = Int(screen.frame.height * screen.backingScaleFactor)
-        c.showsCursor = false
-        c.colorSpaceName = CGColorSpace.sRGB
-        let image = try await SCScreenshotManager.captureImage(contentFilter: f, configuration: c)
+        guard content.displays.contains(where: { $0.displayID == screen.displayID }) else {
+          continue
+        }
+        let image = try await CaptureSession.image(
+          screen, content: content, cursor: !color && defaults.bool(forKey: "includeCursor"))
         let p = Panel(screen.frame)
         p.level = .screenSaver
         p.acceptsMouseMovedEvents = true
-        p.contentView = Editor(image, screen.frame, color, mode: mode)
+        let editor = Editor(image, screen.frame, color, mode: mode)
+        editor.displayID = screen.displayID
+        switch start {
+        case .normal: break
+        case .previous:
+          editor.selection = previous?.restored(
+            on: screen.displayID, scale: editor.scale, in: editor.full)
+        case .sized(let size):
+          if screen.frame.contains(NSEvent.mouseLocation) {
+            editor.selection = CaptureRegion.constrained(
+              CGRect(
+                x: (editor.full.width - size.width) / 2, y: (editor.full.height - size.height) / 2,
+                width: size.width, height: size.height
+              ).integral, aspect: nil, in: editor.full)
+          }
+        case .active:
+          if let activeRect, activeDisplay == screen {
+            let r = activeRect.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY).applying(
+              CGAffineTransform(scaleX: editor.scale, y: editor.scale)
+            ).integral.intersection(editor.full)
+            if !r.isEmpty { editor.selection = r }
+          }
+        }
+        if editor.selection != nil { target = p }
+        p.contentView = editor
         panels.append(p)
       }
       if measuring { return }
+      if let target {
+        target.orderFrontRegardless()
+        target.makeKey()
+        return
+      }
+      guard !panels.isEmpty else { throw CocoaError(.fileReadUnknown) }
       panels.forEach { $0.orderFrontRegardless() }
       panels.first { $0.frame.contains(NSEvent.mouseLocation) }?.makeKey()
     } catch {

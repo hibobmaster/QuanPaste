@@ -3,7 +3,7 @@ import AppKit
 struct CaptureTool {
   enum Action: Equatable {
     case draw(AnnotationTool)
-    case undo, redo, pin, save, copy, cancel
+    case region, undo, redo, pin, save, copy, cancel
   }
   let action: Action
   var tool: AnnotationTool? {
@@ -53,6 +53,7 @@ struct CaptureTool {
       "point.topleft.down.to.point.bottomright.curvepath", "D"),
     CaptureTool(.draw(.rounded), "圆角矩形", "Rounded rectangle", "rectangle.roundedtop", "U"),
     CaptureTool(.draw(.loupe), "放大标注", "Magnify", "plus.magnifyingglass", "G"),
+    CaptureTool(.region, "选区尺寸与比例", "Dimensions and aspect ratio", "aspectratio", "I"),
     CaptureTool(.undo, "撤销", "Undo", "arrow.uturn.backward", "Z", .command),
     CaptureTool(.redo, "重做", "Redo", "arrow.uturn.forward", "Z", [.command, .shift]),
     CaptureTool(.pin, "贴图", "Pin", "pin", "P"),
@@ -94,6 +95,7 @@ extension Editor {
     }
     if draft?.tool == .polyline { finishPolyline() }
     switch CaptureTool.all[i].action {
+    case .region: regionMenu()
     case .undo: back(false)
     case .redo: back(true)
     case .pin: finish(.pin)

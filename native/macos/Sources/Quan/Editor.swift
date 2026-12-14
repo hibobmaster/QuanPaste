@@ -25,6 +25,9 @@ class Editor: NSView {
     set { session.tool = newValue }
   }
   var palette = StylePalette()
+  var displayID: UInt32?
+  var aspect: CGFloat?
+  var logicalUnits = false
   var nextNumber = 1
   var erasing = false
   var draggingColor: Int?
@@ -109,24 +112,35 @@ class Editor: NSView {
             AXUIElementCopyElementAtPosition(target, Float(pos.x), Float(pos.y), &element)
               == .success, let el = element
           else { return }
-          var p: CFTypeRef?
-          var s: CFTypeRef?
-          var origin = CGPoint.zero
-          var size = CGSize.zero
-          guard AXUIElementCopyAttributeValue(el, kAXPositionAttribute as CFString, &p) == .success,
-            AXUIElementCopyAttributeValue(el, kAXSizeAttribute as CFString, &s) == .success,
-            AXValueGetValue(p as! AXValue, .cgPoint, &origin),
-            AXValueGetValue(s as! AXValue, .cgSize, &size)
-          else { return }
-          DispatchQueue.main.async { [weak self = self] in
-            guard let self else { return }
-            if self.cursor == old && self.candidate == 0 {
+          var hierarchy = [CGRect]()
+          var current = el
+          for _ in 0..<8 {
+            var p: CFTypeRef?
+            var s: CFTypeRef?
+            var parent: CFTypeRef?
+            var origin = CGPoint.zero
+            var size = CGSize.zero
+            if AXUIElementCopyAttributeValue(current, kAXPositionAttribute as CFString, &p)
+              == .success,
+              AXUIElementCopyAttributeValue(current, kAXSizeAttribute as CFString, &s) == .success,
+              let p, let s, CFGetTypeID(p) == AXValueGetTypeID(),
+              CFGetTypeID(s) == AXValueGetTypeID(),
+              AXValueGetValue(p as! AXValue, .cgPoint, &origin),
+              AXValueGetValue(s as! AXValue, .cgSize, &size)
+            {
               let r = local(CGRect(origin: origin, size: size))
-              if r.contains(old) && !self.choices.contains(r) {
-                self.choices.insert(r, at: 0)
-                self.needsDisplay = true
-              }
+              if r.contains(old), !hierarchy.contains(r) { hierarchy.append(r) }
             }
+            guard
+              AXUIElementCopyAttributeValue(current, kAXParentAttribute as CFString, &parent)
+                == .success, let parent, CFGetTypeID(parent) == AXUIElementGetTypeID()
+            else { break }
+            current = parent as! AXUIElement
+          }
+          DispatchQueue.main.async { [weak self, hierarchy] in
+            guard let self, self.cursor == old, self.candidate == 0 else { return }
+            self.choices = hierarchy.filter { !self.choices.contains($0) } + self.choices
+            self.needsDisplay = true
           }
         }
       }
@@ -239,6 +253,11 @@ class Editor: NSView {
     }
   }
   override func scrollWheel(with e: NSEvent) {
+    if selection == nil, !picker, !choices.isEmpty, e.scrollingDeltaY != 0 {
+      candidate = (candidate + (e.scrollingDeltaY > 0 ? choices.count - 1 : 1)) % choices.count
+      needsDisplay = true
+      return
+    }
     if let (_, rect) = styleLayout().first(where: { $0.1.contains(e.locationInWindow) }),
       !rect.isEmpty, !styleTool.filtered
     {
@@ -276,6 +295,14 @@ class Editor: NSView {
         selection = Annotation(tool: .move, points: [a, b]).box
       } else {
         selection = shift(r, dx, dy)
+      }
+      if let aspect, let selection, r.isEmpty || resizing {
+        let fixed =
+          r.isEmpty
+          ? start
+          : CGPoint(x: start.x < r.midX ? r.maxX : r.minX, y: start.y < r.midY ? r.maxY : r.minY)
+        self.selection = CaptureRegion.constrained(
+          selection, aspect: aspect, in: full, anchor: fixed)
       }
     }
     needsDisplay = true
@@ -357,6 +384,7 @@ class Editor: NSView {
       return
     }
     switch Int(e.keyCode) {
+    case 96: refreshScreen()
     case 48:
       candidate = (candidate + (sh ? choices.count - 1 : 1)) % choices.count
       selection = nil
@@ -387,6 +415,11 @@ class Editor: NSView {
 
   func finish(_ action: CaptureAction) {
     guard !app.busy, let img = crop() else { return }
+    if let displayID {
+      CaptureRegion(
+        display: displayID, rect: (selection ?? hover).integral.intersection(full), scale: scale
+      ).save()
+    }
     let display = NSImage(
       cgImage: img,
       size: NSSize(width: CGFloat(img.width) / scale, height: CGFloat(img.height) / scale))
@@ -564,7 +597,7 @@ class Editor: NSView {
         height: 25)
       NSColor.black.setFill()
       label.fill()
-      "\(Int(r.width)) × \(Int(r.height))".draw(
+      dimensions(r).draw(
         at: CGPoint(x: label.minX + 5, y: label.minY + 4), withAttributes: attrs)
     }
     drawHandles(c)

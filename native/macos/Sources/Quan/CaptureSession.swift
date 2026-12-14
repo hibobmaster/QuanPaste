@@ -1,0 +1,260 @@
+import AppKit
+import ScreenCaptureKit
+
+extension NSScreen {
+  var displayID: CGDirectDisplayID {
+    (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
+  }
+}
+
+struct CaptureRegion: Codable {
+  let display: UInt32
+  let rect: CGRect
+  let scale: CGFloat
+  func restored(on id: UInt32, scale newScale: CGFloat, in bounds: CGRect) -> CGRect? {
+    guard display == id, scale > 0 else { return nil }
+    let ratio = newScale / scale
+    let available = rect.applying(CGAffineTransform(scaleX: ratio, y: ratio)).integral.intersection(
+      bounds)
+    return available.isEmpty ? nil : available
+  }
+  func save(_ prefs: UserDefaults = defaults) {
+    prefs.set(try? JSONEncoder().encode(self), forKey: "lastRegion")
+  }
+  static func load(_ prefs: UserDefaults = defaults) -> Self? {
+    guard let data = prefs.data(forKey: "lastRegion") else { return nil }
+    return try? JSONDecoder().decode(Self.self, from: data)
+  }
+  static func size(_ input: String, scale: CGFloat = 1) -> CGSize? {
+    let parts = input.lowercased().components(separatedBy: CharacterSet(charactersIn: "×x*: ,"))
+      .filter { !$0.isEmpty }
+    guard parts.count == 2, let w = Double(parts[0]), let h = Double(parts[1]),
+      (1...65535).contains(w * scale), (1...65535).contains(h * scale)
+    else { return nil }
+    return CGSize(width: (w * scale).rounded(), height: (h * scale).rounded())
+  }
+  static func constrained(_ r: CGRect, aspect: CGFloat?, in bounds: CGRect, anchor: CGPoint? = nil)
+    -> CGRect
+  {
+    var w = r.width
+    var h = r.height
+    if let aspect, aspect.isFinite, aspect > 0 {
+      if w > h * aspect { h = w / aspect } else { w = h * aspect }
+      let fit = min(1, bounds.width / max(w, 1), bounds.height / max(h, 1))
+      w *= fit
+      h *= fit
+    }
+    w = min(w.rounded(), bounds.width)
+    h = min(h.rounded(), bounds.height)
+    var x = r.minX
+    var y = r.minY
+    if let anchor {
+      if abs(anchor.x - r.maxX) < abs(anchor.x - r.minX) { x = r.maxX - w }
+      if abs(anchor.y - r.maxY) < abs(anchor.y - r.minY) { y = r.maxY - h }
+    }
+    return CGRect(
+      x: min(bounds.maxX - w, max(bounds.minX, x)), y: min(bounds.maxY - h, max(bounds.minY, y)),
+      width: w, height: h)
+  }
+}
+
+final class CaptureSession {
+  enum Start {
+    case normal, previous
+    case active(pid_t)
+    case sized(CGSize)
+  }
+  var countdown: Task<Void, Never>?
+  @MainActor func schedule(_ seconds: Int, status: NSStatusItem?, run: @escaping () -> Void) {
+    countdown?.cancel()
+    countdown = Task { @MainActor [weak self] in
+      for n in (1...max(1, seconds)).reversed() {
+        guard !Task.isCancelled else { return }
+        status?.button?.title = " \(n)"
+        try? await Task.sleep(for: .seconds(1))
+      }
+      guard !Task.isCancelled else { return }
+      status?.button?.title = ""
+      self?.countdown = nil
+      run()
+    }
+  }
+  @MainActor func cancel(_ status: NSStatusItem?) {
+    countdown?.cancel()
+    countdown = nil
+    status?.button?.title = ""
+  }
+
+  @MainActor static func image(
+    _ screen: NSScreen, content: SCShareableContent, cursor: Bool, rect: CGRect? = nil
+  ) async throws -> CGImage {
+    guard let display = content.displays.first(where: { $0.displayID == screen.displayID }) else {
+      throw CocoaError(.fileReadUnknown)
+    }
+    let filter = SCContentFilter(
+      display: display,
+      excludingApplications: content.applications.filter { $0.processID == getpid() },
+      exceptingWindows: [])
+    let config = SCStreamConfiguration()
+    let s = screen.backingScaleFactor
+    config.width = Int(screen.frame.width * s)
+    config.height = Int(screen.frame.height * s)
+    if let rect {
+      config.sourceRect = CGRect(
+        x: rect.minX / s, y: screen.frame.height - rect.maxY / s, width: rect.width / s,
+        height: rect.height / s)
+      config.width = Int(rect.width)
+      config.height = Int(rect.height)
+    }
+    config.showsCursor = cursor
+    config.colorSpaceName = CGColorSpace.sRGB
+    return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+  }
+}
+
+extension Agent {
+  @MainActor func begin(_ mode: CaptureSession.Start = .normal) {
+    guard panels.isEmpty, !busy else { return }
+    captureSession.cancel(status)
+    busy = true
+    Task { @MainActor in await capture(false, start: mode) }
+  }
+  @MainActor func captureMenu() -> NSMenuItem {
+    let root = NSMenuItem()
+    root.title = tr("更多截图", "More capture modes")
+    let m = NSMenu()
+    m.addItem(
+      MenuCommand(tr("重复上次选区", "Repeat last region")) { [weak self] in self?.begin(.previous) })
+    m.addItem(
+      MenuCommand(tr("活动窗口", "Active window")) { [weak self] in
+        if let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier {
+          self?.begin(.active(pid))
+        }
+      })
+    m.addItem(
+      MenuCommand(tr("自定义尺寸…", "Custom dimensions…")) { [weak self] in
+        guard let value = askText(tr("截图宽高（像素）", "Capture size in pixels"), "800 × 600") else {
+          return
+        }
+        guard let size = CaptureRegion.size(value) else {
+          NSSound.beep()
+          return
+        }
+        self?.begin(.sized(size))
+      })
+    let delayed = NSMenuItem()
+    delayed.title = tr("延时截图", "Delayed capture")
+    let delay = NSMenu()
+    for seconds in [3, 5, 10, 0] {
+      delay.addItem(
+        MenuCommand(seconds == 0 ? tr("自定义…", "Custom…") : "\(seconds) s") { [weak self] in
+          guard let self, !busy, panels.isEmpty else { return }
+          let n =
+            seconds > 0
+            ? seconds : (Int(askText(tr("延时秒数（1–300）", "Seconds (1–300)"), "5") ?? "") ?? 0)
+          guard (1...300).contains(n) else { return }
+          captureSession.schedule(n, status: status) { [weak self] in self?.begin() }
+        })
+    }
+    delay.addItem(
+      MenuCommand(tr("取消倒计时", "Cancel countdown")) { [weak self] in
+        self?.captureSession.cancel(self?.status)
+      })
+    delayed.submenu = delay
+    m.addItem(delayed)
+    let cursor = MenuCommand(
+      tr("包含鼠标指针", "Include pointer"), checked: defaults.bool(forKey: "includeCursor")
+    ) {}
+    cursor.target = self
+    cursor.action = #selector(toggleCursor(_:))
+    m.addItem(cursor)
+    root.submenu = m
+    return root
+  }
+  @objc func toggleCursor(_ sender: NSMenuItem) {
+    sender.state = sender.state == .on ? .off : .on
+    defaults.set(sender.state == .on, forKey: "includeCursor")
+  }
+}
+
+extension Editor {
+  func dimensions(_ r: CGRect) -> String {
+    let factor = logicalUnits ? scale : 1
+    return "\(Int((r.width/factor).rounded())) × \(Int((r.height/factor).rounded()))"
+      + (logicalUnits ? " pt" : "")
+  }
+  func regionMenu() {
+    let menu = NSMenu()
+    menu.addItem(
+      MenuCommand(tr("输入宽高…", "Dimensions…")) { [weak self] in
+        guard let self, let r = selection,
+          let value = askText(
+            logicalUnits ? "W × H  (pt)" : "W × H  (px)",
+            dimensions(r).replacingOccurrences(of: " pt", with: ""))
+        else { return }
+        guard let size = CaptureRegion.size(value, scale: logicalUnits ? scale : 1),
+          size.width <= full.width, size.height <= full.height
+        else {
+          NSSound.beep()
+          return
+        }
+        aspect = nil
+        selection = CaptureRegion.constrained(
+          CGRect(origin: r.origin, size: size), aspect: nil, in: full)
+        needsDisplay = true
+      })
+    menu.addItem(
+      MenuCommand(tr("使用逻辑点 (pt)", "Use points (pt)"), checked: logicalUnits) { [weak self] in
+        self?.logicalUnits.toggle()
+        self?.needsDisplay = true
+      })
+    menu.addItem(.separator())
+    let options: [(String, CGFloat?)] = [
+      (tr("自由比例", "Free"), nil), (tr("原图比例", "Original"), full.width / full.height), ("1:1", 1),
+      ("4:3", 4.0 / 3), ("16:9", 16.0 / 9),
+    ]
+    for (name, ratio) in options {
+      menu.addItem(
+        MenuCommand(name, checked: ratio == aspect) { [weak self] in self?.chooseRatio(ratio) })
+    }
+    menu.addItem(
+      MenuCommand(tr("自定义比例…", "Custom ratio…")) { [weak self] in
+        guard let value = askText(tr("比例", "Aspect ratio"), "3:2"),
+          let size = CaptureRegion.size(value)
+        else { return }
+        self?.chooseRatio(size.width / size.height)
+      })
+    if displayID != nil {
+      menu.addItem(.separator())
+      menu.addItem(
+        MenuCommand(tr("刷新画面  F5", "Refresh  F5")) { [weak self] in self?.refreshScreen() })
+    }
+    menu.popUp(positioning: nil, at: CGPoint(x: bar.midX, y: bar.minY), in: self)
+  }
+  func chooseRatio(_ ratio: CGFloat?) {
+    aspect = ratio
+    if let selection {
+      self.selection = CaptureRegion.constrained(selection, aspect: ratio, in: full)
+    }
+    needsDisplay = true
+  }
+  func refreshScreen() {
+    guard let id = displayID, let display = NSScreen.screens.first(where: { $0.displayID == id }),
+      !app.busy
+    else { return }
+    app.busy = true
+    Task { @MainActor in
+      defer { app.busy = false }
+      do {
+        let content = try await SCShareableContent.excludingDesktopWindows(
+          false, onScreenWindowsOnly: true)
+        let refreshed = try await CaptureSession.image(
+          display, content: content, cursor: defaults.bool(forKey: "includeCursor"))
+        guard refreshed.pixelBounds == full else { throw CocoaError(.fileReadUnknown) }
+        session.document.source = refreshed
+        edges = nil
+        needsDisplay = true
+      } catch { alert(error.localizedDescription) }
+    }
+  }
+}
