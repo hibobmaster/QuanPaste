@@ -388,26 +388,7 @@ class Editor: NSView {
       for p in app.panels where p !== window { p.orderOut(nil) }
     }
     initial = nil
-    if let pending = app.afterSelection, selection != nil {
-      app.afterSelection = nil
-      if pending == .scroll {
-        startScroll()
-        return
-      }
-      if pending == .ocr, let img = crop() {
-        if app.interactive?.request.verb == .ocr {
-          app.busy = true
-          Task { @MainActor in
-            do { try await app.returnImage(img) } catch { app.complete(CommandReply(error: error)) }
-            app.end()
-          }
-          return
-        }
-        app.end()
-        RecognitionPanel.shared.show(img)
-        return
-      }
-    }
+    if selection != nil, performSelectionAction() { return }
     if let gesture = moving, marks != gesture.original {
       let result = marks
       marks = gesture.original
@@ -418,6 +399,40 @@ class Editor: NSView {
     hoverButton(button(at: e.locationInWindow))
     commit()
     needsDisplay = true
+  }
+  // Keyboard and pointer confirmations must complete the same request. In
+  // particular, recognizing a selected region must never save a screenshot.
+  func performSelectionAction() -> Bool {
+    guard let pending = app.afterSelection, pending == .scroll || pending == .ocr else {
+      return false
+    }
+    if selection == nil { selection = hover }
+    if pending == .scroll {
+      startScroll()
+      return true
+    }
+    guard let image = crop() else {
+      NSSound.beep()
+      return true
+    }
+    app.afterSelection = nil
+    if app.interactive?.request.verb == .ocr {
+      app.busy = true
+      maskInfo = tr("正在识别文字…  Esc 取消", "Recognizing text…  Esc cancels")
+      needsDisplay = true
+      app.ocrTask = Task { @MainActor in
+        do { try await app.returnImage(image) } catch {
+          if Task.isCancelled { return }
+          app.complete(CommandReply(error: error))
+        }
+        guard !Task.isCancelled else { return }
+        app.end()
+      }
+    } else {
+      app.end()
+      RecognitionPanel.shared.show(image)
+    }
+    return true
   }
   func back(_ forward: Bool) {
     session.back(forward)
@@ -441,6 +456,10 @@ class Editor: NSView {
     }
   }
   override func keyDown(with e: NSEvent) {
+    if app.ocrTask != nil {
+      if e.keyCode == 53 { app.end() }
+      return
+    }
     if maskTask != nil {
       if e.keyCode == 53 {
         maskTask?.cancel()
@@ -455,6 +474,23 @@ class Editor: NSView {
     let mods = e.modifierFlags.intersection([.command, .option, .control, .shift])
     let sh = mods.contains(.shift)
     let n: CGFloat = sh ? 10 : 1
+    if picker, !(123...126).contains(e.keyCode) {
+      if e.keyCode == 53 {
+        app.end()
+      } else if !e.isARepeat {
+        if e.keyCode == 8 && mods == .shift {
+          copyColor(1)
+        } else if e.keyCode == 8 && mods == .control {
+          copyColor(2)
+        } else if [36, 76].contains(e.keyCode)
+          || (e.keyCode == 8 && (mods == .command || mods.isEmpty))
+          || LocalBinding.match("editor", e) == "editor.copy"
+        {
+          copyColor()
+        }
+      }
+      return
+    }
     if draft?.tool == .polyline {
       if e.keyCode == 53 {
         draft = nil
@@ -486,7 +522,7 @@ class Editor: NSView {
       selection = nil
     case 36, 76: finish(sourcePin == nil ? .copy : .pin)
     case 8:
-      if (picker || canSample) && !e.isARepeat {
+      if canSample && !e.isARepeat {
         if mods.isEmpty {
           copyColor()
         } else if mods == .shift {

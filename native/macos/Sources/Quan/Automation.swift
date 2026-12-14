@@ -151,9 +151,12 @@ extension Agent {
   @MainActor func returnImage(_ image: CGImage) async throws {
     guard let request = interactive?.request else { return }
     if request.verb == .ocr {
-      complete(CommandReply(try await RecognitionService.shared.recognize(image).text))
+      let text = try await RecognitionService.shared.recognize(image).text
+      try Task.checkCancellation()
+      complete(CommandReply(text))
       return
     }
+    guard request.verb == .capture else { throw CommandFailure.usage }
     let file = try await Task.detached {
       let config = Export(format: "PNG")
       if let url = request.output {

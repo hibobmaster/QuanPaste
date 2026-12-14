@@ -237,7 +237,9 @@ struct Gallery: View {
     selection = rows[r + step][min(c, rows[r + step].count - 1)].id
   }
   func handle(_ e: NSEvent) -> Bool {
-    if e.keyCode == 3, e.modifierFlags.contains(.command), !disableIndex {
+    if e.keyCode == 3,
+      e.modifierFlags.intersection([.command, .control, .option, .shift]) == .command, !disableIndex
+    {
       preview = false
       searchFocused = true
       return true

@@ -36,6 +36,7 @@ class Panel: NSPanel {
 class Agent: NSObject {
   var channel: LocalChannel?
   var interactive: InteractiveRequest?
+  var ocrTask: Task<Void, Never>?
   var status: NSStatusItem!
   var statusMenu: NSMenu?
   var panels = [Panel]()
@@ -154,6 +155,8 @@ class Agent: NSObject {
     return pin
   }
   func end(preserveRequest: Bool = false) {
+    ocrTask?.cancel()
+    ocrTask = nil
     if !preserveRequest { complete(CommandReply(error: CommandFailure.cancelled)) }
     afterSelection = nil
     for panel in panels {

@@ -69,6 +69,41 @@ final class CaptureInteractionTests: XCTestCase {
     }
   }
 
+  @MainActor func testColorKeyboardConfirmationOnlyReturnsText() throws {
+    let picker = Editor(editor().image, CGRect(x: 0, y: 0, width: 700, height: 400), true)
+    picker.cursor = CGPoint(x: 50, y: 50)
+    let count = actionPasteboard.changeCount
+    defer { app.end() }
+    for (code, flags) in [(UInt16(36), NSEvent.ModifierFlags()), (76, []), (8, .command)] {
+      var reply: CommandReply?
+      app.interactive = InteractiveRequest(CommandRequest(verb: .color, format: "rgb")) {
+        reply = $0
+      }
+      picker.keyDown(with: key(1, .command))
+      XCTAssertNil(reply)
+      picker.keyDown(with: key(code, flags))
+      XCTAssertEqual(reply?.value, "rgb(255, 255, 255)")
+      XCTAssertNil(app.interactive)
+      XCTAssertEqual(actionPasteboard.changeCount, count)
+    }
+  }
+  @MainActor func testRecognizeSelectionIsCancellableAndDoesNotExport() async {
+    let e = editor()
+    let count = actionPasteboard.changeCount
+    var replies: [CommandReply] = []
+    app.interactive = InteractiveRequest(CommandRequest(verb: .ocr)) { replies.append($0) }
+    app.afterSelection = .ocr
+    defer { app.end() }
+    e.keyDown(with: key(36))
+    let task = app.ocrTask
+    XCTAssertNotNil(task)
+    e.keyDown(with: key(53))
+    await task?.value
+    XCTAssertTrue(task?.isCancelled == true)
+    XCTAssertEqual(replies.map(\.code), [CommandFailure.cancelled.rawValue])
+    XCTAssertEqual(actionPasteboard.changeCount, count)
+    XCTAssertFalse(app.busy)
+  }
   func testToolbarMappings() {
     onMain {
       let e = editor()

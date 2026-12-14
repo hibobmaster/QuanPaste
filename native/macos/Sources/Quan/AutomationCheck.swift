@@ -44,13 +44,20 @@ extension WorkflowCheck {
       editor.selection = CGRect(x: 0, y: 0, width: 520, height: 200)
       if name == "color" {
         editor.cursor = CGPoint(x: 24, y: 24)
-        editor.copyColor()
       } else {
         var label = text
         label.style.fontSize /= editor.session.document.scale
         editor.marks = [label]
-        editor.finish(.copy)
       }
+      guard
+        let enter = NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: [],
+          timestamp: ProcessInfo.processInfo.systemUptime,
+          windowNumber: editor.window?.windowNumber ?? 0,
+          context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false,
+          keyCode: 36)
+      else { throw Failure("Interactive Return key") }
+      editor.keyDown(with: enter)
     }
     @discardableResult func client(_ args: [String], code: Int32 = 0, interact: Bool = false)
       async throws -> String

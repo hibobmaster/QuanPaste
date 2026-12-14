@@ -79,7 +79,7 @@ extension Agent {
   @MainActor @discardableResult func edit(_ document: ImageDocument, on screen: NSScreen? = nil)
     -> Editor?
   {
-    guard panels.isEmpty, let target = screen ?? NSScreen.main else { return nil }
+    guard !busy, panels.isEmpty, let target = screen ?? NSScreen.main else { return nil }
     let frame = target.visibleFrame.insetBy(dx: 16, dy: 16)
     let p = Panel(frame)
     p.level = .floating

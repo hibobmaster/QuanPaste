@@ -122,6 +122,7 @@ extension Editor {
   func finish(_ action: OutputAction, prompt: @MainActor (String, String, String) -> Bool = confirm)
   {
     guard !app.busy, maskTask == nil, initial == nil, moving == nil, !erasing else { return }
+    guard !picker, !performSelectionAction() else { return }
     // A keyboard output can arrive while a tool is still drawing. Make its
     // mask visible to both the replacement policy and editable snapshot.
     if draft?.tool == .polyline { finishPolyline() } else if draft != nil { commit() }
