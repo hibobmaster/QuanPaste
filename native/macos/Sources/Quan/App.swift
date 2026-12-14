@@ -171,7 +171,11 @@ class Agent: NSObject {
     p.orderFrontRegardless()
   }
   func end() {
-    panels.forEach { $0.close() }
+    for panel in panels {
+      panel.close()
+      panel.contentView = nil
+    }
+    windows.removeAll()
     panels = []
     busy = false
   }

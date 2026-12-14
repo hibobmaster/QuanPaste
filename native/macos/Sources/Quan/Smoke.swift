@@ -31,3 +31,16 @@ public func smoke() async throws {
   guard try await store.ids().count == 1 else { throw CocoaError(.fileReadCorruptFile) }
   try await store.trim(0)
 }
+
+// Only called from --verify-ui --measure, never during normal menu bar use.
+func measureIdle(_ stage: String) async {
+  try? await Task.sleep(for: .seconds(5))
+  var usage = rusage_info_v4()
+  let status = withUnsafeMutablePointer(to: &usage) {
+    $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+      proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0)
+    }
+  }
+  guard status == 0 else { exit(1) }
+  print(stage, "RSS bytes", usage.ri_resident_size, "footprint bytes", usage.ri_phys_footprint)
+}

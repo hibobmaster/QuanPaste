@@ -45,8 +45,7 @@ enum Codec {
         ? WebPEncodeRGBA(p, Int32(w), Int32(h), Int32(w * 4), Float(opt.quality), &bytes)
         : WebPEncodeLosslessRGBA(p, Int32(w), Int32(h), Int32(w * 4), &bytes)
       guard size > 0, let bytes else { throw CocoaError(.fileWriteUnknown) }
-      defer { WebPFree(bytes) }
-      return Data(bytes: bytes, count: size)
+      return Data(bytesNoCopy: bytes, count: size, deallocator: .custom { p, _ in WebPFree(p) })
     }
     let out = NSMutableData()
     let type: UTType = opt.preserveAlpha ? .png : .jpeg
@@ -67,10 +66,16 @@ enum Codec {
         var h: Int32 = 0
         guard let p = WebPDecodeRGBA(raw.bindMemory(to: UInt8.self).baseAddress, data.count, &w, &h)
         else { throw CocoaError(.fileReadCorruptFile) }
-        defer { WebPFree(p) }
-        let rgba = Data(bytes: p, count: Int(w) * Int(h) * 4)
-        guard let src = CGDataProvider(data: rgba as CFData),
-          let image = CGImage(
+        // Give the provider ownership of the decoder's pixel buffer. Avoid
+        // duplicating the full image when pinning large WebP files.
+        guard let src = CGDataProvider(
+          dataInfo: nil, data: p, size: Int(w) * Int(h) * 4,
+          releaseData: { _, bytes, _ in WebPFree(UnsafeMutableRawPointer(mutating: bytes)) })
+        else {
+          WebPFree(p)
+          throw CocoaError(.fileReadCorruptFile)
+        }
+        guard let image = CGImage(
             width: Int(w), height: Int(h), bitsPerComponent: 8, bitsPerPixel: 32,
             bytesPerRow: Int(w) * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
             bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue), provider: src,
@@ -148,7 +153,8 @@ actor Store {
     return root.appendingPathComponent(thumb ? "thumbnails/\(id).webp" : "images/\(id).png")
   }
   func load(_ id: String, _ thumb: Bool = false) throws -> CGImage {
-    try Codec.read(file(id, thumb))
+    try Task.checkCancellation()
+    return try Codec.read(file(id, thumb))
   }
   func remove(_ id: String) throws {
     for thumb in [true, false] {

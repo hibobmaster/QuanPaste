@@ -65,8 +65,11 @@ class Pin: NSView {
       NSPasteboard.general.clearContents()
       NSPasteboard.general.writeObjects([image])
     default:
-      app.pins.removeAll { $0 === window }
-      window?.close()
+      guard let panel = window else { return }
+      app.pins.removeAll { $0 === panel }
+      panel.close()
+      panel.contentView = nil
+      return
     }
     needsDisplay = true
   }

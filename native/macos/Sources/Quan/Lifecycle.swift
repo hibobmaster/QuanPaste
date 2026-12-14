@@ -69,8 +69,26 @@ final class Delegate: NSObject, NSApplicationDelegate {
         print(
           "screens", NSScreen.screens.count, "capture", CGPreflightScreenCaptureAccess(), "AX",
           AXIsProcessTrusted(), "keys", app.keys.count)
+        let measure = CommandLine.arguments.contains("--measure")
+        if measure { await measureIdle("startup") }
+        if CGPreflightScreenCaptureAccess() {
+          for _ in 0..<10 {
+            let now = CFAbsoluteTimeGetCurrent()
+            await app.capture(false, measuring: true)
+            guard !app.panels.isEmpty else {
+              print("capture failed")
+              exit(1)
+            }
+            print("capture ms", (CFAbsoluteTimeGetCurrent() - now) * 1000)
+            app.end()
+          }
+          if measure { await measureIdle("capture") }
+        }
         for gallery in [false, true] {
-          app.windowsUI.open(gallery)
+          guard let menu = app.status.menu,
+            let index = menu.items.firstIndex(where: { $0.tag == (gallery ? 4 : 5) })
+          else { exit(1) }
+          menu.performActionForItem(at: index)
           try? await Task.sleep(for: .milliseconds(450))
           guard
             let window = NSApp.windows.first(where: {
@@ -78,20 +96,14 @@ final class Delegate: NSObject, NSApplicationDelegate {
             })
           else { exit(1) }
           window.close()
+          if measure { await measureIdle(gallery ? "history" : "settings") }
         }
-        if CGPreflightScreenCaptureAccess() {
-          for _ in 0..<10 {
-            let now = CFAbsoluteTimeGetCurrent()
-            await app.capture(false, measuring: true)
-            guard !app.panels.isEmpty else {
-              print("capture failed")
-              break
-            }
-            print("capture ms", (CFAbsoluteTimeGetCurrent() - now) * 1000)
-            app.end()
-          }
+        if measure && CommandLine.arguments.contains("--idle-minute") {
+          // The history sample already waited five seconds after closing.
+          try? await Task.sleep(for: .seconds(50))
+          await measureIdle("idle-60s")
         }
-        try? await Task.sleep(for: .seconds(2))
+        if !measure { try? await Task.sleep(for: .seconds(2)) }
         NSApp.terminate(nil)
       }
     }
@@ -101,8 +113,29 @@ final class Delegate: NSObject, NSApplicationDelegate {
     }
   }
 }
+
+// On macOS 27 even the first status-only update initializes the text input
+// context and Writing Tools. Keep the normal event loop and update notifications,
+// but defer that work until AppKit has a window other than our status item.
+private final class MenuApplication: NSApplication {
+  private var menuOnly = true
+
+  override func updateWindows() {
+    let statusWindow = app.status?.button?.window
+    guard menuOnly, windows.allSatisfy({ $0 === statusWindow }) else {
+      menuOnly = false
+      super.updateWindows()
+      return
+    }
+    setWindowsNeedUpdate(false)
+    NotificationCenter.default.post(name: NSApplication.willUpdateNotification, object: self)
+    statusWindow?.update()
+    NotificationCenter.default.post(name: NSApplication.didUpdateNotification, object: self)
+  }
+}
+
 public func runApplication() {
-  let application = NSApplication.shared
+  let application = MenuApplication.shared
   let delegate = Delegate()
   application.delegate = delegate
   withExtendedLifetime(delegate) { application.run() }

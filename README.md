@@ -34,7 +34,7 @@ macOS 14+ · Apple Silicon · MIT · 0.2.0 开发版
 ```bash
 export JAVA_HOME="$(/usr/libexec/java_home -v 25)"
 bash packaging/macos/build.sh development
-open "$(cat build/last-dev)/QuanPaste.app" --args --settings
+open "$(cat build/last-dev)/QuanPaste.app"
 shasum -a 256 -c build/QuanPaste-0.2.0-development.dmg.sha256
 ```
 
@@ -48,4 +48,4 @@ bin="$(cat build/last-dev)/QuanPaste.app/Contents/MacOS/QuanPaste"
 "$bin" --verify-ui
 ```
 
---test 使用测试图片与临时数据。--verify-ui 打开和关闭设置与历史，在有权限时实际捕获屏幕以测量耗时，画面仅在内存中处理。详见 [测试与体积报告](SIZE_REPORT.md)。
+`--test` 使用测试图片与临时数据。`--verify-ui` 在有权限时实际捕获屏幕以测量耗时，画面仅在内存中处理，随后打开和关闭设置与历史。追加 `--measure` 可在每个阶段结束 5 秒后输出 RSS 和 physical footprint。再加 `--idle-minute`，可测量历史窗口关闭 60 秒后的占用。直接启动应用默认只显示菜单栏图标，传入 `--settings` 可直接进入设置。详见 [测试与体积报告](SIZE_REPORT.md)。

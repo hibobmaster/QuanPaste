@@ -199,7 +199,8 @@ final class Thumbnails: ObservableObject {
   init() { cache.totalCostLimit = 16 * 1024 * 1024 }
   @MainActor func get(_ id: String) async -> NSImage? {
     if let hit = cache.object(forKey: id as NSString) { return hit }
-    guard let img = try? await Store.shared.load(id, true) else { return nil }
+    guard !Task.isCancelled, let img = try? await Store.shared.load(id, true),
+      !Task.isCancelled else { return nil }
     let image = NSImage(cgImage: img, size: .zero)
     cache.setObject(image, forKey: id as NSString, cost: img.bytesPerRow * img.height)
     return image

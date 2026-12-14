@@ -11,7 +11,7 @@ struct Mark {
     let b = points.last!
     return CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
   }
-  func paint(_ c: CGContext, _ scale: CGFloat) {
+  func paint(_ c: CGContext, _ scale: CGFloat, filters: @autoclosure () -> CIContext) {
     let a = points.first!
     let b = points.last!
     let r = box
@@ -49,15 +49,16 @@ struct Mark {
       let out = im.clampedToExtent().applyingFilter(
         tool == 7 ? "CIPixellate" : "CIGaussianBlur",
         parameters: [tool == 7 ? kCIInputScaleKey : kCIInputRadiusKey: 12 * scale])
-      if let part = filters.createCGImage(out, from: im.extent) { c.draw(part, in: r) }
+      if let part = filters().createCGImage(out, from: im.extent) { c.draw(part, in: r) }
     default:
       c.setFillColor(NSColor.black.cgColor)
       c.fill(r)
     }
   }
 }
-let filters = CIContext()
 class Editor: NSView {
+  // Keep filter caches only for this editing session, and only if a filter is used.
+  private lazy var filters = CIContext()
   let image: CGImage, screen: CGRect, scale: CGFloat, picker: Bool
   var cursor = CGPoint.zero, start = CGPoint.zero
   var selection: CGRect?, initial: CGRect?, draft: Mark?
@@ -110,6 +111,7 @@ class Editor: NSView {
     choices = []
     let top = NSScreen.screens[0].frame.maxY
     let pos = CGPoint(x: cursor.x / scale + screen.minX, y: top - screen.minY - cursor.y / scale)
+    let screen = self.screen, scale = self.scale, full = self.full
     func local(_ r: CGRect) -> CGRect {
       CGRect(
         x: (r.minX - screen.minX) * scale, y: (top - r.maxY - screen.minY) * scale,
@@ -120,7 +122,7 @@ class Editor: NSView {
       choices.append(local(rect))
       if AXIsProcessTrusted() {
         let old = cursor
-        DispatchQueue.global().async {
+        DispatchQueue.global().async { [weak self] in
           let target = AXUIElementCreateApplication(pid)
           AXUIElementSetMessagingTimeout(target, 0.06)
           var element: AXUIElement?
@@ -137,7 +139,8 @@ class Editor: NSView {
             AXValueGetValue(p as! AXValue, .cgPoint, &origin),
             AXValueGetValue(s as! AXValue, .cgSize, &size)
           else { return }
-          DispatchQueue.main.async {
+          DispatchQueue.main.async { [weak self = self] in
+            guard let self else { return }
             if self.cursor == old && self.candidate == 0 {
               let r = local(CGRect(origin: origin, size: size))
               if r.contains(old) && !self.choices.contains(r) {
@@ -330,22 +333,45 @@ class Editor: NSView {
     needsDisplay = true
   }
   let kEscape = 53
+  private func paintMarks(in context: CGContext) {
+    for mark in marks { mark.paint(context, scale, filters: filters) }
+    draft?.paint(context, scale, filters: filters)
+  }
+
+  private func bitmap(for source: CGImage) -> CGContext? {
+    CGContext(
+      data: nil, width: source.width, height: source.height, bitsPerComponent: 8, bytesPerRow: 0,
+      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+  }
+
   func rendered() -> CGImage {
     if marks.isEmpty && draft == nil { return image }
-    let c = CGContext(
-      data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
-      space: CGColorSpace(name: CGColorSpace.sRGB)!,
-      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    let c = bitmap(for: image)!
     c.draw(image, in: full)
-    for m in marks { m.paint(c, scale) }
-    draft?.paint(c, scale)
+    paintMarks(in: c)
     return c.makeImage()!
   }
+
   func crop() -> CGImage? {
-    let r = selection ?? hover
-    return rendered().cropping(
-      to: CGRect(x: r.minX, y: full.height - r.maxY, width: r.width, height: r.height))
+    let r = (selection ?? hover).integral.intersection(full)
+    guard !r.isEmpty else { return nil }
+    if r == full { return rendered() }
+
+    // Filters sample neighboring pixels. Composite those before cropping so
+    // a partially selected blur or mosaic stays identical to the preview.
+    let filtered = marks.contains { $0.tool == 7 || $0.tool == 8 }
+      || draft?.tool == 7 || draft?.tool == 8
+    let source = filtered ? rendered() : image
+    let pixels = CGRect(x: r.minX, y: full.height - r.maxY, width: r.width, height: r.height)
+    // A cropped CGImage can retain its entire parent, even for a tiny pin.
+    guard let region = source.cropping(to: pixels), let c = bitmap(for: region) else { return nil }
+    c.translateBy(x: -r.minX, y: -r.minY)
+    c.draw(region, in: r)
+    if !filtered { paintMarks(in: c) }
+    return c.makeImage()
   }
+
   func finish(_ action: CaptureAction) {
     guard !app.busy, let img = crop() else { return }
     let display = NSImage(
