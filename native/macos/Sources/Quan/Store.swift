@@ -1,0 +1,199 @@
+import AppKit
+import CWebP
+import QuanPasteCore
+import SQLite3
+import UniformTypeIdentifiers
+
+let dataRoot = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+  .appendingPathComponent("QuanPaste")
+let pictures = NSHomeDirectory() + "/Pictures/QuanPaste"
+struct Export {
+  var format = defaults.string(forKey: "format") ?? "PNG"
+  var quality = defaults.integer(forKey: "quality")
+  var lossy = defaults.string(forKey: "mode") == "LOSSY"
+  var directory = URL(fileURLWithPath: defaults.string(forKey: "path") ?? pictures)
+}
+enum Codec {
+  static func encode(_ image: CGImage, _ config: Export) throws -> Data {
+    let opt = Rules.shared.options(
+      format: config.format, quality: Int32(clamping: config.quality), lossy: config.lossy)
+    let w = image.width
+    let h = image.height
+    let rect = CGRect(x: 0, y: 0, width: w, height: h)
+    guard
+      let ctx = CGContext(
+        data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else { throw CocoaError(.fileWriteUnknown) }
+    if !opt.preserveAlpha {
+      ctx.setFillColor(CGColor.white)
+      ctx.fill(rect)
+    }
+    ctx.draw(image, in: rect)
+    if opt.format.ext == "webp" {
+      let p = ctx.data!.assumingMemoryBound(to: UInt8.self)
+      for i in stride(from: 0, to: w * h * 4, by: 4) {
+        let a = Int(p[i + 3])
+        if a > 0 && a < 255 {
+          for j in i...i + 2 { p[j] = UInt8(clamping: (Int(p[j]) * 255 + a / 2) / a) }
+        }
+      }
+      var bytes: UnsafeMutablePointer<UInt8>?
+      let size =
+        opt.webpMode == .lossy
+        ? WebPEncodeRGBA(p, Int32(w), Int32(h), Int32(w * 4), Float(opt.quality), &bytes)
+        : WebPEncodeLosslessRGBA(p, Int32(w), Int32(h), Int32(w * 4), &bytes)
+      guard size > 0, let bytes else { throw CocoaError(.fileWriteUnknown) }
+      defer { WebPFree(bytes) }
+      return Data(bytes: bytes, count: size)
+    }
+    let out = NSMutableData()
+    let type: UTType = opt.preserveAlpha ? .png : .jpeg
+    guard let dst = CGImageDestinationCreateWithData(out, type.identifier as CFString, 1, nil),
+      let rgb = ctx.makeImage()
+    else { throw CocoaError(.fileWriteUnknown) }
+    CGImageDestinationAddImage(
+      dst, rgb,
+      [kCGImageDestinationLossyCompressionQuality: Double(opt.quality) / 100] as CFDictionary)
+    guard CGImageDestinationFinalize(dst) else { throw CocoaError(.fileWriteUnknown) }
+    return out as Data
+  }
+  static func read(_ url: URL) throws -> CGImage {
+    if url.pathExtension.lowercased() == "webp" {
+      let data = try Data(contentsOf: url)
+      return try data.withUnsafeBytes { raw in
+        var w: Int32 = 0
+        var h: Int32 = 0
+        guard let p = WebPDecodeRGBA(raw.bindMemory(to: UInt8.self).baseAddress, data.count, &w, &h)
+        else { throw CocoaError(.fileReadCorruptFile) }
+        defer { WebPFree(p) }
+        let rgba = Data(bytes: p, count: Int(w) * Int(h) * 4)
+        guard let src = CGDataProvider(data: rgba as CFData),
+          let image = CGImage(
+            width: Int(w), height: Int(h), bitsPerComponent: 8, bitsPerPixel: 32,
+            bytesPerRow: Int(w) * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue), provider: src,
+            decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        else { throw CocoaError(.fileReadCorruptFile) }
+        return image
+      }
+    }
+    guard let s = CGImageSourceCreateWithURL(url as CFURL, nil),
+      let img = CGImageSourceCreateImageAtIndex(
+        s, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+    else { throw CocoaError(.fileReadCorruptFile) }
+    return img
+  }
+  static func save(_ img: CGImage, _ config: Export) throws -> URL {
+    let fm = FileManager.default
+    let dir = config.directory
+    try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+    let temp = dir.appendingPathComponent("." + UUID().uuidString)
+    defer { try? fm.removeItem(at: temp) }
+    try encode(img, config).write(to: temp, options: .withoutOverwriting)
+    let clock = DateFormatter()
+    clock.locale = Locale(identifier: "en_US_POSIX")
+    clock.dateFormat = "'QuanPaste_'yyyy-MM-dd_HH-mm-ss"
+    let name = clock.string(from: Date())
+    let ext = Rules.shared.options(format: config.format, quality: 90, lossy: false).format.ext
+    var i = 0
+    while true {
+      let dest = dir.appendingPathComponent(name + (i == 0 ? "" : "_\(i)") + "." + ext)
+      if renamex_np(temp.path, dest.path, UInt32(RENAME_EXCL)) == 0 { return dest }
+      if errno != EEXIST { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+      i += 1
+    }
+  }
+}
+actor Store {
+  static let shared = Store(dataRoot)
+  let root: URL
+  init(_ root: URL) { self.root = root }
+  func export(_ img: CGImage, _ config: Export) throws -> URL { try Codec.save(img, config) }
+  private func sql(_ query: String, _ id: String? = nil) throws -> [String] {
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    var db: OpaquePointer?
+    defer { sqlite3_close(db) }
+    guard sqlite3_open(root.appendingPathComponent("history.db").path, &db) == SQLITE_OK else {
+      throw CocoaError(.fileReadUnknown)
+    }
+    sqlite3_busy_timeout(db, 2000)
+    var stmt: OpaquePointer?
+    defer { sqlite3_finalize(stmt) }
+    guard
+      sqlite3_exec(db, "CREATE TABLE IF NOT EXISTS shots(id TEXT UNIQUE)", nil, nil, nil)
+        == SQLITE_OK,
+      sqlite3_prepare_v2(db, query, -1, &stmt, nil) == SQLITE_OK
+    else { throw CocoaError(.fileReadCorruptFile) }
+    if let id {
+      sqlite3_bind_text(stmt, 1, id, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+    }
+    var rows = [String]()
+    while true {
+      switch sqlite3_step(stmt) {
+      case SQLITE_DONE: return rows
+      case SQLITE_ROW:
+        if let v = sqlite3_column_text(stmt, 0) {
+          let key = String(cString: v)
+          if UUID(uuidString: key) != nil { rows.append(key) }
+        }
+      default: throw CocoaError(.fileWriteUnknown)
+      }
+    }
+  }
+  func ids() throws -> [String] { try sql("SELECT id FROM shots ORDER BY rowid DESC") }
+  func file(_ id: String, _ thumb: Bool) throws -> URL {
+    guard UUID(uuidString: id) != nil else { throw CocoaError(.fileReadInvalidFileName) }
+    return root.appendingPathComponent(thumb ? "thumbnails/\(id).webp" : "images/\(id).png")
+  }
+  func load(_ id: String, _ thumb: Bool = false) throws -> CGImage {
+    try Codec.read(file(id, thumb))
+  }
+  func remove(_ id: String) throws {
+    for thumb in [true, false] {
+      let url = try file(id, thumb)
+      if FileManager.default.fileExists(atPath: url.path) {
+        try FileManager.default.removeItem(at: url)
+      }
+    }
+    _ = try sql("DELETE FROM shots WHERE id=?", id)
+  }
+  func trim(_ limit: Int) throws {
+    let rows = try ids()
+    for id in rows.dropFirst(
+      Int(Rules.shared.retained(count: Int32(rows.count), limit: Int32(clamping: limit))))
+    { try remove(id) }
+  }
+  func add(_ img: CGImage, limit: Int) throws {
+    guard limit > 0 else { return }
+    let id = UUID().uuidString.lowercased()
+    let ratio = min(1, 320.0 / Double(max(img.width, img.height)))
+    let w = max(1, Int(Double(img.width) * ratio))
+    let h = max(1, Int(Double(img.height) * ratio))
+    guard
+      let ctx = CGContext(
+        data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else { throw CocoaError(.fileWriteUnknown) }
+    ctx.interpolationQuality = .high
+    ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+    guard let small = ctx.makeImage() else { throw CocoaError(.fileWriteUnknown) }
+    do {
+      for thumb in [false, true] {
+        let url = try file(id, thumb)
+        try FileManager.default.createDirectory(
+          at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Codec.encode(
+          thumb ? small : img, Export(format: thumb ? "WEBP" : "PNG", quality: 80, lossy: thumb)
+        ).write(to: url, options: .atomic)
+      }
+      _ = try sql("INSERT INTO shots VALUES(?)", id)
+    } catch {
+      try? remove(id)
+      throw error
+    }
+    try trim(limit)
+  }
+}

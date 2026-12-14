@@ -1,0 +1,18 @@
+name: macOS
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - run: bash packaging/macos/build.sh
+      - run: hdiutil verify build/QuanPaste-0.2.0-local.dmg

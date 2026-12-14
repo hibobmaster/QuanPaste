@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs><linearGradient id="iris" x1="0" y1="0" x2="1" y2="1">
+<stop stop-color="#42e5ff"/><stop offset=".24" stop-color="#087aff"/><stop offset=".5" stop-color="#4341ff"/><stop offset=".76" stop-color="#8750ff"/><stop offset="1" stop-color="#edb1ff"/>
+</linearGradient></defs>
+<path fill="url(#iris)" fill-rule="evenodd" d="M390 154H608C789 154 856 231 856 392V598C856 760 766 836 594 836H390C226 836 146 754 146 596V392C146 229 229 154 390 154ZM390 291C316 291 282 326 282 400V590C282 668 318 700 393 700H607C681 700 720 663 720 586V401C720 324 685 291 606 291Z"/>
+</svg>

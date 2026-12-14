@@ -1,0 +1,18 @@
+.tools/
+.gradle/
+.kotlin/
+**/build/
+.build/
+.DS_Store
+.idea/
+*.p12
+*.p8
+
+# Local icon studies and rendered previews. Ship the Icon Composer source.
+/design/icons/[A-D].png
+/design/icons/comparison.png
+/design/icons/prompts.md
+/design/icons/glass/
+/design/icons/menu/comparison.png
+/design/icons/native-preview/
+/design/icons/round2/

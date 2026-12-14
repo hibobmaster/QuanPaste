@@ -1,0 +1,20 @@
+#!/bin/bash
+set -euo pipefail
+: "${SIGN_IDENTITY:?Set Developer ID Application identity}"
+: "${NOTARY_PROFILE:?Set notarytool keychain profile name}"
+[[ "$SIGN_IDENTITY" == "Developer ID Application: "* ]]
+security find-identity -v -p codesigning | grep -F "$SIGN_IDENTITY"
+app="$1/QuanPaste.app"
+dmg=build/QuanPaste-0.2.0-macos-arm64.dmg
+bash packaging/macos/sign.sh "$app"
+"$app/Contents/MacOS/QuanPaste" --test
+hdiutil create -ov -volname QuanPaste -srcfolder "$1" -format UDZO "$dmg"
+codesign --force --timestamp --sign "$SIGN_IDENTITY" "$dmg"
+xcrun notarytool submit "$dmg" --keychain-profile "$NOTARY_PROFILE" --wait --output-format json >build/notary.json
+test "$(plutil -extract status raw build/notary.json)" = Accepted
+xcrun stapler staple "$dmg"
+xcrun stapler validate "$dmg"
+spctl --assess --type open --context context:primary-signature -v "$dmg"
+spctl --assess --type execute -v "$app"
+bash packaging/macos/check.sh "$app" "$dmg"
+shasum -a 256 "$dmg" >"$dmg.sha256"

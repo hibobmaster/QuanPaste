@@ -1,0 +1,51 @@
+# QuanPaste
+
+macOS 14+ · Apple Silicon · MIT · 0.2.0 开发版
+
+常驻菜单栏的截图与贴图工具。Kotlin/Native 静态核心处理选区、颜色、快捷键和保存策略。SwiftUI 提供设置与历史窗口，AppKit 管理交互，ScreenCaptureKit 获取画面。无需安装 Java，无账号和遥测。
+
+## 使用
+
+打开 DMG，将 QuanPaste 拖到「应用程序」后启动。菜单栏折带 Q 图标提供全部入口。首次截图时允许屏幕录制并按系统提示重启。辅助功能权限只用于识别控件，可选。开发签名包仅供本机测试，未经 Apple 公证。
+
+| 快捷键 | 功能 |
+|---|---|
+| ⌥A | 截图。拖动框选，单击选中候选，Tab 切换候选（含整屏） |
+| ⌥S | 把剪贴板图片、文件、文字或 #RRGGBB 贴到桌面 |
+| ⌥H | 隐藏或恢复全部贴图 |
+| ⌥C | 取色，单击或 C 复制 HEX，Shift+C 复制 RGB，Control+C 复制 HSL |
+| ⌥R | 历史记录 |
+| Enter / ⌘C · ⌘S · P | 复制 · 保存到设置目录 · 贴图 |
+| 方向键 / Shift + 方向键 | 移动选区 1 / 10 像素 |
+| ⌘Z / ⇧⌘Z · Esc | 撤销 / 重做 · 退出截图 |
+
+工具栏从左到右依次是移动、矩形、椭圆、箭头、直线、画笔、文字、马赛克、模糊、黑色遮挡、撤销、重做、贴图、保存、复制、取消。移动模式拖动标注，鼠标悬停按退格键删除。敏感文字建议用实心遮挡。
+
+贴图滚轮缩放，Option + 滚轮调透明度，双击还原，右键旋转、翻转、锁定、穿透或关闭。通过菜单栏恢复鼠标交互。快捷键支持 Option 加字母，或 F1/F3。菜单中 ⚠ 表示注册失败。
+
+默认以 PNG 保存到 `~/Pictures/QuanPaste`，可选 JPEG 和 WebP（默认无损）。历史默认保留最近 100 张合成图，未加密。关闭记录会保留已有历史，清空会删除历史原图和缩略图。
+
+历史保存在 `~/Library/Application Support/QuanPaste` 下的 history.db、images 和 thumbnails。首次启动将旧 settings.xml 迁移到 UserDefaults，保留 XML。新旧版共用历史，请避免同时启动或使用真实历史做删除测试。
+
+## 本机构建
+
+在 Apple Silicon Mac 上安装完整 Xcode、JDK 25。实测使用 Xcode 27.2 和 Kotlin 2.5.0。首次构建需联网下载编译工具和经 SHA256 校验的 libwebp 1.6.0。
+
+```bash
+export JAVA_HOME="$(/usr/libexec/java_home -v 25)"
+bash packaging/macos/build.sh development
+open "$(cat build/last-dev)/QuanPaste.app" --args --settings
+shasum -a 256 -c build/QuanPaste-0.2.0-development.dmg.sha256
+```
+
+development 使用本机 Apple Development 身份，可用 SIGN_IDENTITY 指定。无证书时省略 development 构建本地版。release 仅用于正式发布，需 Developer ID Application 签名身份和已配置的 NOTARY_PROFILE。请勿提交凭据。
+
+构建依次运行共享核心测试、静态库准备、Swift 测试、Release 编译、图标编译、打包及体积检查。可在退出应用后对可执行文件运行以下检查。
+
+```bash
+bin="$(cat build/last-dev)/QuanPaste.app/Contents/MacOS/QuanPaste"
+"$bin" --test
+"$bin" --verify-ui
+```
+
+--test 使用测试图片与临时数据。--verify-ui 打开和关闭设置与历史，在有权限时实际捕获屏幕以测量耗时，画面仅在内存中处理。详见 [测试与体积报告](SIZE_REPORT.md)。
