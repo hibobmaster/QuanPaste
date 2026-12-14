@@ -1,6 +1,6 @@
 # QuanPaste
 
-macOS 14+ · Apple Silicon · MIT · 0.2.0 开发版
+macOS 14+ · Apple Silicon · MIT · 0.3.0 开发版
 
 常驻菜单栏的截图与贴图工具。Kotlin/Native 静态核心处理选区、颜色、快捷键和保存策略。SwiftUI 提供设置与历史窗口，AppKit 管理交互，ScreenCaptureKit 获取画面。无需安装 Java，无账号和遥测。
 
@@ -45,7 +45,7 @@ macOS 14+ · Apple Silicon · MIT · 0.2.0 开发版
 export JAVA_HOME="$(/usr/libexec/java_home -v 25)"
 bash packaging/macos/build.sh development
 open "$(cat build/last-dev)/QuanPaste.app"
-shasum -a 256 -c build/QuanPaste-0.2.0-development.dmg.sha256
+shasum -a 256 -c build/QuanPaste-0.3.0-development.dmg.sha256
 ```
 
 development 使用本机 Apple Development 身份，可用 SIGN_IDENTITY 指定。无证书时省略 development 构建本地版。release 仅用于正式发布，需 Developer ID Application 签名身份和已配置的 NOTARY_PROFILE。请勿提交凭据。

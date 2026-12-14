@@ -134,7 +134,7 @@ struct Preferences: View {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 80, height: 80)
             VStack(alignment: .leading) {
               Text("QuanPaste").font(.title)
-              Text("0.2.0 · MIT")
+              Text("0.3.0 · MIT")
             }
           }
         }

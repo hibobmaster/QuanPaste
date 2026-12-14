@@ -10,7 +10,7 @@ ditto "$(cat build/last-dist)/QuanPaste.app" "$app"
 bash packaging/macos/sign.sh "$app"
 "$app/Contents/MacOS/QuanPaste" --test
 ln -s /Applications "$dest/Applications"
-dmg=build/QuanPaste-0.2.0-development.dmg
+dmg=build/QuanPaste-0.3.0-development.dmg
 hdiutil create -ov -volname QuanPaste -srcfolder "$dest" -format UDZO "$dmg"
 codesign --sign "$SIGN_IDENTITY" --timestamp=none "$dmg"
 codesign --verify --strict "$dmg"

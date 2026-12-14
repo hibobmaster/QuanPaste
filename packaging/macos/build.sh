@@ -20,8 +20,8 @@ cat >"$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>com.bobmaster.quanpaste</string>
 <key>CFBundleName</key><string>QuanPaste</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>2</string>
-<key>CFBundleShortVersionString</key><string>0.2.0</string>
+<key>CFBundleVersion</key><string>3</string>
+<key>CFBundleShortVersionString</key><string>0.3.0</string>
 <key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>CFBundleLocalizations</key><array><string>en</string><string>zh-Hans</string></array>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
@@ -40,7 +40,7 @@ development) bash packaging/macos/development.sh ;;
 release) ln -s /Applications "$dest/Applications"; bash packaging/macos/release.sh "$dest" ;;
 local)
   ln -s /Applications "$dest/Applications"
-  dmg=build/QuanPaste-0.2.0-local.dmg
+  dmg=build/QuanPaste-0.3.0-local.dmg
   hdiutil create -ov -volname QuanPaste -srcfolder "$dest" -format UDZO "$dmg"
   bash packaging/macos/check.sh "$app" "$dmg"
   hdiutil verify "$dmg"

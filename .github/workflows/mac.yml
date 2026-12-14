@@ -15,4 +15,4 @@ jobs:
           distribution: temurin
           java-version: '25'
       - run: bash packaging/macos/build.sh
-      - run: hdiutil verify build/QuanPaste-0.2.0-local.dmg
+      - run: hdiutil verify build/QuanPaste-0.3.0-local.dmg
