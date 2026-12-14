@@ -32,7 +32,7 @@ struct VerificationPage {
       c.setFillColor(CGColor(gray: 0.94, alpha: 1))
       c.fill(CGRect(x: 18, y: y - 8, width: w - 36, height: 1))
       c.setFillColor(swatch.cgColor)
-      let length = min(max(0, w - 465), CGFloat(12 + i * 71 % 218))
+      let length = min(max(0, w - 505), CGFloat(12 + i * 71 % 218))
       c.fill(CGRect(x: w - length - 22, y: y + 9, width: length, height: 5))
     }
     guard let img = c.makeImage() else { throw CocoaError(.fileReadUnknown) }

@@ -205,14 +205,17 @@ extension Editor {
     needsDisplay = true
     return true
   }
-  func drawMaskInfo() {
+  var maskMessage: String? {
     var message = maskInfo
     if maskTask == nil && (styleTool == .blur || styleTool == .mosaic) {
       message = tr(
         "敏感信息请使用黑色遮挡。模糊和马赛克仅改变外观。",
         "Use solid black for sensitive data. Blur and mosaic are visual effects.")
     }
-    guard let maskInfo = message else { return }
+    return message
+  }
+  func drawMaskInfo() {
+    guard canvas == nil, let maskInfo = maskMessage else { return }
     let attrs: [NSAttributedString.Key: Any] = [
       .font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: NSColor.white,
     ]

@@ -109,6 +109,31 @@ extension WorkflowCheck {
     try await wait("History search") {
       NSApp.windows.contains { $0.isVisible && $0.identifier?.rawValue == "QuanPaste.History" }
     }
+    try await wait("History input focus") {
+      (NSApp.keyWindow?.firstResponder as? NSTextView)?.string == "测试"
+    }
+    guard let window = NSApp.keyWindow, let field = window.firstResponder as? NSTextView else {
+      throw Failure("History field")
+    }
+    func press(_ code: UInt16, _ letter: String) throws {
+      guard
+        let event = NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: .command,
+          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+          context: nil, characters: letter, charactersIgnoringModifiers: letter, isARepeat: false,
+          keyCode: code)
+      else { throw Failure("Key event") }
+      NSApp.sendEvent(event)
+    }
+    try press(0, "a")
+    try press(8, "c")
+    try require(actionPasteboard.string(forType: .string) == "测试", "Copy query")
+    actionPasteboard.clearContents()
+    actionPasteboard.setString("Screenshot 8355", forType: .string)
+    try press(9, "v")
+    try require(field.string == "Screenshot 8355", "Paste query")
+    try press(3, "f")
+    try require(window.isVisible, "History focus")
     app.windowsUI.dismissHistory()
     print("PASS CLI standalone, IPC, Unicode, status codes, history; interactive", allowed)
     guard let verifyIntent else { throw Failure("Missing App Intents handlers") }

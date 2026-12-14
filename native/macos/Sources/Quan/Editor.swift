@@ -703,18 +703,23 @@ class Editor: NSView {
           CGRect(x: x - 2, y: y - 2, width: 4, height: 4).fill()
         }
       }
-      let width = max(128, ceil(dimensions(r).size(withAttributes: attrs).width) + 10)
-      let label = CGRect(
-        x: min(bounds.width - width, max(0, box.minX)), y: min(bounds.height - 25, box.maxY),
-        width: width,
-        height: 25)
-      NSColor.black.setFill()
-      label.fill()
-      dimensions(r).draw(
-        at: CGPoint(x: label.minX + 5, y: label.minY + 4), withAttributes: attrs)
+      if canvas == nil {
+        let width = max(128, ceil(dimensions(r).size(withAttributes: attrs).width) + 10)
+        let label = CGRect(
+          x: min(bounds.width - width, max(0, box.minX)), y: min(bounds.height - 25, box.maxY),
+          width: width,
+          height: 25)
+        NSColor.black.setFill()
+        label.fill()
+        dimensions(r).draw(
+          at: CGPoint(x: label.minX + 5, y: label.minY + 4), withAttributes: attrs)
+      }
     }
     drawHandles(c)
-    if canvas != nil { c.restoreGState() }
+    if let canvas {
+      c.restoreGState()
+      drawHeader(canvas, region: r)
+    }
     drawColor(source, c)
     drawMaskInfo()
     if barVisible {

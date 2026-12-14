@@ -1,0 +1,70 @@
+import SwiftUI
+import XCTest
+
+@testable import Quan
+
+/// Render only the synthetic host view. Never capture the screen or other windows.
+@MainActor func checkViewSnapshot(_ view: NSView, _ name: String) throws {
+  let languages = ProcessInfo.processInfo.environment
+  if let expected = languages["QUANPASTE_EXPECT_LANGUAGE"] {
+    XCTAssertEqual(zh ? "zh" : "en", expected)
+  }
+  guard let folder = languages["QUANPASTE_TEST_SNAPSHOTS"] else { return }
+  let dir = URL(fileURLWithPath: folder)
+  try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+  let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+  view.cacheDisplay(in: view.bounds, to: rep)
+  let data = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+  let file = dir.appendingPathComponent((zh ? "zh-" : "en-") + name + ".png")
+  try data.write(to: file, options: .atomic)
+}
+
+final class VisualTests: XCTestCase {
+  @MainActor func testNarrowEditorAndPreferenceSheets() async throws {
+    _ = NSApplication.shared
+    let frame = CGRect(x: 10, y: 60, width: 800, height: 560)
+    let window = NSWindow(contentRect: frame, styleMask: .titled, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let source = try VerificationPage(width: 1400, height: 900, density: 2).bitmap
+    let doc = ImageDocument(
+      source: source, scale: 2,
+      annotations: [
+        Annotation(tool: .redact, points: [CGPoint(x: 100, y: 598), CGPoint(x: 530, y: 675)]),
+        Annotation(tool: .arrow, points: [CGPoint(x: 980, y: 430), CGPoint(x: 655, y: 558)]),
+      ])
+    let e = Editor(source, frame, false, document: doc)
+    e.tool = .text
+    window.contentView = e
+    window.orderBack(nil)
+    try await Task.sleep(for: .milliseconds(100))
+    XCTAssertTrue(e.barVisible)
+    XCTAssertTrue(e.toolbarIndices.contains(-1))
+    XCTAssertTrue(e.styleLayout().allSatisfy { e.bounds.contains($0.1) })
+    let canvas = try XCTUnwrap(e.canvas)
+    XCTAssertTrue(e.bounds.contains(canvas.header))
+    XCTAssertGreaterThanOrEqual(canvas.header.height, 24)
+    XCTAssertGreaterThanOrEqual(canvas.header.minY, canvas.viewport.maxY)
+    XCTAssertLessThanOrEqual(e.bar.maxY, canvas.viewport.minY)
+    try checkViewSnapshot(e, "canvas")
+    for (name, view) in [
+      ("inputs", AnyView(InputOptions())), ("integration", AnyView(IntegrationSettings())),
+    ] {
+      for dark in [false, true] {
+        let host = NSHostingView(
+          rootView: view.background(Color(nsColor: .windowBackgroundColor)).defaultAppStorage(
+            defaults))
+        window.contentView = host
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        let ideal = host.intrinsicContentSize
+        window.setContentSize(ideal)
+        try await Task.sleep(for: .milliseconds(90))
+        host.layoutSubtreeIfNeeded()
+        XCTAssertLessThanOrEqual(host.frame.width, 500)
+        XCTAssertLessThanOrEqual(host.frame.height, 550)
+        XCTAssertGreaterThan(host.frame.height, 200)
+        try checkViewSnapshot(host, name + (dark ? "-dark" : "-light"))
+      }
+    }
+  }
+}

@@ -95,6 +95,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(host.bounds.width, 540)
         XCTAssertGreaterThan(host.bounds.height, 140)
         XCTAssertLessThan(host.bounds.height, 550)
+        try checkViewSnapshot(host, "settings-\(section)-" + (dark ? "dark" : "light"))
         heights.append(host.bounds.height)
         if section == 3 {
           try click(480, 103)

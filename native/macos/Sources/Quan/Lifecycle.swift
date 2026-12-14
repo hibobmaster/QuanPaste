@@ -153,6 +153,16 @@ final class Delegate: NSObject, NSApplicationDelegate {
 private final class MenuApplication: NSApplication {
   private var menuOnly = true
 
+  override func sendEvent(_ event: NSEvent) {
+    if event.type == .keyDown, app.hotkeys.recording == nil,
+      let text = (event.window ?? keyWindow)?.firstResponder as? NSTextView,
+      TextCommands.handle(event, in: text)
+    {
+      return
+    }
+    super.sendEvent(event)
+  }
+
   override func updateWindows() {
     let statusWindow = app.status?.button?.window
     guard menuOnly, windows.allSatisfy({ $0 === statusWindow }) else {

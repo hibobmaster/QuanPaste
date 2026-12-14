@@ -242,7 +242,7 @@ struct Gallery: View {
       searchFocused = true
       return true
     }
-    if searchFocused {
+    if searchFocused || e.window?.firstResponder is NSTextView {
       if e.keyCode == 53 {
         query = ""
         searchFocused = false
@@ -442,14 +442,17 @@ struct ShotPreview: View {
   let move: (Int) -> Void
   @State private var image: NSImage?
   @State private var zoom = 1.0
+  @State private var fitWidth = false
   @State private var failed = false
   var body: some View {
     VStack {
       GeometryReader { g in
         if let image {
+          let height =
+            fitWidth ? g.size.width * image.size.height / max(1, image.size.width) : g.size.height
           ScrollView([.horizontal, .vertical]) {
             Image(nsImage: image).resizable().scaledToFit().frame(
-              width: g.size.width * zoom, height: g.size.height * zoom
+              width: g.size.width * zoom, height: height * zoom
             )
             .onTapGesture(count: 2) { action(.preview) }
           }
@@ -471,6 +474,10 @@ struct ShotPreview: View {
           Image(systemName: "chevron.right")
         }
         Spacer()
+        Button(fitWidth ? tr("适合窗口", "Fit image") : tr("适合宽度", "Fit width")) {
+          fitWidth.toggle()
+          zoom = 1
+        }
         Image(systemName: "magnifyingglass")
         Slider(value: $zoom, in: 1...6).frame(width: 140)
         Spacer()
