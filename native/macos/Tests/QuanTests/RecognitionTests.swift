@@ -57,6 +57,30 @@ final class RecognitionTests: XCTestCase {
     let final = try await RecognitionService.shared.recognize(output)
     XCTAssertFalse(final.text.contains("example"))
   }
+  func testMultipleSensitiveLines() async throws {
+    let values = [
+      "138 0013 8000", "4111 1111 1111 1111", "192.0.2.42",
+      "qa@example.test", "password: sample-only", "11010519491231002X",
+    ]
+    let image = try await MainActor.run {
+      let c = try XCTUnwrap(RenderPipeline.bitmap(1100, 160 * values.count))
+      for (i, value) in values.enumerated() {
+        let line = sample(value)
+        c.draw(line, in: line.pixelBounds.offsetBy(dx: 0, dy: CGFloat(i * 160)))
+      }
+      return try XCTUnwrap(c.makeImage())
+    }
+    let result = try await RecognitionService.shared.recognize(image, locations: true)
+    let masks = SensitiveDetector().masks(in: result, region: image.pixelBounds)
+    for i in values.indices {
+      XCTAssertTrue(
+        masks.contains { Int($0.box.midY) / 160 == i },
+        "Missing synthetic line \(i). \(result.text)")
+    }
+    let render = EditorSession(ImageDocument(source: image, annotations: masks))
+    let final = try await RecognitionService.shared.recognize(XCTUnwrap(render.rendered()))
+    XCTAssertTrue(final.text.isEmpty, final.text)
+  }
   func testCancellation() async {
     let image = await sample("Do not persist")
     let work = Task { try await RecognitionService.shared.recognize(image, background: true) }

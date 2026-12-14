@@ -22,6 +22,61 @@ final class RedactionTests: XCTestCase {
     }
     XCTAssertFalse(SensitiveDetector.validID("11010519990230002X"))
   }
+  func testAdjacentObservations() {
+    let region = CGRect(x: 100, y: 300, width: 1200, height: 160)
+    let cases: [(SensitiveCategory, [String])] = [
+      (.phone, ["+86", "138", "0013", "8000"]),
+      (.email, ["qa@", "example", ".test"]),
+      (.identity, ["110105", "19491231", "002X"]),
+      (.card, ["4111", "1111", "1111", "1111"]),
+      (.ip, ["192.", "0.2.", "123"]),
+      (.secret, ["密码：", "sample-only"]),
+    ]
+    for (kind, parts) in cases {
+      var x: CGFloat = 0
+      var items = parts.enumerated().map { i, s in
+        let r = CGRect(x: x, y: CGFloat(40 + i % 2), width: CGFloat(s.count) * 10, height: 20)
+        x = r.maxX + 12
+        return RecognizedItem(kind: .text, value: s, rect: r)
+      }
+      let detector = SensitiveDetector(enabled: [kind])
+      let masks = detector.masks(in: .init(items: items), region: region)
+      XCTAssertEqual(masks.count, 1, kind.rawValue)
+      for item in items {
+        XCTAssertTrue(
+          masks.contains { $0.box.contains(item.rect.offsetBy(dx: 100, dy: 300)) }, kind.rawValue)
+      }
+      items[0] = RecognizedItem(
+        kind: .text, value: parts[0], rect: items[0].rect.offsetBy(dx: 0, dy: 60))
+      let separate = detector.masks(in: .init(items: items), region: region)
+      XCTAssertFalse(separate.contains { $0.box.height > 45 }, kind.rawValue)
+      XCTAssertTrue(
+        SensitiveDetector(enabled: []).masks(in: .init(items: items), region: region).isEmpty)
+    }
+  }
+  func testAdjacentLabelsAreNotMergedIntoEmail() {
+    let rows = ["Label", "qa@example.test", "Other"].enumerated().map {
+      RecognizedItem(
+        kind: .text, value: $0.element,
+        rect: CGRect(x: 110 * $0.offset, y: 0, width: 100, height: 20))
+    }
+    let masks = SensitiveDetector(enabled: [.email]).masks(
+      in: .init(items: rows), region: CGRect(x: 0, y: 0, width: 400, height: 100))
+    XCTAssertEqual(masks.count, 1)
+    XCTAssertEqual(masks.first?.box.midX, 160)
+    XCTAssertLessThan(masks.first?.box.width ?? .infinity, 120)
+  }
+  func testPunctuationAndFalsePositives() throws {
+    let detector = SensitiveDetector(enabled: [.ip, .secret])
+    for s in ["::ffff:192.0.2.128", "192.0.2.128", "2001:db8:0:0:0:0:2:1"] {
+      let text = "host [\(s)]"
+      let match = try XCTUnwrap(detector.matches(text).first)
+      XCTAssertEqual(String(text[match.1]), s)
+    }
+    XCTAssertFalse(detector.matches("test 203.0.113.24.").isEmpty)
+    XCTAssertTrue(detector.matches("tokenization techniques").isEmpty)
+    XCTAssertTrue(detector.matches("203.0.113.24.5").isEmpty)
+  }
   func testMaskAlwaysOpaqueAndLast() throws {
     let c = RenderPipeline.bitmap(160, 160)!
     c.setFillColor(CGColor.white)

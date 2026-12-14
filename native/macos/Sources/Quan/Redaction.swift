@@ -57,11 +57,11 @@ struct SensitiveDetector {
     (SensitiveCategory.card, #"(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)"#),
     (
       SensitiveCategory.ip,
-      #"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])|(?i)(?<![a-f\d:])(?:[a-f\d]{0,4}:){2,7}[a-f\d]{0,4}(?![a-f\d:])"#
+      #"(?i)(?<![a-f\d:])(?:[a-f\d]{0,4}:){2,7}(?:(?:\d{1,3}\.){3}\d{1,3}|[a-f\d]{0,4})(?![a-f\d:]|\.\d)|(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\d|\.\d)"#
     ),
     (
       SensitiveCategory.secret,
-      #"(?i)\b(?:sk-[a-z0-9_\-]{12,}|gh[pousr]_[a-z0-9_]{16,}|github_pat_[a-z0-9_]{16,}|AKIA[A-Z0-9]{16}|AIza[\w\-]{20,}|xox[baprs]-[\w\-]{10,}|eyJ[\w\-]+\.[\w\-]+\.[\w\-]+|(?:api[ _-]?key|password|secret|token|bearer|密码|密钥)\s*[:=：]?\s*["']?[^\s"']{6,})"#
+      #"(?i)\b(?:sk-[a-z0-9_\-]{12,}|gh[pousr]_[a-z0-9_]{16,}|github_pat_[a-z0-9_]{16,}|AKIA[A-Z0-9]{16}|AIza[\w\-]{20,}|xox[baprs]-[\w\-]{10,}|eyJ[\w\-]+\.[\w\-]+\.[\w\-]+)|(?:\b(?:api[ _-]?key|password|secret|token|bearer)|密码|密钥)(?:\s*[:=：]\s*|\s+)["']?[^\s"']{6,}"#
     ),
   ].map { ($0.0, try! NSRegularExpression(pattern: $0.1)) }
   static func validCard(_ s: String) -> Bool {
@@ -108,9 +108,64 @@ struct SensitiveDetector {
     }
     return result
   }
-  func masks(in result: RecognitionResult, region: CGRect) -> [Annotation] {
+  /// Vision may split a grouped number, an address, or a label and its value
+  /// into adjacent observations. Require a match to cross both end boxes and
+  /// reject gaps between rows or distant columns.
+  private func fragmented(_ items: [RecognizedItem]) -> [CGRect] {
+    let text = items.filter { $0.kind == .text && !$0.value.isEmpty }
     var rects = [CGRect]()
+    for i in text.indices {
+      if Task.isCancelled { return [] }
+      var box = text[i].rect
+      let first = text[i].value.precomposedStringWithCompatibilityMapping
+      var spaced = first
+      var compact = first
+      var matched: CGRect?
+      var joinsPunctuation = true
+      for j in text.indices.dropFirst(i + 1).prefix(7) {
+        let previous = text[j - 1].rect
+        let next = text[j].rect
+        let height = min(previous.height, next.height, text[i].rect.height)
+        let gap = next.minX - previous.maxX
+        guard height > 0, gap >= -0.2 * height, gap <= 1.8 * height,
+          abs(text[i].rect.midY - next.midY) < height * 0.5,
+          spaced.utf8.count < 256
+        else { break }
+        let last = text[j].value.precomposedStringWithCompatibilityMapping
+        box = box.union(next)
+        spaced += " " + last
+        let punctuation = "@.:"
+        joinsPunctuation =
+          joinsPunctuation
+          && (punctuation.contains(compact.last ?? " ") || punctuation.contains(last.first ?? " "))
+        compact += last
+        func spans(_ s: String) -> Bool {
+          let end = s.utf8.index(s.utf8.startIndex, offsetBy: first.utf8.count)
+          let start = s.utf8.index(s.utf8.endIndex, offsetBy: -last.utf8.count)
+          return matches(s).contains { _, range in
+            range.lowerBound < end && range.upperBound > start
+          }
+        }
+        if spans(spaced) || (joinsPunctuation && spans(compact)) {
+          matched = box
+        }
+      }
+      if let matched, !rects.contains(where: { $0.contains(matched) }) { rects.append(matched) }
+    }
+    return rects
+  }
+  func masks(in result: RecognitionResult, region: CGRect) -> [Annotation] {
+    guard !enabled.isEmpty else { return [] }
+    var rects = [CGRect]()
+    func add(_ rect: CGRect) {
+      let pad = max(3, ceil(rect.height * 0.15))
+      let padded = rect.offsetBy(dx: region.minX, dy: region.minY).insetBy(dx: -pad, dy: -pad)
+        .integral.intersection(region)
+      if !padded.isEmpty && !rects.contains(where: { $0.contains(padded) }) { rects.append(padded) }
+    }
+    for rect in fragmented(result.items) { add(rect) }
     for item in result.items {
+      if Task.isCancelled { return [] }
       var candidates = [CGRect]()
       if item.kind == .barcode {
         if enabled.contains(item.isQR ? .qr : .code) { candidates.append(item.rect) }
@@ -124,16 +179,23 @@ struct SensitiveDetector {
           for (_, range) in matches(item.value) { candidates.append(item.bounds(of: range)) }
         }
       }
-      for rect in candidates where !rect.isEmpty {
-        let pad = max(3, ceil(rect.height * 0.15))
-        let padded = rect.offsetBy(dx: region.minX, dy: region.minY).insetBy(dx: -pad, dy: -pad)
-          .integral.intersection(region)
-        if !padded.isEmpty && !rects.contains(padded) { rects.append(padded) }
-      }
+      for rect in candidates where !rect.isEmpty { add(rect) }
     }
     return rects.map {
       Annotation(tool: .redact, points: [$0.origin, CGPoint(x: $0.maxX, y: $0.maxY)])
     }
+  }
+}
+
+extension RecognitionService {
+  func detect(_ image: CGImage, in region: CGRect, using detector: SensitiveDetector) async throws
+    -> [Annotation]
+  {
+    guard !detector.enabled.isEmpty else { return [] }
+    let result = try await recognize(
+      image, codes: !detector.enabled.isDisjoint(with: [.qr, .code]), locations: true)
+    try Task.checkCancellation()
+    return detector.masks(in: result, region: region)
   }
 }
 
@@ -148,9 +210,7 @@ extension Editor {
     needsDisplay = true
     maskTask = Task { @MainActor [weak self] in
       do {
-        let result = try await RecognitionService.shared.recognize(
-          img, codes: !detector.enabled.isDisjoint(with: [.qr, .code]), locations: true)
-        let masks = detector.masks(in: result, region: r)
+        let masks = try await RecognitionService.shared.detect(img, in: r, using: detector)
         try Task.checkCancellation()
         guard let self else { return }
         if !masks.isEmpty {
