@@ -100,7 +100,9 @@ extension Editor {
     case .save: finish(.save)
     case .copy: finish(.theCopy)
     case .cancel: app.end()
-    case .draw(let value): tool = value
+    case .draw(let value):
+      session.selected = []
+      tool = value
     }
     needsDisplay = true
   }

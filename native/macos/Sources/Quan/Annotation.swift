@@ -13,6 +13,7 @@ struct Annotation: Identifiable, Equatable, Codable {
   var id = UUID()
   var tool: AnnotationTool
   var points: [CGPoint]
+  var angle: CGFloat = 0
   var text = ""
   var style = AnnotationStyle()
   var first: CGPoint { points.first ?? .zero }
@@ -78,6 +79,7 @@ struct Annotation: Identifiable, Equatable, Codable {
     return path
   }
   func hit(_ point: CGPoint, scale: CGFloat) -> Bool {
+    let point = point.applying(rotation(scale).inverted())
     let outline = path(scale)
     if tool == .text || tool == .number || tool == .redact || tool.filtered
       || (tool.shape && style.filled)
@@ -92,6 +94,7 @@ struct Annotation: Identifiable, Equatable, Codable {
     guard !points.isEmpty else { return }
     c.saveGState()
     defer { c.restoreGState() }
+    c.concatenate(rotation(scale))
     let r = bounds(scale)
     let ink = style.color
     c.setStrokeColor(ink.cgColor)

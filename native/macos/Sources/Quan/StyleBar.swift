@@ -110,11 +110,12 @@ struct StyleCell {
 }
 
 extension Editor {
-  var styleTool: AnnotationTool { tool }
-  var style: AnnotationStyle { palette.load(styleTool) }
+  var styleTool: AnnotationTool { selectedMarks.last?.tool ?? tool }
+  var style: AnnotationStyle { selectedMarks.last?.style ?? palette.load(styleTool) }
   func updateStyle(_ edit: (inout AnnotationStyle) -> Void) {
     var value = style
     edit(&value)
+    session.applyStyle(value, for: styleTool)
     palette.save(value, for: styleTool)
     needsDisplay = true
   }

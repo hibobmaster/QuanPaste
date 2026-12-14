@@ -24,6 +24,20 @@ final class EditorSession {
   var document: ImageDocument { didSet { composite = nil } }
   var tool = AnnotationTool.move
   var draft: Annotation?
+  var selected = Set<UUID>() { didSet { lastStyleChange = nil } }
+  var lastStyleChange: TimeInterval?
+  func applyStyle(
+    _ style: AnnotationStyle, for tool: AnnotationTool,
+    at time: TimeInterval = ProcessInfo.processInfo.systemUptime
+  ) {
+    let indices = document.annotations.indices.filter {
+      selected.contains(document.annotations[$0].id) && document.annotations[$0].tool == tool
+    }
+    guard !indices.isEmpty else { return }
+    if lastStyleChange.map({ time - $0 > 0.45 }) ?? true { checkpoint() }
+    lastStyleChange = time
+    for index in indices { document.annotations[index].style = style }
+  }
   var undo = [[Annotation]](), redo = [[Annotation]]()
   let renderer = RenderPipeline()
   private var composite: CGImage?
@@ -31,6 +45,7 @@ final class EditorSession {
   init(_ document: ImageDocument) { self.document = document }
 
   func checkpoint() {
+    lastStyleChange = nil
     undo.append(document.annotations)
     if undo.count > 100 { undo.removeFirst() }
     redo.removeAll()
@@ -42,6 +57,8 @@ final class EditorSession {
     self.draft = nil
   }
   func back(_ forward: Bool) {
+    selected = []
+    draft = nil
     if forward {
       guard let next = redo.popLast() else { return }
       undo.append(document.annotations)

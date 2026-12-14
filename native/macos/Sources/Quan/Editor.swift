@@ -37,7 +37,7 @@ class Editor: NSView {
   private var copyTask: DispatchWorkItem?
   let colorMode: ColorMode
   final class ColorMode { var rgb = false }
-  var candidate = 0, moving: Int?, resizing = false
+  var candidate = 0, moving: SelectionGesture?, resizing = false
   var choices = [CGRect]()
   var edges: Edges?
   var full: CGRect { CGRect(x: 0, y: 0, width: image.width, height: image.height) }
@@ -208,11 +208,10 @@ class Editor: NSView {
         }
         return
       }
-      if let i = marks.lastIndex(where: {
-        $0.box.insetBy(dx: -10 * scale, dy: -10 * scale).contains(start)
-      }) {
-        moving = i
-        session.checkpoint()
+      if tool == .move
+        && selectMark(
+          at: start, extending: e.modifierFlags.contains(.shift), doubleClick: e.clickCount > 1)
+      {
         return
       }
       if r.insetBy(dx: -6 * scale, dy: -6 * scale).contains(start) {
@@ -262,8 +261,8 @@ class Editor: NSView {
       } else if current.tool != .polyline {
         draft?.points = [start, cursor]
       }
-    } else if let i = moving {
-      marks[i].points = session.undo.last![i].points.map { CGPoint(x: $0.x + dx, y: $0.y + dy) }
+    } else if let gesture = moving {
+      marks = gesture.apply(to: cursor)
     } else if let r = initial {
       if r.isEmpty {
         selection = Annotation(tool: .move, points: [start, cursor]).box
@@ -301,6 +300,12 @@ class Editor: NSView {
       for p in app.panels where p !== window { p.orderOut(nil) }
     }
     initial = nil
+    if let gesture = moving, marks != gesture.original {
+      let result = marks
+      marks = gesture.original
+      session.checkpoint()
+      marks = result
+    }
     moving = nil
     hoverButton(button(at: e.locationInWindow))
     commit()
@@ -340,6 +345,11 @@ class Editor: NSView {
         return
       }
     }
+    if e.keyCode == 53 && !session.selected.isEmpty {
+      session.selected = []
+      needsDisplay = true
+      return
+    }
     if let i = CaptureTool.index(e.keyCode, mods) {
       if CaptureTool.all[i].tool == nil || (barVisible && draft == nil && moving == nil) {
         performTool(i)
@@ -361,13 +371,7 @@ class Editor: NSView {
           copyColor(2)
         }
       }
-    case 51:
-      if let i = marks.lastIndex(where: {
-        $0.box.insetBy(dx: -12 * scale, dy: -12 * scale).contains(cursor)
-      }) {
-        session.checkpoint()
-        marks.remove(at: i)
-      }
+    case 51, 117: deleteSelection()
     case 123...126:
       selection = shift(
         selection ?? hover, e.keyCode == 123 ? -n : e.keyCode == 124 ? n : 0,
@@ -563,6 +567,7 @@ class Editor: NSView {
       "\(Int(r.width)) × \(Int(r.height))".draw(
         at: CGPoint(x: label.minX + 5, y: label.minY + 4), withAttributes: attrs)
     }
+    drawHandles(c)
     drawColor(source, c)
     if barVisible {
       drawStyles()
