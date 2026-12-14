@@ -12,6 +12,7 @@ import AppKit
 
 final class PinManager: NSObject, NSMenuDelegate {
   var archive: PinArchive?
+  var redacting = Set<UUID>()
   let disk = DispatchQueue(label: "QuanPaste.pins", qos: .utility)
   var pendingWrite: DispatchWorkItem?
   var panels = [Panel]()

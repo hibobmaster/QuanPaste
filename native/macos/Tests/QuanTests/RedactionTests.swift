@@ -75,3 +75,73 @@ final class RedactionTests: XCTestCase {
     }
   }
 }
+
+extension RedactionTests {
+  @MainActor func testCancelAndReplaceLinkedPinsWithQueuedRecoveryWrites() async throws {
+    _ = NSApplication.shared
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let store = Store(root)
+    let archive = PinArchive(directory: root.appendingPathComponent("pins"))
+    let manager = app.pinManager
+    XCTAssertNil(manager.archive)
+    manager.enableRestoration(true, archive: archive)
+    let c = try XCTUnwrap(RenderPipeline.bitmap(200, 100))
+    c.setFillColor(CGColor.white)
+    c.fill(CGRect(x: 0, y: 0, width: 200, height: 100))
+    let source = try XCTUnwrap(c.makeImage())
+    let id = UUID().uuidString.lowercased()
+    try await store.add(source, limit: 2, id: id)
+    try await store.index(id, text: "old synthetic marker")
+    let display = NSImage(cgImage: source, size: .zero)
+    let pins = [app.pin(display), app.pin(display), app.pin(display)]
+    defer {
+      pins.forEach { $0.closePin() }
+      manager.enableRestoration(false, archive: archive)
+      try? FileManager.default.removeItem(at: root)
+    }
+    for pin in pins.prefix(2) {
+      pin.sourceID = id
+      pin.transform.effect = .invert
+    }
+    manager.saveSession()
+    let document = ImageDocument(source: source)
+    let e = Editor(source, CGRect(x: 0, y: 0, width: 800, height: 600), false, document: document)
+    e.sourcePin = pins[0]
+    e.sourceID = id
+    e.draft = Annotation(tool: .redact, points: [.zero, CGPoint(x: 200, y: 100)])
+    e.commit()
+    var asked = false
+    actionPasteboard.clearContents()
+    let before = actionPasteboard.changeCount
+    e.finish(.copy) { _, _, _ in
+      asked = true
+      return false
+    }
+    XCTAssertTrue(asked)
+    XCTAssertEqual(actionPasteboard.changeCount, before)
+    XCTAssertFalse(app.busy)
+    XCTAssertTrue(e.masked)
+    let image = try XCTUnwrap(e.crop())
+    let next = try await e.replaceSources(
+      with: image, display: NSImage(cgImage: image, size: .zero),
+      snapshot: e.session.snapshot(e.full, style: .plain), limit: 2, store: store)
+    let revision = try XCTUnwrap(next)
+    XCTAssertNotEqual(revision, id)
+    e.back(false)
+    XCTAssertFalse(e.masked)
+    XCTAssertTrue(e.session.undo.isEmpty && e.session.redo.isEmpty)
+    XCTAssertEqual(NSBitmapImageRep(cgImage: e.rendered()).colorAt(x: 23, y: 27)?.redComponent, 0)
+    manager.disk.sync {}
+    let restored = try archive.load()
+    XCTAssertEqual(restored.count, 3)
+    for (state, pixels) in restored {
+      let affected = state.id != pins[2].id
+      XCTAssertEqual(state.sourceID, affected ? revision : nil)
+      XCTAssertEqual(state.style.effect, .normal)
+      let pixel = NSBitmapImageRep(cgImage: pixels).colorAt(x: 24, y: 43)
+      XCTAssertEqual(pixel?.redComponent, affected ? 0 : 1)
+    }
+    let hits = try await store.search("synthetic")
+    XCTAssertTrue(hits.isEmpty)
+  }
+}

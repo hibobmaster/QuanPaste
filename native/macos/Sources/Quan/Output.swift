@@ -119,9 +119,14 @@ extension Editor {
     board = mode
     needsDisplay = true
   }
-  func finish(_ action: OutputAction) {
-    guard !app.busy, let cropped = crop(), let img = frameStyle.render(cropped) else { return }
-    guard approveReplacement() else { return }
+  func finish(_ action: OutputAction, prompt: @MainActor (String, String, String) -> Bool = confirm)
+  {
+    guard !app.busy, maskTask == nil else { return }
+    guard let cropped = crop(), let img = frameStyle.render(cropped) else {
+      alert(tr("无法合成图片，请缩小选区后重试。", "Could not render the image. Try a smaller area."))
+      return
+    }
+    guard approveReplacement(prompt) else { return }
     let replacing = masked && (sourceID != nil || sourcePin != nil)
     app.busy = true
     let rect = (selection ?? hover).integral.intersection(full)
@@ -149,28 +154,20 @@ extension Editor {
           width: CGFloat(img.width) / session.document.scale,
           height: CGFloat(img.height) / session.document.scale))
       var revision: String? = limit > 0 ? UUID().uuidString.lowercased() : nil
-      var replacedHistory = false
+      var recorded = false
       do {
         let target = !automated && action == .external ? ImageTransfer.target() : nil
         if !automated && action == .external && target == nil { return }
-        if automated { try await app.returnImage(img) }
-        if !automated && action == .save {
-          guard try await config.saveAs(img, store: .shared) != nil else { return }
-        }
-        if !automated && action == .quick { _ = try await Store.shared.quickSave(img, config) }
+        let destination = !automated && action == .save ? config.destination() : nil
+        if !automated && action == .save && destination == nil { return }
         if replacing {
-          RecognitionPanel.shared.close()
-          if let id = sourceID,
-            let fresh = try await Store.shared.replace(id, with: img, snapshot: snapshot)
-          {
-            revision = fresh
-            replacedHistory = true
-            NotificationCenter.default.post(name: .shotsChanged, object: nil)
-          }
-          try app.pinManager.replaceLinked(
-            sourceID, source: sourcePin, with: display, newID: revision)
-          sourceID = revision
+          revision = try await replaceSources(
+            with: img, display: display, snapshot: snapshot, limit: limit)
+          recorded = true
         }
+        if automated { try await app.returnImage(img) }
+        if let destination { try await Store.shared.export(img, config, to: destination) }
+        if !automated && action == .quick { _ = try await Store.shared.quickSave(img, config) }
         switch action {
         case .save, .quick: break
         case .external:
@@ -180,6 +177,18 @@ extension Editor {
           if action != .pin {
             try await ImageTransfer.copy(img, size: display.size, withFile: action == .copyFile)
           } else {
+            // A pin can be edited as soon as it appears. Make its revision
+            // available before that edit could race a slow automatic export.
+            if !recorded, let id = revision {
+              do {
+                try await Store.shared.add(img, limit: limit, id: id, snapshot: snapshot)
+                NotificationCenter.default.post(name: .shotsChanged, object: nil)
+              } catch {
+                revision = nil
+                alert(error.localizedDescription)
+              }
+              recorded = true
+            }
             let inset = CGFloat(frameStyle.padding)
             let point = CGPoint(x: rect.minX - inset, y: rect.minY - inset)
             if !(replacing && sourcePin != nil) {
@@ -207,7 +216,7 @@ extension Editor {
           alert(error.localizedDescription)
         }
       }
-      if limit > 0, !replacedHistory, let revision {
+      if limit > 0, !recorded, let revision {
         do {
           try await Store.shared.add(img, limit: limit, id: revision, snapshot: snapshot)
           NotificationCenter.default.post(name: .shotsChanged, object: nil)

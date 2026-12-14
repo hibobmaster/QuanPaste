@@ -177,9 +177,9 @@ extension Editor {
     maskInfo.draw(at: CGPoint(x: rect.minX + 11, y: rect.minY + 8), withAttributes: attrs)
   }
   var masked: Bool { marks.contains { $0.tool == .redact && !$0.box.isEmpty } }
-  func approveReplacement() -> Bool {
+  func approveReplacement(_ prompt: @MainActor (String, String, String) -> Bool) -> Bool {
     guard masked, sourcePin != nil || sourceID != nil else { return true }
-    return confirm(
+    return prompt(
       tr("永久替换原记录？", "Permanently replace the source?"),
       tr(
         "原记录和关联贴图将替换为已遮挡的成图。其他应用或已导出的副本不会改变。",
@@ -189,22 +189,71 @@ extension Editor {
   }
 }
 
-extension PinManager {
-  @MainActor func replaceLinked(_ id: String?, source: Pin?, with display: NSImage, newID: String?)
-    throws
-  {
-    let targets = items.filter { $0 === source || (id != nil && $0.sourceID == id) }
-    for p in targets {
-      if let archive { try disk.sync { try archive.remove(p.id) } }
-      p.card = nil
-      p.thumbnailFrame = nil
-      p.transform = PinTransform()
-      p.image = display
-      p.sourceID = newID
-      let width = p.bounds.width
-      p.resize(
-        CGSize(width: width, height: width * display.size.height / max(1, display.size.width)))
+extension Editor {
+  /// A confirmed replacement is irreversible even if a later handoff fails.
+  /// Detach recovery copies before awaiting the database so a queued session
+  /// write, quit or restart cannot bring back the old pixels.
+  func replaceSources(
+    with image: CGImage, display: NSImage, snapshot: EditableSnapshot?,
+    limit: Int, store: Store = .shared
+  ) async throws -> String? {
+    RecognitionPanel.shared.close()
+    let manager = app.pinManager
+    let old = sourceID
+    let pins = manager.items.filter { $0 === sourcePin || (old != nil && $0.sourceID == old) }
+    manager.redacting.formUnion(pins.map(\.id))
+    defer {
+      manager.redacting.subtract(pins.map(\.id))
+      manager.saveSession()
     }
-    saveSession()
+    if let archive = manager.archive {
+      for pin in pins {
+        pin.needsArchiveImage = true
+        try manager.disk.sync { try archive.remove(pin.id) }
+      }
+    }
+    var revision: String?
+    if let old {
+      revision = try await store.replace(old, with: image, snapshot: snapshot)
+    }
+    if revision == nil, limit > 0 {
+      let id = UUID().uuidString.lowercased()
+      try await store.add(image, limit: limit, id: id, snapshot: snapshot)
+      revision = id
+    }
+    for pin in pins {
+      pin.card = nil
+      pin.thumbnailFrame = nil
+      pin.transform = PinTransform()
+      pin.image = display
+      pin.sourceID = revision
+      let width = pin.bounds.width
+      pin.resize(
+        CGSize(width: width, height: width * display.size.height / max(1, display.size.width)))
+      if let w = pin.window {
+        w.setFrame(
+          PinState.fit(w.frame, within: NSScreen.screens.map(\.visibleFrame)), display: true)
+      }
+    }
+    // Replace the editor's own undo roots too. In particular, a failed
+    // external open must never leave an undoable mask behind.
+    let scale = session.document.scale
+    session.document = ImageDocument(source: image, scale: scale, selection: image.pixelBounds)
+    session.selected.removeAll()
+    session.draft = nil
+    session.undo.removeAll()
+    session.redo.removeAll()
+    moving = nil
+    original = nil
+    board = .original
+    frameStyle = .plain
+    maskInfo = nil
+    sourceID = revision
+    canvas = Canvas(image: image.pixelBounds.size, frame: bounds, scale: scale)
+    choices = [image.pixelBounds]
+    candidate = 0
+    needsDisplay = true
+    NotificationCenter.default.post(name: .shotsChanged, object: nil)
+    return revision
   }
 }

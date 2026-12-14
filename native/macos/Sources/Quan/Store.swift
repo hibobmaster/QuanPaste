@@ -38,9 +38,12 @@ struct Export {
     return directory
   }
   @MainActor func saveAs(_ image: CGImage, store: Store) async throws -> URL? {
-    if fitting(image).format != format {
-      return try await fitting(image).saveAs(image, store: store)
-    }
+    let config = fitting(image)
+    guard let url = config.destination() else { return nil }
+    try await store.export(image, config, to: url)
+    return url
+  }
+  @MainActor func destination() -> URL? {
     let panel = NSSavePanel()
     let folder = startingDirectory()
     if folder.path == pictures {
@@ -51,9 +54,7 @@ struct Export {
     panel.allowedContentTypes = [UTType(filenameExtension: fileExtension) ?? .png]
     panel.nameFieldStringValue = basename + "." + fileExtension
     NSApp.activate(ignoringOtherApps: true)
-    guard panel.runModal() == .OK, let url = panel.url else { return nil }
-    try await store.export(image, self, to: url)
-    return url
+    return panel.runModal() == .OK ? panel.url : nil
   }
 }
 enum Codec {

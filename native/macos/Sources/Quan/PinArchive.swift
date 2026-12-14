@@ -137,10 +137,11 @@ extension PinManager {
   }
   @MainActor func saveSession() {
     guard let archive else { return }
-    for pin in items {
+    for pin in items where !redacting.contains(pin.id) {
       let visible = solo == nil ? nil : beforeSolo.contains(pin.id)
       guard let state = PinState(pin, visible: visible) else { continue }
       let picture = pin.needsArchiveImage ? pin.base : nil
+      if pin.needsArchiveImage && picture == nil { continue }
       pin.needsArchiveImage = false
       disk.async { [weak pin] in
         do { try archive.write(state, image: picture) } catch {
