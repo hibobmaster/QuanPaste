@@ -112,3 +112,35 @@ final class IndexTests: XCTestCase {
     XCTAssertEqual(ids.count, 1)
   }
 }
+
+extension IndexTests {
+  func testReplacementPurgesTokenPostingsAndDoesNotDeleteOtherResults() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = Store(root)
+    let img = try XCTUnwrap(RenderPipeline.bitmap(40, 20)?.makeImage())
+    let id = UUID().uuidString.lowercased()
+    let kept = UUID().uuidString.lowercased()
+    let token = "synthetic-test-only-秘密测试样本"
+    for (key, text) in [(id, token), (kept, "保留这条结果")] {
+      try await store.add(img, limit: 3, id: key)
+      try await store.index(key, text: text)
+    }
+    let reader = try HistoryDatabase(root)
+    if reader.trigram {
+      try reader.exec("CREATE VIRTUAL TABLE terms USING fts5vocab(text_search, 'row')")
+      XCTAssertEqual(try reader.rows("SELECT term FROM terms WHERE term='测试样'"), [["测试样"]])
+    }
+    let fresh = try await store.replace(id, with: img)
+    XCTAssertNotNil(fresh)
+    if reader.trigram {
+      XCTAssertTrue(try reader.rows("SELECT term FROM terms WHERE term='测试样'").isEmpty)
+    }
+    let found = try await store.search("保留这")
+    XCTAssertEqual(found.map(\.id), [kept])
+    let bytes = try Data(contentsOf: root.appendingPathComponent("history.db"))
+    XCTAssertNil(bytes.range(of: Data(token.utf8)))
+    let previous = try await store.search("测试样本", forceScan: true)
+    XCTAssertTrue(previous.isEmpty)
+  }
+}

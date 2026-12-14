@@ -4,6 +4,10 @@ import SQLite3
 /// Owned exclusively by Store. Keep the legacy shots table readable by 0.3.
 final class HistoryDatabase {
   var trigram = false
+  var compactAfterRemoval = false
+  func purgeRemovedTerms() throws {
+    if compactAfterRemoval { try exec("INSERT INTO text_search(text_search) VALUES('optimize')") }
+  }
   func searchRows(_ query: String, _ value: String) throws -> [[String]] {
     sqlite3_progress_handler(handle, 1000, { _ in Task.isCancelled ? 1 : 0 }, nil)
     defer { sqlite3_progress_handler(handle, 0, nil, nil) }
@@ -11,14 +15,22 @@ final class HistoryDatabase {
     return try rows(query, [value])
   }
   private var handle: OpaquePointer?
-  init(_ root: URL) throws {
-    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-    guard sqlite3_open(root.appendingPathComponent("history.db").path, &handle) == SQLITE_OK else {
+  init(_ root: URL, readOnly: Bool = false) throws {
+    if !readOnly {
+      try FileManager.default.createDirectory(
+        at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    }
+    let flags = readOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE
+    guard
+      sqlite3_open_v2(root.appendingPathComponent("history.db").path, &handle, flags, nil)
+        == SQLITE_OK
+    else {
       sqlite3_close(handle)
       handle = nil
       throw CocoaError(.fileReadUnknown)
     }
     sqlite3_busy_timeout(handle, 2000)
+    if readOnly { return }
     try exec("PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;")
     try transaction {
       try exec(

@@ -16,6 +16,10 @@ extension HistoryDatabase {
       );
       """)
     do {
+      let installed =
+        try rows(
+          "SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name IN ('ocr_add','ocr_drop')"
+        ) == [["2"]]
       try exec("CREATE VIRTUAL TABLE IF NOT EXISTS text_search USING fts5(body,tokenize='trigram')")
       try exec(
         """
@@ -26,16 +30,34 @@ extension HistoryDatabase {
           DELETE FROM text_search WHERE rowid=old.rowid;
         END;
         """)
-      try exec(
-        "INSERT INTO text_search(rowid,body) SELECT rowid,body FROM ocr WHERE rowid NOT IN (SELECT rowid FROM text_search)"
-      )
+      // The SQLite secure_delete pragma covers ordinary tables. FTS5 has
+      // its own deletion policy for old postings in index segments.
+      do {
+        try exec("INSERT INTO text_search(text_search,rank) VALUES('secure-delete',1)")
+      } catch {
+        compactAfterRemoval = true
+      }
+      // Reconcile when switching back from a system lacking the tokenizer.
+      // Avoid scanning OCR bodies at every startup.
+      if !installed {
+        try exec(
+          """
+          DELETE FROM text_search WHERE NOT EXISTS
+            (SELECT 1 FROM ocr WHERE ocr.rowid=text_search.rowid AND ocr.body=text_search.body);
+          INSERT INTO text_search(rowid,body) SELECT rowid,body FROM ocr
+            WHERE rowid NOT IN (SELECT rowid FROM text_search);
+          """)
+      }
       trigram = true
     } catch {
       try exec("DROP TRIGGER IF EXISTS ocr_add; DROP TRIGGER IF EXISTS ocr_drop")
       trigram = false
+      compactAfterRemoval = false
     }
     // An older version might have removed screenshots without foreign keys.
     try exec("DELETE FROM ocr WHERE id NOT IN (SELECT id FROM shots);")
+    try exec("DELETE FROM documents WHERE id NOT IN (SELECT id FROM shots);")
+    try purgeRemovedTerms()
   }
 }
 
@@ -76,7 +98,11 @@ extension Store {
     var committed = false
     try db.transaction {
       guard try !db.rows("SELECT id FROM shots WHERE id=?", [id]).isEmpty else { return }
-      try db.rows("DELETE FROM ocr WHERE id=?", [id])
+      try Task.checkCancellation()
+      if try !db.rows("SELECT id FROM ocr WHERE id=?", [id]).isEmpty {
+        try db.rows("DELETE FROM ocr WHERE id=?", [id])
+        try db.purgeRemovedTerms()
+      }
       try db.rows(
         "INSERT INTO ocr(id,body,failed) VALUES(?,?,?)", [id, normalized, text == nil ? "1" : "0"])
       committed = true
@@ -84,11 +110,12 @@ extension Store {
     return committed
   }
   func clearIndex(failuresOnly: Bool = false) throws {
+    try Task.checkCancellation()
     let db = try database()
     try db.transaction {
       try db.exec(failuresOnly ? "DELETE FROM ocr WHERE failed=1" : "DELETE FROM ocr")
       if db.trigram && !failuresOnly {
-        try db.exec("INSERT INTO text_search(text_search) VALUES('optimize')")
+        try db.exec("INSERT INTO text_search(text_search) VALUES('rebuild')")
       }
     }
   }

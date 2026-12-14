@@ -171,7 +171,13 @@ actor Store {
     return db
   }
   func ids() throws -> [String] {
-    try database().rows("SELECT id FROM shots ORDER BY rowid DESC").map { $0[0] }.filter {
+    let db: HistoryDatabase
+    do { db = try database() } catch {
+      // A failed migration rolls back. Keep browsing v0.3 images without
+      // caching this read-only connection, so the next operation can retry.
+      db = try HistoryDatabase(root, readOnly: true)
+    }
+    return try db.rows("SELECT id FROM shots ORDER BY rowid DESC").map { $0[0] }.filter {
       UUID(uuidString: $0) != nil
     }
   }
@@ -207,6 +213,7 @@ actor Store {
     try db.transaction {
       try db.rows("INSERT OR IGNORE INTO cleanup VALUES(?)", [id])
       try db.rows("DELETE FROM shots WHERE id=?", [id])
+      try db.purgeRemovedTerms()
     }
     try finishCleanup(id, db)
   }
@@ -265,6 +272,7 @@ actor Store {
         if let old = replacing {
           try db.rows("INSERT INTO cleanup VALUES(?)", [old])
           try db.rows("DELETE FROM shots WHERE id=?", [old])
+          try db.purgeRemovedTerms()
         }
       }
     } catch {

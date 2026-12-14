@@ -62,3 +62,45 @@ final class MigrationTests: XCTestCase {
     }
   }
 }
+
+extension MigrationTests {
+  func testRollbackStillAllowsReadingLegacyImagesAndRetriesMigration() async throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try fm.createDirectory(
+      at: root.appendingPathComponent("images"), withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: root) }
+    let id = UUID().uuidString.lowercased()
+    var db: OpaquePointer?
+    XCTAssertEqual(sqlite3_open(root.appendingPathComponent("history.db").path, &db), SQLITE_OK)
+    defer { sqlite3_close(db) }
+    // Simulate an interrupted/incompatible previous attempt at adding an index.
+    let setup =
+      "CREATE TABLE shots(id TEXT UNIQUE); INSERT INTO shots VALUES('\(id)'); CREATE TABLE ocr(incomplete INTEGER);"
+    XCTAssertEqual(sqlite3_exec(db, setup, nil, nil, nil), SQLITE_OK)
+    let store = Store(root)
+    let file = try await store.file(id, false)
+    let img = try XCTUnwrap(RenderPipeline.bitmap(81, 53)?.makeImage())
+    try Codec.encode(img, Export(format: "PNG")).write(to: file)
+    let original = try Data(contentsOf: file)
+    do {
+      _ = try await store.pendingIndex()
+      XCTFail("An incompatible schema must not silently accept writes")
+    } catch {}
+    let rows = try await store.entries()
+    XCTAssertEqual(rows.map(\.id), [id])
+    let snapshot = try await store.editable(id)
+    XCTAssertNil(snapshot)
+    let read = try await store.load(id)
+    XCTAssertEqual(read.width, 81)
+    let reader = try HistoryDatabase(root, readOnly: true)
+    XCTAssertEqual(try reader.rows("SELECT name FROM sqlite_master WHERE name='documents'"), [])
+    XCTAssertEqual(sqlite3_exec(db, "DROP TABLE ocr", nil, nil, nil), SQLITE_OK)
+    let pending = try await store.pendingIndex()
+    XCTAssertEqual(pending.1, [id])
+    XCTAssertEqual(try Data(contentsOf: file), original)
+    try await store.index(id, text: "Example 回滚测试")
+    let hits = try await store.search("回滚")
+    XCTAssertEqual(hits.map(\.id), [id])
+  }
+}

@@ -29,6 +29,7 @@ struct Gallery: View {
     _thumbs = StateObject(wrappedValue: Thumbnails(store))
   }
   @State private var query = ""
+  @State private var settledQuery = ""
   @FocusState private var searchFocused: Bool
   @AppStorage("disableIndex") var disableIndex = false
   @State private var shots = [Shot]()
@@ -129,10 +130,14 @@ struct Gallery: View {
         grid
       }
     }.background(Color(nsColor: .windowBackgroundColor)).confirmRemoval($pending, store: store)
-      .task(id: "\(revision):\(query)") {
+      .task(id: query) {
+        if !query.isEmpty { try? await Task.sleep(for: .milliseconds(200)) }
+        if !Task.isCancelled { settledQuery = query }
+      }
+      .task(id: "\(revision):\(settledQuery):\(query)") {
+        guard settledQuery == query else { return }
         do {
-          if !query.isEmpty { try await Task.sleep(for: .milliseconds(200)) }
-          let result = try await store.search(query)
+          let result = try await store.search(settledQuery)
           try Task.checkCancellation()
           error = nil
           shots = result
@@ -151,9 +156,10 @@ struct Gallery: View {
         revision += 1
       }
       .onReceive(NotificationCenter.default.publisher(for: .indexChanged)) { _ in
-        if !query.isEmpty { revision += 1 }
+        if !settledQuery.isEmpty { revision += 1 }
       }
       .onReceive(NotificationCenter.default.publisher(for: .historyQuery)) { note in
+        app.pendingQuery = nil
         if let value = note.object as? String, !disableIndex {
           preview = false
           query = value
@@ -162,6 +168,7 @@ struct Gallery: View {
       }
       .onChange(of: disableIndex) {
         query = ""
+        settledQuery = ""
         revision += 1
       }
       .onAppear {
@@ -195,7 +202,7 @@ struct Gallery: View {
               Section {
                 ForEach(group) { shot in
                   ShotTile(
-                    shot: shot, query: query, thumbs: thumbs, selected: selection == shot.id,
+                    shot: shot, query: settledQuery, thumbs: thumbs, selected: selection == shot.id,
                     select: { selection = shot.id }, action: { act($0, shot.id) }
                   ).id(shot.id)
                 }

@@ -56,7 +56,8 @@ extension Store {
     try JSONEncoder().encode(snapshot.metadata).write(to: files[1], options: .atomic)
   }
   func editable(_ id: String) throws -> EditableSnapshot? {
-    guard try !database().rows("SELECT id FROM documents WHERE id=? AND format=1", [id]).isEmpty
+    guard let db = try? database(),
+      try !db.rows("SELECT id FROM documents WHERE id=? AND format=1", [id]).isEmpty
     else { return nil }
     let files = try documentFiles(id)
     guard let data = try? Data(contentsOf: files[1]),
