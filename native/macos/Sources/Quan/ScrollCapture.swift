@@ -134,7 +134,7 @@ actor FrameAssembler {
   func start() {
     task?.cancel()
     paused = false
-    run = ScrollRun(automatic: automatic)
+    run = ScrollRun(automatic: automatic, accepted: canUndo ? 1 : 0)
     task = Task { @MainActor in
       do {
         let content = try await SCShareableContent.excludingDesktopWindows(
@@ -157,23 +157,18 @@ actor FrameAssembler {
             hint = tr("自动向下滚动中…", "Scrolling down…")
           }
           try await Task.sleep(for: .milliseconds(automatic ? 320 : 170))
-          let candidate = try await snapshot(content)
-          try Task.checkCancellation()
-          try await Task.sleep(for: .milliseconds(80))
-          let frame = try await snapshot(content)
-          try Task.checkCancellation()
-          let stable = await Task.detached(priority: .userInitiated) {
-            guard let a = ScanLines(candidate), let b = ScanLines(frame) else { return false }
-            return a.unchanged(b)
-          }.value
-          try Task.checkCancellation()
-          if !stable {
+          guard let frame = try await stableFrame(content) else {
             if automatic {
               automatic = false
               run.automatic = false
               hint = tr("画面仍在变化，改为手动滚动", "Animation detected. Scroll manually.")
             }
             continue
+          }
+          if automatic && target?.canScroll(point) != true {
+            automatic = false
+            pause(tr("目标已失去焦点，请恢复窗口后继续", "Target lost focus. Refocus it to resume."))
+            return
           }
           let outcome = await assembler.append(frame)
           try Task.checkCancellation()
@@ -200,6 +195,22 @@ actor FrameAssembler {
         pause(tr("目标窗口已改变或采集失败，请恢复后重试", "Restore the target window and retry."))
       }
     }
+  }
+  func stableFrame(_ content: SCShareableContent) async throws -> CGImage? {
+    var previous = try await snapshot(content)
+    for _ in 0..<(automatic ? 7 : 2) {
+      try await Task.sleep(for: .milliseconds(80))
+      let frame = try await snapshot(content)
+      try Task.checkCancellation()
+      let stable = await Task.detached(priority: .userInitiated) { [previous] in
+        guard let a = ScanLines(previous), let b = ScanLines(frame) else { return false }
+        return a.unchanged(b)
+      }.value
+      try Task.checkCancellation()
+      if stable { return frame }
+      previous = frame
+    }
+    return nil
   }
   func update() async {
     let (thumb, h, n, undo) = await assembler.preview()
@@ -300,7 +311,7 @@ extension Editor {
     }
     let model = ScrollController(display: display, rect: rect)
     guard model.target != nil else {
-      NSSound.beep()
+      alert(tr("未找到可滚动窗口，请框选目标窗口内部的内容。", "No target window found. Select content inside a window."))
       return
     }
     CaptureRegion(display: id, rect: rect, scale: scale).save()

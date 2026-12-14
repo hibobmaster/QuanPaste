@@ -44,9 +44,22 @@ struct ScanLines {
     guard height == next.height else { return false }
     if keys == next.keys { return true }
     var different = 0
-    for y in 0..<height where error(y, next, y) > stride {
+    var minX = stride
+    var maxX = 0
+    var changed = 0
+    for y in 0..<height where error(y, next, y) > stride / 3 {
       different += 1
-      if different > height / 150 { return false }
+      if different > max(2, height / 5) { return false }
+      for x in 1..<(stride - 2)
+      where abs(Int(bytes[y * stride + x]) - Int(next.bytes[y * stride + x])) > 4 {
+        minX = min(minX, x)
+        maxX = max(maxX, x)
+        changed += 1
+      }
+      // Ignore small localized changes such as a blinking insertion point.
+      if different > height / 150 && (maxX - minX >= 8 || changed > height * stride / 125) {
+        return false
+      }
     }
     return true
   }
@@ -58,28 +71,40 @@ struct ScanLines {
   /// Vote for offsets using distinct rows. Verify the winning offsets against
   /// pixels rather than relying on hashes, including for repeated list rows.
   func match(_ next: ScanLines, after start: Int) -> Match? {
-    let overlap = max(12, height / 8)
-    guard height == next.height, height > overlap else { return nil }
+    guard height == next.height else { return nil }
+    // Identify the portion that actually changed. A stationary toolbar can
+    // otherwise make a shift by a single list row look better than the true one.
+    let difference = (0..<height).map { error($0, next, $0) }
+    guard let top = difference.firstIndex(where: { $0 > 12 }),
+      let last = difference.lastIndex(where: { $0 > 12 })
+    else { return nil }
+    let end = last + 1
+    let span = end - top
+    let overlap = max(12, span / 8)
+    guard span > overlap else { return nil }
     var rows = [UInt64: [Int]]()
-    for (row, key) in keys.enumerated() where (rows[key]?.count ?? 0) < 9 {
+    for row in top..<end {
+      let key = keys[row]
+      guard (rows[key]?.count ?? 0) < 9 else { continue }
       rows[key, default: []].append(row)
     }
     var votes = [Int: Int]()
-    for (row, key) in next.keys.enumerated() {
+    for row in top..<end {
+      let key = next.keys[row]
       guard let candidates = rows[key], candidates.count <= 8 else { continue }
-      for index in candidates where index > row && index - row <= height - overlap {
+      for index in candidates where index > row && index - row <= span - overlap {
         votes[index - row, default: 0] += 1
       }
     }
     var candidates = votes.sorted { $0.value > $1.value }.prefix(8).map(\.key)
-    if (votes.values.max() ?? 0) < max(4, height / 100) {
+    if (votes.values.max() ?? 0) < max(4, span / 100) {
       // Antialiased text or animated margins may change every row hash.
       // Score a sparse grid, then verify only the strongest candidates.
       var rough = [(Int, Double)]()
-      for shift in 1...(height - overlap) {
+      for shift in 1...(span - overlap) {
         var good = 0
         var total = 0
-        for y in Swift.stride(from: 0, to: height - shift, by: max(1, (height - shift) / 36)) {
+        for y in Swift.stride(from: top, to: end - shift, by: max(1, (span - shift) / 36)) {
           var delta = 0
           for x in Swift.stride(from: 3, to: stride - 2, by: 5) {
             delta += min(
@@ -96,23 +121,34 @@ struct ScanLines {
     for d in Set(candidates) {
       var good = [Int]()
       var evidence = 0
+      var possible = 0
       var bad = 0
-      let count = height - d
-      for y in 0..<count {
+      var exact = 0
+      let count = span - d
+      for y in top..<(end - d) {
         let delta = error(y + d, next, y)
         if delta <= stride * 3 {
           if y + d > start { good.append(y) }
-          if error(y, next, y) > max(stride, delta * 2) { evidence += 1 }
         } else {
           bad += 1
         }
+        // Score meaningful rows only. Blank bands common to many pages
+        // must not vote for every multiple of the same line spacing.
+        if difference[y] > 12 {
+          possible += 1
+          if delta <= stride * 2 && delta * 2 < difference[y] {
+            evidence += 1
+            if delta <= 8 { exact += 1 }
+          }
+        }
       }
-      guard good.count >= max(3, overlap / 8), bad * 100 <= count * 43,
-        evidence >= max(4, count / 50)
+      guard good.count >= max(3, overlap / 8), bad * 100 <= count * 30,
+        evidence >= max(4, count / 80), evidence * 2 >= possible
       else { continue }
       let seam = good[good.count / 2]
       let confidence =
-        Double(evidence) / Double(count) + 0.25 * Double(count - bad) / Double(height)
+        (Double(evidence) + 0.55 * Double(exact)) / Double(possible)
+        - Double(bad) / Double(count) + 0.035 * Double(count) / Double(span)
       scored.append((Match(shift: d, seam: seam), confidence))
     }
     scored.sort { $0.1 > $1.1 }

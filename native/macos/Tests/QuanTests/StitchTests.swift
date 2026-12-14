@@ -63,3 +63,45 @@ final class StitchTests: XCTestCase {
     XCTAssertNil(VerticalStitcher(page(0), maxPixels: 100))
   }
 }
+
+extension StitchTests {
+  @MainActor func testRepeatedTextAndLargeStationaryChrome() throws {
+    let page = try VerificationPage(width: 700, height: 4000)
+    for (top, bottom) in [(0, 0), (53, 33), (130, 55)] {
+      let viewport = 560
+      func frame(_ offset: Int) throws -> CGImage {
+        try page.frame(offset, height: viewport, top: top, bottom: bottom)
+      }
+      var stitch = try XCTUnwrap(VerticalStitcher(try frame(0)))
+      var offset = 0
+      for delta in [252, 247, 235, 94, 107, 240, 229, 235, 15, 3] {
+        offset += delta
+        let result = stitch.append(try frame(offset))
+        XCTAssertEqual(
+          result, .accepted(delta), "Header \(top), footer \(bottom) at offset \(offset)")
+        guard result == .accepted(delta) else { break }
+        assertPixels(
+          try XCTUnwrap(stitch.image()),
+          try page.frame(0, height: viewport + offset, top: top, bottom: bottom))
+      }
+    }
+  }
+  func testTallHeaderAndLargeJump() throws {
+    var stitch = try XCTUnwrap(VerticalStitcher(page(0, top: 50, foot: 23)))
+    XCTAssertEqual(stitch.append(page(90, top: 50, foot: 23)), .accepted(90))
+    assertPixels(try XCTUnwrap(stitch.image()), page(0, height: 290, top: 50, foot: 23))
+  }
+}
+
+extension StitchTests {
+  func testSmallAnimatedCaretDoesNotKeepCaptureWaiting() throws {
+    let source = page(0, height: 600, width: 700)
+    let c = try XCTUnwrap(RenderPipeline.bitmap(700, 600))
+    c.draw(source, in: source.pixelBounds)
+    c.setFillColor(CGColor.black)
+    c.fill(CGRect(x: 143, y: 156, width: 3, height: 28))
+    var stitch = try XCTUnwrap(VerticalStitcher(source))
+    XCTAssertEqual(stitch.append(try XCTUnwrap(c.makeImage())), .duplicate)
+    XCTAssertEqual(stitch.append(page(1, height: 600, width: 700)), .accepted(1))
+  }
+}
