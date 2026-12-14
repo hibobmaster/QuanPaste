@@ -66,12 +66,14 @@ macOS 14+ · Apple Silicon · MIT · 0.3.0 开发版
 
 ```bash
 export JAVA_HOME="$(/usr/libexec/java_home -v 25)"
-bash packaging/macos/build.sh development
+bash packaging/macos/build.sh
 open "$(cat build/last-dev)/QuanPaste.app"
 shasum -a 256 -c build/QuanPaste-0.3.0-development.dmg.sha256
 ```
 
-development 使用本机 Apple Development 身份，可用 SIGN_IDENTITY 指定。无证书时省略 development 构建本地版。release 仅用于正式发布，需 Developer ID Application 签名身份和已配置的 NOTARY_PROFILE。请勿提交凭据。
+默认构建 `development`，日常测试请启动 `build/last-dev` 指向的应用。脚本优先沿用上次开发版的 Apple Development 身份，检查新旧应用的签名要求，成功后才更新指针。首次构建有多个开发身份时用 `SIGN_IDENTITY` 指定。签名失败时不会退回临时签名。
+
+CI 或无证书时显式执行 `bash packaging/macos/build.sh local`。此版本使用临时签名，重新构建后可能需要重新授权。请勿用它或 Swift 裸可执行文件代替开发签名版测试系统权限。`release` 仅用于正式发布，需 Developer ID Application 签名身份和已配置的 NOTARY_PROFILE。请勿提交凭据。
 
 构建依次运行共享核心测试、静态库准备、Swift 测试、Release 编译、图标编译、打包及体积检查。可在退出应用后对可执行文件运行以下检查。
 

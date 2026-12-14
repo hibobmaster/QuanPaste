@@ -1,13 +1,39 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-export SIGN_IDENTITY="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development: / { print $2; exit }')}"
-[[ "$SIGN_IDENTITY" == "Apple Development: "* ]]
-dest=$(mktemp -d "$PWD/build/dev.XXXXXXXX")
-echo "$dest" >build/last-dev
+# Preserve the previous development app's signing identity across rebuilds.
+previous=
+if [[ -s build/last-dev ]]; then
+  previous="$(cat build/last-dev)/QuanPaste.app"
+fi
+if [[ -z "${SIGN_IDENTITY:-}" ]]; then
+  if [[ -d "$previous" ]]; then
+    SIGN_IDENTITY=$(codesign -dv --verbose=2 "$previous" 2>&1 | sed -n 's/^Authority=\(Apple Development: .*\)$/\1/p')
+  else
+    SIGN_IDENTITY=$(security find-identity -v -p codesigning | awk -F'"' '/"Apple Development: / {print $2}')
+  fi
+fi
+if [[ "$SIGN_IDENTITY" != "Apple Development: "* || "$SIGN_IDENTITY" == *$'\n'* ]]; then
+  echo "Set SIGN_IDENTITY to one Apple Development identity. No ad hoc fallback." >&2
+  exit 1
+fi
+export SIGN_IDENTITY
+if [[ -n "${1:-}" ]]; then
+  dest=$1
+else
+  dest=$(mktemp -d "$PWD/build/dev.XXXXXXXX")
+  ditto "$(cat build/last-dist)/QuanPaste.app" "$dest/QuanPaste.app"
+fi
 app="$dest/QuanPaste.app"
-ditto "$(cat build/last-dist)/QuanPaste.app" "$app"
 bash packaging/macos/sign.sh "$app"
+if [[ -d "$previous" ]]; then
+  requirement() { codesign -dr- "$1" 2>&1 | sed -n 's/^designated => //p'; }
+  old=$(requirement "$previous")
+  if [[ -z "$old" || "$old" != "$(requirement "$app")" ]]; then
+    echo "Development signing requirement changed. Keeping the previous test app." >&2
+    exit 1
+  fi
+fi
 "$app/Contents/MacOS/QuanPaste" --test
 ln -s /Applications "$dest/Applications"
 dmg=build/QuanPaste-0.3.0-development.dmg
@@ -17,3 +43,5 @@ codesign --verify --strict "$dmg"
 hdiutil verify "$dmg"
 bash packaging/macos/check.sh "$app" "$dmg"
 shasum -a 256 "$dmg" >"$dmg.sha256"
+echo "$dest" >build/last-dev
+echo "Development app: $app"

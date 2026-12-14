@@ -1,13 +1,20 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+mode=${1:-development}
+case "$mode" in
+  development|local|release) ;;
+  *) echo "Usage: $0 [development|local|release]" >&2; exit 2 ;;
+esac
 mkdir -p build
 "${GRADLE:-./gradlew}" :shared:linkReleaseFrameworkMacosArm64 :shared:macosArm64Test
 bash packaging/macos/webp.sh
 swift test --package-path native/macos
 swift build --package-path native/macos -c release
 bin=$(swift build --package-path native/macos -c release --show-bin-path)
-dest=$(mktemp -d "$PWD/build/dist.XXXXXXXX")
+prefix=dist
+if [[ "$mode" == development ]]; then prefix=dev; fi
+dest=$(mktemp -d "$PWD/build/$prefix.XXXXXXXX")
 app="$dest/QuanPaste.app"
 mkdir -p "$app/Contents/"{MacOS,Resources}
 cp "$bin/QuanPaste" "$app/Contents/MacOS/"
@@ -31,12 +38,14 @@ cat >"$app/Contents/Info.plist" <<'PLIST'
 PLIST
 bash packaging/macos/icons.sh "$app"
 bash packaging/macos/check.sh "$app"
+if [[ "$mode" == development ]]; then
+  exec bash packaging/macos/development.sh "$dest"
+fi
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 "$app/Contents/MacOS/QuanPaste" --test
 echo "$dest" >build/last-dist
-case "${1:-local}" in
-development) bash packaging/macos/development.sh ;;
+case "$mode" in
 release) ln -s /Applications "$dest/Applications"; bash packaging/macos/release.sh "$dest" ;;
 local)
   ln -s /Applications "$dest/Applications"
