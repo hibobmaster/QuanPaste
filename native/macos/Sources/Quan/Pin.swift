@@ -1,6 +1,8 @@
 import AppKit
 
 class Pin: NSView {
+  let id = UUID()
+  var groupName = ""
   var image: NSImage {
     didSet {
       current = nil
@@ -65,7 +67,7 @@ class Pin: NSView {
   }
   @objc func closePin() {
     guard let panel = window else { return }
-    app.pins.removeAll { $0 === panel }
+    app.pinManager.remove(self)
     panel.close()
     panel.contentView = nil
   }
@@ -109,6 +111,10 @@ class Pin: NSView {
     c.clear(bounds)
     transform.background.fill(bounds)
     if let pixels { c.draw(pixels, in: bounds) }
+    if app.pinManager.selected.contains(id) {
+      c.setStrokeColor(NSColor.systemBlue.cgColor)
+      c.stroke(bounds.insetBy(dx: 1, dy: 1), width: 2)
+    }
     if cropMode != nil {
       if let cropBox {
         c.addRect(bounds)
@@ -128,19 +134,31 @@ class Pin: NSView {
   override func mouseDown(with e: NSEvent) {
     window?.makeKey()
     window?.makeFirstResponder(self)
+    if e.modifierFlags.contains(.command) {
+      app.pinManager.toggle(self)
+      return
+    }
     if cropMode != nil {
       cropStart = e.locationInWindow
       return
     }
     guard !locked else { return }
-    if e.clickCount == 2 { restoreSize() } else { window?.performDrag(with: e) }
+    if e.clickCount == 2 {
+      restoreSize()
+    } else {
+      app.pinManager.startDragging(self, at: NSEvent.mouseLocation)
+    }
   }
   override func mouseDragged(with e: NSEvent) {
-    guard let p = cropStart else { return }
+    guard let p = cropStart else {
+      app.pinManager.drag(to: NSEvent.mouseLocation)
+      return
+    }
     cropBox = Annotation(tool: .move, points: [p, e.locationInWindow]).box.intersection(bounds)
     needsDisplay = true
   }
   override func mouseUp(with e: NSEvent) {
+    app.pinManager.endDragging()
     if let mode = cropMode, let rect = cropBox {
       cropRegion(rect, temporary: mode == .thumbnail)
       cropMode = nil
@@ -149,7 +167,7 @@ class Pin: NSView {
   override func scrollWheel(with e: NSEvent) {
     guard !locked, let w = window else { return }
     if e.modifierFlags.contains(.option) {
-      w.alphaValue = max(0.1, min(1, w.alphaValue + e.scrollingDeltaY / 100))
+      app.pinManager.alpha(app.pinManager.targets(self), delta: e.scrollingDeltaY / 100)
       return
     }
     let f = exp(max(-0.2, min(0.2, e.scrollingDeltaY / 100)))
@@ -167,6 +185,7 @@ class Pin: NSView {
     m.command(tr("裁剪", "Crop")) { [weak self] in self?.cropMode = .permanent }
     m.addItem(.separator())
     appearanceMenu(m)
+    app.pinManager.addCommands(to: m, for: self)
     m.addItem(.separator())
     m.command(tr("置顶", "Always on top"), checked: window?.level == .floating) { [weak self] in
       guard let w = self?.window else { return }

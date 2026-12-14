@@ -36,7 +36,8 @@ class Panel: NSPanel {
 class Agent: NSObject {
   var status: NSStatusItem!
   var panels = [Panel]()
-  var pins = [Panel]()
+  let pinManager = PinManager()
+  var pins: [Panel] { pinManager.panels }
   let hotkeys = HotKeyManager()
   var scrolling: ScrollController?
   let captureSession = CaptureSession()
@@ -60,6 +61,8 @@ class Agent: NSObject {
       m.addItem(item(n, self, #selector(run(_:)), i))
     }
     m.insertItem(captureMenu(), at: 1)
+    let groups = m.group(tr("贴图分组", "Pin groups"))
+    groups.delegate = pinManager
     status.menu = m
     status.button?.image = MenuGlyph.image
     var spec = EventTypeSpec(
@@ -126,8 +129,7 @@ class Agent: NSObject {
         pin(image)
       }
     case 2:
-      let hide = pins.contains { $0.isVisible }
-      pins.forEach { if hide { $0.orderOut(nil) } else { $0.orderFrontRegardless() } }
+      pinManager.toggleVisibility(pinManager.items)
     case 4: windowsUI.open(true)
     case 5: windowsUI.open(false)
     case 6: pins.forEach { $0.ignoresMouseEvents = false }
@@ -154,7 +156,8 @@ class Agent: NSObject {
     p.isOpaque = false
     p.backgroundColor = .clear
     p.contentView = Pin(image)
-    pins.append(p)
+    pinManager.exitSolo()
+    pinManager.panels.append(p)
     p.orderFrontRegardless()
   }
   func end() {
