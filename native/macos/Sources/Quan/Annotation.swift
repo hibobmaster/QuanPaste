@@ -10,6 +10,7 @@ struct Annotation: Identifiable, Equatable, Codable {
   var tool: AnnotationTool
   var points: [CGPoint]
   var text = ""
+  var style = AnnotationStyle()
   var box: CGRect {
     let a = points.first ?? .zero
     let b = points.last ?? a
@@ -22,12 +23,15 @@ struct Annotation: Identifiable, Equatable, Codable {
     c.saveGState()
     defer { c.restoreGState() }
     let r = box
-    c.setStrokeColor(NSColor.systemRed.cgColor)
-    c.setLineWidth(3 * scale)
+    let ink = style.color
+    c.setStrokeColor(ink.cgColor)
+    c.setFillColor(ink.cgColor)
+    if tool != .redact && !tool.filtered { c.setAlpha(style.opacity) }
+    c.setLineWidth(style.width * scale)
     c.setLineCap(.round)
     switch tool {
-    case .rectangle: c.stroke(r)
-    case .ellipse: c.strokeEllipse(in: r)
+    case .rectangle: if style.filled { c.fill(r) } else { c.stroke(r) }
+    case .ellipse: if style.filled { c.fillEllipse(in: r) } else { c.strokeEllipse(in: r) }
     case .arrow, .line, .brush:
       c.addLines(between: tool == .brush ? points : [a, b])
       if tool == .arrow {
@@ -44,7 +48,7 @@ struct Annotation: Identifiable, Equatable, Codable {
       text.draw(
         at: a,
         withAttributes: [
-          .font: NSFont.boldSystemFont(ofSize: 20 * scale), .foregroundColor: NSColor.systemRed,
+          .font: NSFont.boldSystemFont(ofSize: 20 * scale), .foregroundColor: ink,
         ])
       NSGraphicsContext.restoreGraphicsState()
     case .mosaic, .blur:
@@ -55,7 +59,8 @@ struct Annotation: Identifiable, Equatable, Codable {
       let im = CIImage(cgImage: src)
       let out = im.clampedToExtent().applyingFilter(
         tool == .mosaic ? "CIPixellate" : "CIGaussianBlur",
-        parameters: [tool == .mosaic ? kCIInputScaleKey : kCIInputRadiusKey: 12 * scale])
+        parameters: [tool == .mosaic ? kCIInputScaleKey : kCIInputRadiusKey: style.strength * scale]
+      )
       if let part = filters().createCGImage(out, from: im.extent) { c.draw(part, in: r) }
     case .move: break
     case .redact:

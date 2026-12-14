@@ -24,6 +24,8 @@ class Editor: NSView {
     get { session.tool }
     set { session.tool = newValue }
   }
+  var palette = StylePalette()
+  var draggingColor: Int?
   var highlighted: Int?
   var showHint = false
   var hintTask: DispatchWorkItem?
@@ -165,12 +167,13 @@ class Editor: NSView {
       return
     }
     if let r = selection {
+      if pressStyle(at: e.locationInWindow) { return }
       if let i = button(at: e.locationInWindow) {
         performTool(i)
         return
       }
       if tool != .move && r.contains(start) {
-        draft = Annotation(tool: tool, points: [start])
+        draft = Annotation(tool: tool, points: [start], style: style)
         if tool == .text {
           let a = NSAlert()
           let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 28))
@@ -208,7 +211,15 @@ class Editor: NSView {
     selection = nil
     initial = .zero
   }
+  override func scrollWheel(with e: NSEvent) {
+    if let (_, rect) = styleLayout().first(where: { $0.1.contains(e.locationInWindow) }),
+      !rect.isEmpty, !styleTool.filtered
+    {
+      updateStyle { $0.opacity = min(1, max(0.05, $0.opacity + e.scrollingDeltaY * 0.01)) }
+    }
+  }
   override func mouseDragged(with e: NSEvent) {
+    if draggingColor != nil { return }
     guard !app.busy else { return }
     cursor = point(e)
     let dx = cursor.x - start.x
@@ -243,6 +254,10 @@ class Editor: NSView {
     needsDisplay = true
   }
   override func mouseUp(with e: NSEvent) {
+    if draggingColor != nil {
+      finishColorDrag(at: e.locationInWindow)
+      return
+    }
     if initial != nil {
       if selection?.isEmpty != false { selection = hover }
       for p in app.panels where p !== window { p.orderOut(nil) }
@@ -370,6 +385,9 @@ class Editor: NSView {
   }
   var canSample: Bool {
     pointerInside && highlighted == nil
+      && !styleLayout().contains(where: {
+        $0.1.contains(CGPoint(x: cursor.x / scale, y: cursor.y / scale))
+      })
       && (initial != nil || (selection?.contains(cursor) ?? true))
   }
   func pixel(_ source: CGImage) -> Int32? {
@@ -497,6 +515,9 @@ class Editor: NSView {
         at: CGPoint(x: label.minX + 5, y: label.minY + 4), withAttributes: attrs)
     }
     drawColor(source, c)
-    if barVisible { drawToolbar() }
+    if barVisible {
+      drawStyles()
+      drawToolbar()
+    }
   }
 }
