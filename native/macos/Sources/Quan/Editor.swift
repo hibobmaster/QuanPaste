@@ -25,6 +25,9 @@ class Editor: NSView {
     set { session.tool = newValue }
   }
   var palette = StylePalette()
+  var board: BoardMode = .original
+  var original: CGImage?
+  var frameStyle = FrameStyle()
   var displayID: UInt32?
   var aspect: CGFloat?
   var logicalUnits = false
@@ -388,7 +391,7 @@ class Editor: NSView {
     case 48:
       candidate = (candidate + (sh ? choices.count - 1 : 1)) % choices.count
       selection = nil
-    case 36, 76: finish(.theCopy)
+    case 36, 76: finish(.copy)
     case 8:
       if (picker || canSample) && !e.isARepeat {
         if mods.isEmpty {
@@ -413,57 +416,6 @@ class Editor: NSView {
   func rendered() -> CGImage { session.rendered() }
   func crop() -> CGImage? { session.crop(selection ?? hover) }
 
-  func finish(_ action: CaptureAction) {
-    guard !app.busy, let img = crop() else { return }
-    if let displayID {
-      CaptureRegion(
-        display: displayID, rect: (selection ?? hover).integral.intersection(full), scale: scale
-      ).save()
-    }
-    let display = NSImage(
-      cgImage: img,
-      size: NSSize(width: CGFloat(img.width) / scale, height: CGFloat(img.height) / scale))
-    if action == .theCopy {
-      NSPasteboard.general.clearContents()
-      guard NSPasteboard.general.writeObjects([display]) else { return }
-    }
-    if action == .pin {
-      let rect = (selection ?? hover).integral.intersection(full)
-      app.pin(
-        display, at: session.document.screenPoint(rect.origin, in: screen)
-      )
-    }
-    let save = action == .save
-    let config = Export()
-    let limit = defaults.bool(forKey: "history") ? defaults.integer(forKey: "limit") : 0
-    if save { app.busy = true } else { app.end() }
-    Task { @MainActor in
-      if save {
-        let visible = app.panels.filter { $0.isVisible }
-        defer {
-          if !app.panels.isEmpty {
-            app.busy = false
-            visible.forEach { $0.orderFrontRegardless() }
-            self.window?.makeKey()
-          }
-        }
-        do {
-          visible.forEach { $0.orderOut(nil) }
-          guard try await config.saveAs(img, store: .shared) != nil else { return }
-          app.end()
-        } catch {
-          alert(error.localizedDescription)
-          return
-        }
-      }
-      if limit > 0 {
-        do {
-          try await Store.shared.add(img, limit: limit)
-          NotificationCenter.default.post(name: .shotsChanged, object: nil)
-        } catch { alert(error.localizedDescription) }
-      }
-    }
-  }
   var sample: CGRect {
     CGRect(
       x: max(0, min(full.width - 1, floor(cursor.x))),
@@ -572,6 +524,10 @@ class Editor: NSView {
   override func draw(_ dirty: NSRect) {
     let c = NSGraphicsContext.current!.cgContext
     let source = rendered()
+    if board == .clear {
+      NSColor.darkGray.setFill()
+      bounds.fill()
+    }
     c.draw(source, in: bounds)
     let attrs: [NSAttributedString.Key: Any] = [
       .foregroundColor: NSColor.white,

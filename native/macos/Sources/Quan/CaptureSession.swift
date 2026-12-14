@@ -224,6 +224,32 @@ extension Editor {
         else { return }
         self?.chooseRatio(size.width / size.height)
       })
+    menu.addItem(.separator())
+    for mode in BoardMode.allCases {
+      menu.addItem(
+        MenuCommand(mode.label, checked: mode == board) { [weak self] in self?.changeBoard(mode) })
+    }
+    menu.addItem(.separator())
+    menu.addItem(
+      MenuCommand(tr("圆角与白边（像素）…", "Corner radius and white border (pixels)…")) { [weak self] in
+        guard let self,
+          let input = askText(
+            tr("圆角，白边", "Radius, border"), "\(frameStyle.radius), \(frameStyle.border)")
+        else { return }
+        let parts = input.split(separator: ",").compactMap {
+          Int($0.trimmingCharacters(in: .whitespaces))
+        }
+        guard parts.count == 2, (0...128).contains(parts[0]), (0...32).contains(parts[1]) else {
+          NSSound.beep()
+          return
+        }
+        frameStyle.radius = parts[0]
+        frameStyle.border = parts[1]
+      })
+    menu.addItem(
+      MenuCommand(tr("阴影", "Shadow"), checked: frameStyle.shadow) { [weak self] in
+        self?.frameStyle.shadow.toggle()
+      })
     if displayID != nil {
       menu.addItem(.separator())
       menu.addItem(

@@ -286,6 +286,8 @@ struct Preferences: View {
           }
         }
         Divider()
+        FrameSettings()
+        Divider()
         SettingsControl(tr("保存目录", "Folder")) {
           Button {
             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])

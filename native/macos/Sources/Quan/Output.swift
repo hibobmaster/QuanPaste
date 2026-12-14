@@ -1,0 +1,169 @@
+import AppKit
+import SwiftUI
+
+enum OutputAction { case copy, pin, save, quick }
+enum BoardMode: CaseIterable {
+  case original, white, clear
+  var label: String {
+    switch self {
+    case .original: return tr("原图", "Original")
+    case .white: return tr("白板", "Whiteboard")
+    case .clear: return tr("透明白板", "Transparent board")
+    }
+  }
+}
+struct FrameStyle: Codable, Equatable {
+  var radius: Int = 0
+  var border: Int = 0
+  var shadow = false
+  init(_ prefs: UserDefaults = defaults) {
+    radius = min(128, max(0, prefs.integer(forKey: "cornerRadius")))
+    border = min(32, max(0, prefs.integer(forKey: "border")))
+    shadow = prefs.bool(forKey: "shadow")
+  }
+  var padding: Int { border + (shadow ? 20 : 0) }
+  func render(_ img: CGImage) -> CGImage? {
+    guard padding > 0 || radius > 0 else { return img }
+    guard let c = RenderPipeline.bitmap(img.width + 2 * padding, img.height + 2 * padding) else {
+      return nil
+    }
+    let r = img.pixelBounds.offsetBy(dx: CGFloat(padding), dy: CGFloat(padding))
+    let curve = min(CGFloat(radius), r.width / 2, r.height / 2)
+    let path = CGPath(roundedRect: r, cornerWidth: curve, cornerHeight: curve, transform: nil)
+    c.saveGState()
+    if shadow {
+      c.setShadow(
+        offset: CGSize(width: 0, height: -4), blur: 12,
+        color: NSColor.black.withAlphaComponent(0.45).cgColor)
+    }
+    c.beginTransparencyLayer(auxiliaryInfo: nil)
+    if border > 0 {
+      c.addPath(path)
+      c.setStrokeColor(CGColor.white)
+      c.setLineWidth(CGFloat(2 * border))
+      c.strokePath()
+    }
+    c.addPath(path)
+    c.clip()
+    c.setBlendMode(.copy)
+    c.draw(img, in: r)
+    c.endTransparencyLayer()
+    c.restoreGState()
+    return c.makeImage()
+  }
+}
+
+struct FrameSettings: View {
+  @AppStorage("autoExport") var auto = false
+  @AppStorage("cornerRadius") var radius = 0
+  @AppStorage("border") var border = 0
+  @AppStorage("shadow") var shadow = false
+  var body: some View {
+    SettingsControl(tr("复制或贴图时自动保存", "Auto-save on copy or pin")) {
+      Toggle("", isOn: $auto).labelsHidden().toggleStyle(.switch).controlSize(.small)
+    }
+    Divider()
+    SettingsControl(tr("截图外观", "Frame")) {
+      menu(tr("圆角", "Radius"), $radius, [0, 4, 8, 12, 16, 24, 32, 48, 64])
+      menu(tr("白边", "Border"), $border, [0, 1, 2, 4, 8, 12, 16, 24, 32])
+      Toggle(tr("阴影", "Shadow"), isOn: $shadow)
+    }
+  }
+  func menu(_ title: String, _ value: Binding<Int>, _ choices: [Int]) -> some View {
+    Menu("\(title) \(value.wrappedValue)") {
+      Picker(title, selection: value) { ForEach(choices, id: \.self) { Text("\($0) px") } }
+    }.fixedSize()
+  }
+}
+
+extension Store {
+  func quickSave(_ image: CGImage, _ config: Export) throws -> URL {
+    try Codec.save(image, config.fitting(image))
+  }
+}
+
+extension Export {
+  func fitting(_ image: CGImage) -> Export {
+    var opt = self
+    if (format == "WEBP" && max(image.width, image.height) > 16383)
+      || (format == "JPEG" && max(image.width, image.height) > 65500)
+    {
+      opt.format = "PNG"
+    }
+    return opt
+  }
+}
+
+extension Editor {
+  func changeBoard(_ mode: BoardMode) {
+    if mode == .original {
+      if let original { session.document.source = original }
+      original = nil
+    } else {
+      guard let c = RenderPipeline.bitmap(image.width, image.height) else { return }
+      if mode == .white {
+        c.setFillColor(CGColor.white)
+        c.fill(full)
+      }
+      guard let frame = c.makeImage() else { return }
+      if original == nil { original = image }
+      session.document.source = frame
+    }
+    board = mode
+    needsDisplay = true
+  }
+  func finish(_ action: OutputAction) {
+    guard !app.busy, let cropped = crop(), let img = frameStyle.render(cropped) else { return }
+    app.busy = true
+    let rect = (selection ?? hover).integral.intersection(full)
+    let config = Export().fitting(img)
+    let limit = defaults.bool(forKey: "history") ? defaults.integer(forKey: "limit") : 0
+    let hidden = action == .save ? app.panels.filter { $0.isVisible } : []
+    hidden.forEach { $0.orderOut(nil) }
+    Task { @MainActor in
+      defer {
+        if app.panels.contains(where: { $0.contentView === self }) {
+          app.busy = false
+          hidden.forEach { $0.orderFrontRegardless() }
+          self.window?.makeKey()
+        }
+      }
+      do {
+        switch action {
+        case .save: guard try await config.saveAs(img, store: .shared) != nil else { return }
+        case .quick: _ = try await Store.shared.quickSave(img, config)
+        case .copy, .pin:
+          let display = NSImage(
+            cgImage: img,
+            size: NSSize(width: CGFloat(img.width) / scale, height: CGFloat(img.height) / scale))
+          if action == .copy {
+            NSPasteboard.general.clearContents()
+            guard NSPasteboard.general.writeObjects([display]) else {
+              throw CocoaError(.fileWriteUnknown)
+            }
+          } else {
+            let inset = CGFloat(frameStyle.padding)
+            let point = CGPoint(x: rect.minX - inset, y: rect.minY - inset)
+            app.pin(display, at: session.document.screenPoint(point, in: screen))
+          }
+        }
+        if let displayID { CaptureRegion(display: displayID, rect: rect, scale: scale).save() }
+        app.end()
+      } catch {
+        alert(error.localizedDescription)
+        return
+      }
+      if (action == .pin || action == .copy) && defaults.bool(forKey: "autoExport") {
+        do { _ = try await Store.shared.quickSave(img, config) } catch {
+          alert(error.localizedDescription)
+        }
+      }
+      if limit > 0 {
+        do {
+          try await Store.shared.add(img, limit: limit)
+          NotificationCenter.default.post(name: .shotsChanged, object: nil)
+        } catch { alert(error.localizedDescription) }
+      }
+    }
+  }
+}

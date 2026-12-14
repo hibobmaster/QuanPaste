@@ -35,6 +35,9 @@ struct Export {
     return directory
   }
   @MainActor func saveAs(_ image: CGImage, store: Store) async throws -> URL? {
+    if fitting(image).format != format {
+      return try await fitting(image).saveAs(image, store: store)
+    }
     let panel = NSSavePanel()
     let folder = startingDirectory()
     if folder.path == pictures {
