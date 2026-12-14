@@ -496,7 +496,7 @@ class Editor: NSView {
     needsDisplay = true
   }
 
-  func rendered() -> CGImage { session.rendered() }
+  func rendered() -> CGImage? { session.rendered() }
   func crop() -> CGImage? { session.crop(selection ?? hover) }
 
   var sample: CGRect {
@@ -525,7 +525,7 @@ class Editor: NSView {
     Rules.shared.color(rgb: rgb, mode: format ?? (colorMode.rgb ? 1 : 0))
   }
   func copyColor(_ format: Int32? = nil, to pb: NSPasteboard = actionPasteboard) {
-    guard let rgb = pixel(rendered()) else { return }
+    guard let source = rendered(), let rgb = pixel(source) else { return }
     if picker, let request = app.interactive?.request {
       let code: Int32 = request.format == "rgb" ? 1 : request.format == "hsl" ? 2 : 0
       app.complete(CommandReply(colorString(rgb, code)))
@@ -633,7 +633,15 @@ class Editor: NSView {
   }
   override func draw(_ dirty: NSRect) {
     let c = NSGraphicsContext.current!.cgContext
-    let source = rendered()
+    let visible = canvas?.visiblePixels ?? full
+    guard let source = session.preview(visible) else {
+      NSColor.black.setFill()
+      bounds.fill()
+      tr("无法渲染，请缩小图片或退出。", "Unable to render. Reduce image size or exit.").draw(
+        at: bounds.center, withAttributes: [.foregroundColor: NSColor.white])
+      if barVisible { drawToolbar() }
+      return
+    }
     if board == .clear {
       NSColor.darkGray.setFill()
       bounds.fill()
@@ -648,7 +656,9 @@ class Editor: NSView {
         drawingRect.fill()
       }
     }
-    c.draw(source, in: drawingRect)
+    let frame = visible.applying(CGAffineTransform(scaleX: 1 / scale, y: 1 / scale)).offsetBy(
+      dx: offset.x, dy: offset.y)
+    c.draw(source, in: frame)
     let attrs: [NSAttributedString.Key: Any] = [
       .foregroundColor: NSColor.white,
       .font: NSFont.monospacedSystemFont(ofSize: 14, weight: .medium),

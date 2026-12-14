@@ -40,7 +40,7 @@ final class CaptureInteractionTests: XCTestCase {
       e.draft = Annotation(
         tool: .redact, points: [CGPoint(x: 180, y: 220), CGPoint(x: 220, y: 280)])
       e.commit()
-      XCTAssertTrue(e.rendered() === e.rendered())
+      XCTAssertTrue(e.rendered()! === e.rendered()!)
       e.copyColor(to: pb)
       XCTAssertEqual(pb.string(forType: .string), "#000000")
       XCTAssertEqual(e.selection, selection)
@@ -59,11 +59,11 @@ final class CaptureInteractionTests: XCTestCase {
       e.initial = nil
       XCTAssertTrue(e.colorMode.rgb)
       e.back(false)
-      XCTAssertEqual(e.pixel(e.rendered()), 0xffffff)
+      XCTAssertEqual(e.pixel(e.rendered()!), 0xffffff)
       e.back(true)
-      XCTAssertEqual(e.pixel(e.rendered()), 0)
+      XCTAssertEqual(e.pixel(e.rendered()!), 0)
       e.cursor = CGPoint(x: 0, y: 800)
-      XCTAssertEqual(e.pixel(e.rendered()), 0xff0000)
+      XCTAssertEqual(e.pixel(e.rendered()!), 0xff0000)
       e.cursor = CGPoint(x: 1400, y: 0)
       XCTAssertEqual(e.sample.origin, CGPoint(x: 1399, y: 799))
     }

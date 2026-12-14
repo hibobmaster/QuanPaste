@@ -25,6 +25,12 @@ struct Canvas {
     origin.x = position(origin.x, image.width / scale, viewport.minX, viewport.maxX)
     origin.y = position(origin.y, image.height / scale, viewport.minY, viewport.maxY)
   }
+  var visiblePixels: CGRect {
+    let clip = CGRect(
+      origin: point(viewport.origin),
+      size: CGSize(width: viewport.width * scale, height: viewport.height * scale))
+    return clip.integral.intersection(CGRect(origin: .zero, size: image))
+  }
   func point(_ p: CGPoint) -> CGPoint {
     CGPoint(x: (p.x - origin.x) * scale, y: (p.y - origin.y) * scale)
   }

@@ -121,7 +121,10 @@ extension Editor {
   }
   func finish(_ action: OutputAction, prompt: @MainActor (String, String, String) -> Bool = confirm)
   {
-    guard !app.busy, maskTask == nil else { return }
+    guard !app.busy, maskTask == nil, initial == nil, moving == nil, !erasing else { return }
+    // A keyboard output can arrive while a tool is still drawing. Make its
+    // mask visible to both the replacement policy and editable snapshot.
+    if draft?.tool == .polyline { finishPolyline() } else if draft != nil { commit() }
     guard let cropped = crop(), let img = frameStyle.render(cropped) else {
       alert(tr("无法合成图片，请缩小选区后重试。", "Could not render the image. Try a smaller area."))
       return

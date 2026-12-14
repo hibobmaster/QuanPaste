@@ -21,7 +21,12 @@ struct ImageDocument {
 }
 
 final class EditorSession {
-  var document: ImageDocument { didSet { composite = nil } }
+  var document: ImageDocument {
+    didSet {
+      composite = nil
+      viewport = nil
+    }
+  }
   var tool = AnnotationTool.move
   var draft: Annotation?
   var selected = Set<UUID>() { didSet { lastStyleChange = nil } }
@@ -41,6 +46,7 @@ final class EditorSession {
   var undo = [[Annotation]](), redo = [[Annotation]]()
   let renderer = RenderPipeline()
   private var composite: CGImage?
+  private var viewport: (rect: CGRect, image: CGImage)?
 
   init(_ document: ImageDocument) { self.document = document }
 
@@ -68,12 +74,12 @@ final class EditorSession {
       document.annotations = previous
     }
   }
-  func rendered() -> CGImage {
+  func rendered() -> CGImage? {
     if draft == nil {
       if document.annotations.isEmpty { return document.source }
       if let composite { return composite }
     }
-    let result = renderer.render(document, draft: draft, region: document.full)!
+    let result = renderer.render(document, draft: draft, region: document.full)
     if draft == nil { composite = result }
     return result
   }
@@ -81,40 +87,65 @@ final class EditorSession {
     let r = region.integral.intersection(document.full)
     guard !r.isEmpty else { return nil }
     if r == document.full { return rendered() }
-    // Preserve the sample neighborhood of filters cut by the crop boundary.
-    if document.annotations.contains(where: { $0.tool.filtered }) || draft?.tool.filtered == true {
-      return renderer.render(ImageDocument(source: rendered()), region: r)
-    }
     return renderer.render(document, draft: draft, region: r)
+  }
+
+  func preview(_ region: CGRect) -> CGImage? {
+    let r = region.integral.intersection(document.full)
+    if r == document.full { return rendered() }
+    if draft == nil {
+      if let viewport, viewport.rect == r { return viewport.image }
+      if document.annotations.isEmpty { return document.source.cropping(to: document.topLeft(r)) }
+    }
+    guard let image = crop(r) else { return nil }
+    if draft == nil { viewport = (r, image) }
+    return image
   }
 }
 
 final class RenderPipeline {
   private lazy var filters = CIContext()
   static func bitmap(_ width: Int, _ height: Int) -> CGContext? {
-    CGContext(
+    guard width > 0, height > 0, width <= Int.max / 4 / height else { return nil }
+    return CGContext(
       data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
       space: CGColorSpace(name: CGColorSpace.sRGB)!,
       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
   }
   func render(_ document: ImageDocument, draft: Annotation? = nil, region: CGRect) -> CGImage? {
     let r = region.integral.intersection(document.full)
-    // A cropped CGImage alone retains the full-screen buffer.
-    guard !r.isEmpty, let region = document.source.cropping(to: document.topLeft(r)),
-      let c = Self.bitmap(region.width, region.height)
-    else { return nil }
-    c.translateBy(x: -r.minX, y: -r.minY)
-    c.draw(region, in: r)
+    guard !r.isEmpty else { return nil }
     var marks = document.annotations
     if let draft { marks.append(draft) }
+    // Walk backwards through dependent filters. A magnifier or blur crossing
+    // the viewport needs its sample area, but not the entire long document.
+    var work = r
+    for mark in marks.reversed() where mark.tool.filtered {
+      let area = mark.box.integral.intersection(document.full)
+      if area.intersects(work) { work = work.union(area) }
+    }
+    guard let source = document.source.cropping(to: document.topLeft(work)),
+      let c = Self.bitmap(source.width, source.height)
+    else { return nil }
+    c.translateBy(x: -work.minX, y: -work.minY)
+    c.draw(source, in: work)
     let masks = marks.filter { $0.tool == .redact }
-    func seal() { for mark in masks { mark.paint(c, document.scale, filters: filters) } }
-    // Prevent a later magnifier or translucent stroke from revealing covered pixels.
+    func paint(_ mark: Annotation) {
+      mark.paint(c, document.scale, origin: work.origin, filters: filters)
+    }
+    func seal() { for mark in masks { paint(mark) } }
     for mark in marks where mark.tool != .redact {
-      if mark.tool.filtered { seal() }
-      mark.paint(c, document.scale, filters: filters)
+      if mark.tool.filtered {
+        guard mark.box.intersects(work) else { continue }
+        seal()
+      }
+      paint(mark)
     }
     seal()
-    return c.makeImage()
+    guard let image = c.makeImage() else { return nil }
+    if work == r { return image }
+    // Detach the cropped image. A CGImage slice retains its parent's pixels.
+    let local = r.offsetBy(dx: -work.minX, dy: -work.minY)
+    return render(ImageDocument(source: image), region: local)
   }
 }

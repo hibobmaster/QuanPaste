@@ -18,16 +18,16 @@ final class IndexTests: XCTestCase {
     let rect = session.document.full
     let id = UUID().uuidString.lowercased()
     try await store.add(
-      session.rendered(), limit: 3, id: id, snapshot: session.snapshot(rect, style: .plain))
+      session.rendered()!, limit: 3, id: id, snapshot: session.snapshot(rect, style: .plain))
     try await store.index(id, text: label.text)
     let oldFiles = try await store.documentFiles(id)
     let detected = try await RecognitionService.shared.recognize(
-      session.rendered(), locations: true)
+      session.rendered()!, locations: true)
     let masks = SensitiveDetector(enabled: [.email]).masks(in: detected, region: rect)
     XCTAssertFalse(masks.isEmpty)
     session.document.annotations += masks
     let fresh = try await store.replace(
-      id, with: session.rendered(), snapshot: session.snapshot(rect, style: .plain))
+      id, with: session.rendered()!, snapshot: session.snapshot(rect, style: .plain))
     let newID = try XCTUnwrap(fresh)
     let base = try await store.editable(newID)
     XCTAssertTrue(try XCTUnwrap(base).metadata.annotations.isEmpty)

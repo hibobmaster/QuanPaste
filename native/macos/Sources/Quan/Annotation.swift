@@ -90,7 +90,9 @@ struct Annotation: Identifiable, Equatable, Codable {
       strokingWithWidth: (style.width + 8) * scale, lineCap: .round, lineJoin: .round, miterLimit: 1
     ).contains(point)
   }
-  func paint(_ c: CGContext, _ scale: CGFloat, filters: @autoclosure () -> CIContext) {
+  func paint(
+    _ c: CGContext, _ scale: CGFloat, origin: CGPoint = .zero, filters: @autoclosure () -> CIContext
+  ) {
     guard !points.isEmpty else { return }
     c.saveGState()
     defer { c.restoreGState() }
@@ -131,11 +133,12 @@ struct Annotation: Identifiable, Equatable, Codable {
       NSGraphicsContext.restoreGraphicsState()
     case .mosaic, .blur, .loupe:
       guard !r.isEmpty, let image = c.makeImage() else { return }
-      let clipped = r.integral.intersection(image.pixelBounds)
+      let work = CGRect(origin: origin, size: image.pixelBounds.size)
+      let clipped = r.integral.intersection(work)
       guard !clipped.isEmpty,
         let src = image.cropping(
           to: CGRect(
-            x: clipped.minX, y: CGFloat(c.height) - clipped.maxY, width: clipped.width,
+            x: clipped.minX - work.minX, y: work.maxY - clipped.maxY, width: clipped.width,
             height: clipped.height))
       else { return }
       if tool == .loupe {

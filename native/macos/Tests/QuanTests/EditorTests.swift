@@ -90,7 +90,7 @@ final class EditorTests: XCTestCase {
         XCTAssertEqual(shot.width, 32)
         XCTAssertEqual(shot.height, 24)
         XCTAssertLessThan(shot.bytesPerRow, c.bytesPerRow)
-        let reference = editor.rendered().cropping(
+        let reference = editor.rendered()!.cropping(
           to: CGRect(x: 1400, y: 453, width: 32, height: 24))!
         func pixels(_ image: CGImage) -> Data {
           let out = CGContext(
@@ -157,4 +157,56 @@ final class EditorTests: XCTestCase {
 }
 func onMain(_ work: () -> Void) {
   if Thread.isMainThread { work() } else { DispatchQueue.main.sync(execute: work) }
+}
+
+extension EditorTests {
+  @MainActor func testVisibleTileEqualsFullCompositionAcrossDependentFilters() throws {
+    let page = try VerificationPage(width: 840, height: 1900)
+    let masks = [
+      Annotation(tool: .mosaic, points: [CGPoint(x: 60, y: 350), CGPoint(x: 290, y: 630)]),
+      Annotation(tool: .blur, points: [CGPoint(x: 150, y: 440), CGPoint(x: 390, y: 730)]),
+      Annotation(tool: .loupe, points: [CGPoint(x: 280, y: 610), CGPoint(x: 540, y: 915)]),
+      Annotation(tool: .redact, points: [CGPoint(x: 327, y: 680), CGPoint(x: 470, y: 711)]),
+    ]
+    let session = EditorSession(ImageDocument(source: page.bitmap, annotations: masks))
+    let target = CGRect(x: 312, y: 647, width: 202, height: 117)
+    let tile = try XCTUnwrap(session.preview(target))
+    XCTAssertTrue(session.preview(target) === tile)
+    let full = try XCTUnwrap(session.rendered())
+    let reference = try XCTUnwrap(
+      RenderPipeline().render(ImageDocument(source: full), region: target))
+    XCTAssertEqual(tile.dataProvider?.data as Data?, reference.dataProvider?.data as Data?)
+    XCTAssertEqual(tile.height, 117)
+    XCTAssertLessThan(tile.bytesPerRow, full.bytesPerRow)
+    session.draft = Annotation(tool: .redact, points: [.zero, CGPoint(x: 610, y: 900)])
+    let next = try XCTUnwrap(session.preview(target))
+    XCTAssertFalse(tile === next)
+    XCTAssertEqual(NSBitmapImageRep(cgImage: next).colorAt(x: 15, y: 25)?.greenComponent, 0)
+    session.commit()
+    XCTAssertFalse(session.preview(target) === tile)
+    XCTAssertNil(session.preview(.zero))
+    XCTAssertNil(RenderPipeline.bitmap(0, 20))
+  }
+  @MainActor func testLongImageVisibleWindowAndDraftMask() throws {
+    let frame = CGRect(x: 0, y: 0, width: 780, height: 620)
+    let image = try XCTUnwrap(RenderPipeline.bitmap(960, 22000)?.makeImage())
+    let editor = Editor(image, frame, false, document: ImageDocument(source: image, scale: 2))
+    let visible = try XCTUnwrap(editor.canvas?.visiblePixels)
+    XCTAssertEqual(visible.maxY, 22000)
+    XCTAssertLessThan(visible.height, 1100)
+    editor.sourceID = UUID().uuidString
+    editor.draft = Annotation(
+      tool: .redact, points: [CGPoint(x: 50, y: 21500), CGPoint(x: 450, y: 21700)])
+    var prompted = false
+    editor.finish(.copy) { _, _, _ in
+      prompted = true
+      return false
+    }
+    XCTAssertTrue(prompted)
+    XCTAssertTrue(editor.masked)
+    let snapshot = try XCTUnwrap(editor.session.snapshot(visible, style: .plain))
+    XCTAssertTrue(snapshot.metadata.annotations.isEmpty)
+    XCTAssertEqual(
+      NSBitmapImageRep(cgImage: snapshot.base).colorAt(x: 100, y: 400)?.alphaComponent, 1)
+  }
 }

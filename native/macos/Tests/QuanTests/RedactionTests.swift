@@ -33,7 +33,7 @@ final class RedactionTests: XCTestCase {
       tool: .rectangle, points: [p, q], style: AnnotationStyle(filled: true))
     let session = EditorSession(
       ImageDocument(source: c.makeImage()!, annotations: [mask, overlay]))
-    let result = NSBitmapImageRep(cgImage: session.rendered())
+    let result = NSBitmapImageRep(cgImage: session.rendered()!)
     let pixel = try XCTUnwrap(result.colorAt(x: 75, y: 85))
     XCTAssertEqual(pixel.alphaComponent, 1)
     XCTAssertEqual(pixel.redComponent, 0)
@@ -130,7 +130,7 @@ extension RedactionTests {
     e.back(false)
     XCTAssertFalse(e.masked)
     XCTAssertTrue(e.session.undo.isEmpty && e.session.redo.isEmpty)
-    XCTAssertEqual(NSBitmapImageRep(cgImage: e.rendered()).colorAt(x: 23, y: 27)?.redComponent, 0)
+    XCTAssertEqual(NSBitmapImageRep(cgImage: e.rendered()!).colorAt(x: 23, y: 27)?.redComponent, 0)
     manager.disk.sync {}
     let restored = try archive.load()
     XCTAssertEqual(restored.count, 3)

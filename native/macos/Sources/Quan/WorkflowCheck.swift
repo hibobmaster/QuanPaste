@@ -61,7 +61,7 @@ import ScreenCaptureKit
         style: AnnotationStyle(rgb: 0, fontSize: 43))
     }
     let draft = EditorSession(ImageDocument(source: base, annotations: marks))
-    let image = draft.rendered()
+    guard let image = draft.rendered() else { throw Failure("Canvas render") }
     let original = UUID().uuidString.lowercased()
     let snap = draft.snapshot(image.pixelBounds, style: .plain)
     try await store.add(image, limit: 10, id: original, snapshot: snap)

@@ -45,7 +45,7 @@ final class RecognitionTests: XCTestCase {
     let marks = SensitiveDetector(enabled: [.email]).masks(in: result, region: image.pixelBounds)
     XCTAssertFalse(marks.isEmpty)
     let doc = ImageDocument(source: image, annotations: marks)
-    let output = EditorSession(doc).rendered()
+    let output = EditorSession(doc).rendered()!
     let final = try await RecognitionService.shared.recognize(output)
     XCTAssertFalse(final.text.contains("example"))
   }

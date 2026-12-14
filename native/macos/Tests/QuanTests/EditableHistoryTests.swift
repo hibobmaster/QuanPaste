@@ -33,7 +33,7 @@ final class EditableHistoryTests: XCTestCase {
     XCTAssertFalse(json.contains("PRIVATE"))
     let reload = EditorSession(saved.document)
     XCTAssertTrue(reload.undo.isEmpty)
-    let output = reload.rendered()
+    let output = reload.rendered()!
     XCTAssertEqual(output.dataProvider?.data as Data?, final.dataProvider?.data as Data?)
     try await store.trim(0)
     XCTAssertTrue(files.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) })
