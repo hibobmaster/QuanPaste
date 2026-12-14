@@ -1,14 +1,25 @@
 import AppKit
 
 struct CaptureTool {
+  enum Action: Equatable {
+    case draw(AnnotationTool)
+    case undo, redo, pin, save, copy, cancel
+  }
+  let action: Action
+  var tool: AnnotationTool? {
+    if case .draw(let t) = action { return t }
+    return nil
+  }
   let title: String
   let icon: String
   let symbol: NSImage?
   let key: String
   let flags: NSEvent.ModifierFlags
   init(
-    _ cn: String, _ en: String, _ icon: String, _ key: String, _ flags: NSEvent.ModifierFlags = []
+    _ action: Action, _ cn: String, _ en: String, _ icon: String, _ key: String,
+    _ flags: NSEvent.ModifierFlags = []
   ) {
+    self.action = action
     title = tr(cn, en)
     self.icon = icon
     symbol = NSImage(systemSymbolName: icon, accessibilityDescription: title)?
@@ -23,24 +34,23 @@ struct CaptureTool {
   var code: UInt16 {
     key == "Esc" ? 53 : UInt16(Shortcut.codes[Shortcut.names.firstIndex(of: key)!])
   }
-  // The first ten indices are also the tool IDs stored in Mark.
   static let all = [
-    CaptureTool("移动", "Move", "arrow.up.and.down.and.arrow.left.and.right", "V"),
-    CaptureTool("矩形", "Rectangle", "rectangle", "R"),
-    CaptureTool("椭圆", "Ellipse", "oval", "O"),
-    CaptureTool("箭头", "Arrow", "arrow.up.right", "A"),
-    CaptureTool("直线", "Line", "line.diagonal", "L"),
-    CaptureTool("画笔", "Brush", "paintbrush", "B"),
-    CaptureTool("文字", "Text", "textformat", "T"),
-    CaptureTool("马赛克", "Mosaic", "square.grid.3x3.fill", "M"),
-    CaptureTool("模糊", "Blur", "drop.halffull", "F"),
-    CaptureTool("黑色遮挡", "Redact", "rectangle.fill", "X"),
-    CaptureTool("撤销", "Undo", "arrow.uturn.backward", "Z", .command),
-    CaptureTool("重做", "Redo", "arrow.uturn.forward", "Z", [.command, .shift]),
-    CaptureTool("贴图", "Pin", "pin", "P"),
-    CaptureTool("保存", "Save", "square.and.arrow.down", "S", .command),
-    CaptureTool("复制截图", "Copy screenshot", "doc.on.doc", "C", .command),
-    CaptureTool("取消", "Cancel", "xmark", "Esc"),
+    CaptureTool(.draw(.move), "移动", "Move", "arrow.up.and.down.and.arrow.left.and.right", "V"),
+    CaptureTool(.draw(.rectangle), "矩形", "Rectangle", "rectangle", "R"),
+    CaptureTool(.draw(.ellipse), "椭圆", "Ellipse", "oval", "O"),
+    CaptureTool(.draw(.arrow), "箭头", "Arrow", "arrow.up.right", "A"),
+    CaptureTool(.draw(.line), "直线", "Line", "line.diagonal", "L"),
+    CaptureTool(.draw(.brush), "画笔", "Brush", "paintbrush", "B"),
+    CaptureTool(.draw(.text), "文字", "Text", "textformat", "T"),
+    CaptureTool(.draw(.mosaic), "马赛克", "Mosaic", "square.grid.3x3.fill", "M"),
+    CaptureTool(.draw(.blur), "模糊", "Blur", "drop.halffull", "F"),
+    CaptureTool(.draw(.redact), "黑色遮挡", "Redact", "rectangle.fill", "X"),
+    CaptureTool(.undo, "撤销", "Undo", "arrow.uturn.backward", "Z", .command),
+    CaptureTool(.redo, "重做", "Redo", "arrow.uturn.forward", "Z", [.command, .shift]),
+    CaptureTool(.pin, "贴图", "Pin", "pin", "P"),
+    CaptureTool(.save, "保存", "Save", "square.and.arrow.down", "S", .command),
+    CaptureTool(.copy, "复制截图", "Copy screenshot", "doc.on.doc", "C", .command),
+    CaptureTool(.cancel, "取消", "Cancel", "xmark", "Esc"),
   ]
   static func index(_ code: UInt16, _ flags: NSEvent.ModifierFlags) -> Int? {
     all.firstIndex { $0.code == code && $0.flags == flags }
@@ -55,14 +65,14 @@ extension Editor {
     return min(CaptureTool.all.count - 1, Int((p.x - bar.minX) / cellWidth))
   }
   func performTool(_ i: Int) {
-    switch i {
-    case 10: back(false)
-    case 11: back(true)
-    case 12: finish(.pin)
-    case 13: finish(.save)
-    case 14: finish(.theCopy)
-    case 15: app.end()
-    default: tool = i
+    switch CaptureTool.all[i].action {
+    case .undo: back(false)
+    case .redo: back(true)
+    case .pin: finish(.pin)
+    case .save: finish(.save)
+    case .copy: finish(.theCopy)
+    case .cancel: app.end()
+    case .draw(let value): tool = value
     }
     needsDisplay = true
   }
@@ -88,8 +98,8 @@ extension Editor {
     for (i, action) in CaptureTool.all.enumerated() {
       let cell = CGRect(
         x: bar.minX + CGFloat(i) * cellWidth, y: bar.minY, width: cellWidth, height: bar.height)
-      if tool == i || highlighted == i {
-        (tool == i ? NSColor.systemBlue : NSColor.white.withAlphaComponent(0.2)).setFill()
+      if action.tool == tool || highlighted == i {
+        (action.tool == tool ? NSColor.systemBlue : NSColor.white.withAlphaComponent(0.2)).setFill()
         NSBezierPath(roundedRect: cell.insetBy(dx: 2, dy: 4), xRadius: 6, yRadius: 6).fill()
       }
       if let symbol = action.symbol {

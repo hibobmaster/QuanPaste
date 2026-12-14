@@ -42,7 +42,8 @@ final class EditorTests: XCTestCase {
       ctx.fill(rect)
       return Edges(ctx.makeImage()!)
     }
-    let bgra = edges(CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue)
+    let bgra = edges(
+      CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue)
     let rgba = edges(CGImageAlphaInfo.premultipliedLast.rawValue)
     XCTAssertEqual(bgra.map.count, (90 * 70 + 3) / 4)
     XCTAssertEqual(bgra.map, rgba.map)
@@ -50,7 +51,8 @@ final class EditorTests: XCTestCase {
   }
 
   func testDownsampledEdgesWithOddWidth() {
-    let format = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+    let format =
+      CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
     let c = CGContext(
       data: nil, width: 3203, height: 119, bitsPerComponent: 8, bytesPerRow: 0,
       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: format)!
@@ -74,16 +76,22 @@ final class EditorTests: XCTestCase {
       c.fill(r)
       let editor = Editor(c.makeImage()!, CGRect(x: 0, y: 0, width: 1024, height: 256), false)
       editor.selection = r
-      for tool in [0, 9, 7, 8] {
-        if tool != 0 {
-          editor.marks = [Mark(tool: tool, points: [
-            CGPoint(x: 1380, y: 25), CGPoint(x: 1416, y: 52)])]
+      for tool in [AnnotationTool.move, .redact, .mosaic, .blur] {
+        if tool != .move {
+          editor.marks = [
+            Annotation(
+              tool: tool,
+              points: [
+                CGPoint(x: 1380, y: 25), CGPoint(x: 1416, y: 52),
+              ])
+          ]
         }
         let shot = editor.crop()!
         XCTAssertEqual(shot.width, 32)
         XCTAssertEqual(shot.height, 24)
         XCTAssertLessThan(shot.bytesPerRow, c.bytesPerRow)
-        let reference = editor.rendered().cropping(to: CGRect(x: 1400, y: 453, width: 32, height: 24))!
+        let reference = editor.rendered().cropping(
+          to: CGRect(x: 1400, y: 453, width: 32, height: 24))!
         func pixels(_ image: CGImage) -> Data {
           let out = CGContext(
             data: nil, width: 32, height: 24, bitsPerComponent: 8, bytesPerRow: 128,
@@ -115,7 +123,8 @@ final class EditorTests: XCTestCase {
       XCTAssertEqual(e.shift(r, -100, 400).origin, CGPoint(x: 0, y: 80))
       XCTAssertTrue(Edges(image).box(CGPoint(x: 70, y: 100))!.contains(CGPoint(x: 70, y: 100)))
       e.selection = r
-      e.draft = Mark(tool: 9, points: [CGPoint(x: 30, y: 110), CGPoint(x: 130, y: 170)])
+      e.draft = Annotation(
+        tool: .redact, points: [CGPoint(x: 30, y: 110), CGPoint(x: 130, y: 170)])
       e.commit()
       e.back(false)
       XCTAssertTrue(e.marks.isEmpty)
@@ -128,14 +137,14 @@ final class EditorTests: XCTestCase {
         }
         if [0, 99, 249, 499].contains(iteration) {
           var info = mach_task_basic_info()
-          var count = mach_msg_type_number_t(MemoryLayout.size(ofValue: info)/4)
+          var count = mach_msg_type_number_t(MemoryLayout.size(ofValue: info) / 4)
           let status = withUnsafeMutablePointer(to: &info) { ptr in
             ptr.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
               task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &count)
             }
           }
           XCTAssertEqual(status, KERN_SUCCESS)
-          print("crop", iteration+1, "RSS", info.resident_size)
+          print("crop", iteration + 1, "RSS", info.resident_size)
         }
       }
       let bitmap = NSBitmapImageRep(cgImage: e.crop()!)

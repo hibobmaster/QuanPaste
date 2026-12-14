@@ -2,69 +2,28 @@ import AppKit
 import CoreImage
 import QuanPasteCore
 
-struct Mark {
-  var tool: Int
-  var points: [CGPoint]
-  var text = ""
-  var box: CGRect {
-    let a = points.first!
-    let b = points.last!
-    return CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
-  }
-  func paint(_ c: CGContext, _ scale: CGFloat, filters: @autoclosure () -> CIContext) {
-    let a = points.first!
-    let b = points.last!
-    let r = box
-    c.setStrokeColor(NSColor.systemRed.cgColor)
-    c.setLineWidth(3 * scale)
-    c.setLineCap(.round)
-    switch tool {
-    case 1: c.stroke(r)
-    case 2: c.strokeEllipse(in: r)
-    case 3, 4, 5:
-      c.addLines(between: tool == 5 ? points : [a, b])
-      if tool == 3 {
-        let t = atan2(b.y - a.y, b.x - a.x)
-        for v in [t - 0.48, t + 0.48] {
-          c.move(to: b)
-          c.addLine(to: CGPoint(x: b.x - 14 * scale * cos(v), y: b.y - 14 * scale * sin(v)))
-        }
-      }
-      c.strokePath()
-    case 6:
-      NSGraphicsContext.saveGraphicsState()
-      NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false)
-      text.draw(
-        at: a,
-        withAttributes: [
-          .font: NSFont.boldSystemFont(ofSize: 20 * scale), .foregroundColor: NSColor.systemRed,
-        ])
-      NSGraphicsContext.restoreGraphicsState()
-    case 7, 8:
-      guard !r.isEmpty,
-        let src = c.makeImage()?.cropping(
-          to: CGRect(x: r.minX, y: CGFloat(c.height) - r.maxY, width: r.width, height: r.height))
-      else { return }
-      let im = CIImage(cgImage: src)
-      let out = im.clampedToExtent().applyingFilter(
-        tool == 7 ? "CIPixellate" : "CIGaussianBlur",
-        parameters: [tool == 7 ? kCIInputScaleKey : kCIInputRadiusKey: 12 * scale])
-      if let part = filters().createCGImage(out, from: im.extent) { c.draw(part, in: r) }
-    default:
-      c.setFillColor(NSColor.black.cgColor)
-      c.fill(r)
-    }
-  }
-}
 class Editor: NSView {
-  // Keep filter caches only for this editing session, and only if a filter is used.
-  private lazy var filters = CIContext()
-  let image: CGImage, screen: CGRect, scale: CGFloat, picker: Bool
+  let session: EditorSession
+  let screen: CGRect, scale: CGFloat, picker: Bool
+  var image: CGImage { session.document.source }
   var cursor = CGPoint.zero, start = CGPoint.zero
-  var selection: CGRect?, initial: CGRect?, draft: Mark?
-  var marks = [Mark]() { didSet { composite = nil } }
-  var undo = [[Mark]](), redo = [[Mark]]()
-  private var composite: CGImage?
+  var initial: CGRect?
+  var selection: CGRect? {
+    get { session.document.selection }
+    set { session.document.selection = newValue }
+  }
+  var draft: Annotation? {
+    get { session.draft }
+    set { session.draft = newValue }
+  }
+  var marks: [Annotation] {
+    get { session.document.annotations }
+    set { session.document.annotations = newValue }
+  }
+  var tool: AnnotationTool {
+    get { session.tool }
+    set { session.tool = newValue }
+  }
   var highlighted: Int?
   var showHint = false
   var hintTask: DispatchWorkItem?
@@ -74,7 +33,7 @@ class Editor: NSView {
   private var copyTask: DispatchWorkItem?
   let colorMode: ColorMode
   final class ColorMode { var rgb = false }
-  var tool = 0, candidate = 0, moving: Int?, resizing = false
+  var candidate = 0, moving: Int?, resizing = false
   var choices = [CGRect]()
   var edges: Edges?
   var full: CGRect { CGRect(x: 0, y: 0, width: image.width, height: image.height) }
@@ -82,9 +41,10 @@ class Editor: NSView {
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
   init(_ img: CGImage, _ frame: CGRect, _ color: Bool, mode: ColorMode = ColorMode()) {
     colorMode = mode
-    image = img
+
     screen = frame
     scale = CGFloat(img.width) / frame.width
+    session = EditorSession(ImageDocument(source: img, scale: scale))
     picker = color
     super.init(frame: CGRect(origin: .zero, size: frame.size))
     addTrackingArea(
@@ -209,9 +169,9 @@ class Editor: NSView {
         performTool(i)
         return
       }
-      if tool > 0 && r.contains(start) {
-        draft = Mark(tool: tool, points: [start])
-        if tool == 6 {
+      if tool != .move && r.contains(start) {
+        draft = Annotation(tool: tool, points: [start])
+        if tool == .text {
           let a = NSAlert()
           let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 28))
           a.messageText = tr("文字", "Text")
@@ -233,8 +193,7 @@ class Editor: NSView {
         $0.box.insetBy(dx: -10 * scale, dy: -10 * scale).contains(start)
       }) {
         moving = i
-        undo.append(marks)
-        redo = []
+        session.checkpoint()
         return
       }
       if r.insetBy(dx: -6 * scale, dy: -6 * scale).contains(start) {
@@ -243,8 +202,8 @@ class Editor: NSView {
         return
       }
       marks = []
-      undo = []
-      redo = []
+      session.undo = []
+      session.redo = []
     }
     selection = nil
     initial = .zero
@@ -257,10 +216,10 @@ class Editor: NSView {
     if draft != nil {
       draft?.points.append(cursor)
     } else if let i = moving {
-      marks[i].points = undo.last![i].points.map { CGPoint(x: $0.x + dx, y: $0.y + dy) }
+      marks[i].points = session.undo.last![i].points.map { CGPoint(x: $0.x + dx, y: $0.y + dy) }
     } else if let r = initial {
       if r.isEmpty {
-        selection = Mark(tool: 0, points: [start, cursor]).box
+        selection = Annotation(tool: .move, points: [start, cursor]).box
       } else if resizing {
         var a = r.origin
         var b = CGPoint(x: r.maxX, y: r.maxY)
@@ -268,7 +227,7 @@ class Editor: NSView {
         if abs(start.y - a.y) <= 6 * scale { a.y = cursor.y }
         if abs(start.x - b.x) <= 6 * scale { b.x = cursor.x }
         if abs(start.y - b.y) <= 6 * scale { b.y = cursor.y }
-        selection = Mark(tool: 0, points: [a, b]).box
+        selection = Annotation(tool: .move, points: [a, b]).box
       } else {
         selection = shift(r, dx, dy)
       }
@@ -280,13 +239,8 @@ class Editor: NSView {
       dx: min(full.maxX - r.maxX, max(-r.minX, dx)), dy: min(full.maxY - r.maxY, max(-r.minY, dy)))
   }
   func commit() {
-    if let d = draft {
-      undo.append(marks)
-      redo = []
-      marks.append(d)
-      draft = nil
-      needsDisplay = true
-    }
+    session.commit()
+    needsDisplay = true
   }
   override func mouseUp(with e: NSEvent) {
     if initial != nil {
@@ -300,15 +254,7 @@ class Editor: NSView {
     needsDisplay = true
   }
   func back(_ forward: Bool) {
-    if forward {
-      if let m = redo.popLast() {
-        undo.append(marks)
-        marks = m
-      }
-    } else if let m = undo.popLast() {
-      redo.append(marks)
-      marks = m
-    }
+    session.back(forward)
     needsDisplay = true
   }
   override func flagsChanged(with e: NSEvent) {
@@ -331,7 +277,9 @@ class Editor: NSView {
     let sh = mods.contains(.shift)
     let n: CGFloat = sh ? 10 : 1
     if let i = CaptureTool.index(e.keyCode, mods) {
-      if i >= 10 || (barVisible && draft == nil && moving == nil) { performTool(i) }
+      if CaptureTool.all[i].tool == nil || (barVisible && draft == nil && moving == nil) {
+        performTool(i)
+      }
       return
     }
     switch Int(e.keyCode) {
@@ -353,9 +301,8 @@ class Editor: NSView {
       if let i = marks.lastIndex(where: {
         $0.box.insetBy(dx: -12 * scale, dy: -12 * scale).contains(cursor)
       }) {
-        undo.append(marks)
+        session.checkpoint()
         marks.remove(at: i)
-        redo = []
       }
     case 123...126:
       selection = shift(
@@ -367,50 +314,8 @@ class Editor: NSView {
     needsDisplay = true
   }
 
-  private func paintMarks(in context: CGContext) {
-    for mark in marks { mark.paint(context, scale, filters: filters) }
-    draft?.paint(context, scale, filters: filters)
-  }
-
-  private func bitmap(for source: CGImage) -> CGContext? {
-    CGContext(
-      data: nil, width: source.width, height: source.height, bitsPerComponent: 8, bytesPerRow: 0,
-      space: CGColorSpace(name: CGColorSpace.sRGB)!,
-      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-  }
-
-  func rendered() -> CGImage {
-    if draft == nil {
-      if marks.isEmpty { return image }
-      if let composite { return composite }
-    }
-    let c = bitmap(for: image)!
-    c.draw(image, in: full)
-    paintMarks(in: c)
-    let result = c.makeImage()!
-    if draft == nil { composite = result }
-    return result
-  }
-
-  func crop() -> CGImage? {
-    let r = (selection ?? hover).integral.intersection(full)
-    guard !r.isEmpty else { return nil }
-    if r == full { return rendered() }
-
-    // Filters sample neighboring pixels. Composite those before cropping so
-    // a partially selected blur or mosaic stays identical to the preview.
-    let filtered =
-      marks.contains { $0.tool == 7 || $0.tool == 8 }
-      || draft?.tool == 7 || draft?.tool == 8
-    let source = filtered ? rendered() : image
-    let pixels = CGRect(x: r.minX, y: full.height - r.maxY, width: r.width, height: r.height)
-    // A cropped CGImage can retain its entire parent, even for a tiny pin.
-    guard let region = source.cropping(to: pixels), let c = bitmap(for: region) else { return nil }
-    c.translateBy(x: -r.minX, y: -r.minY)
-    c.draw(region, in: r)
-    if !filtered { paintMarks(in: c) }
-    return c.makeImage()
-  }
+  func rendered() -> CGImage { session.rendered() }
+  func crop() -> CGImage? { session.crop(selection ?? hover) }
 
   func finish(_ action: CaptureAction) {
     guard !app.busy, let img = crop() else { return }
@@ -424,7 +329,7 @@ class Editor: NSView {
     if action == .pin {
       let rect = (selection ?? hover).integral.intersection(full)
       app.pin(
-        display, at: CGPoint(x: screen.minX + rect.minX / scale, y: screen.minY + rect.minY / scale)
+        display, at: session.document.screenPoint(rect.origin, in: screen)
       )
     }
     let save = action == .save
@@ -468,7 +373,8 @@ class Editor: NSView {
       && (initial != nil || (selection?.contains(cursor) ?? true))
   }
   func pixel(_ source: CGImage) -> Int32? {
-    guard let img = source.cropping(to: sample), let context = bitmap(for: img),
+    guard let img = source.cropping(to: sample),
+      let context = RenderPipeline.bitmap(img.width, img.height),
       let bytes = context.data?.assumingMemoryBound(to: UInt8.self)
     else { return nil }
     context.draw(img, in: CGRect(x: 0, y: 0, width: 1, height: 1))

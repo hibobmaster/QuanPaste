@@ -37,7 +37,8 @@ final class CaptureInteractionTests: XCTestCase {
       let selection = e.selection
       e.copyColor(to: pb)
       XCTAssertEqual(pb.string(forType: .string), "#FFFFFF")
-      e.draft = Mark(tool: 9, points: [CGPoint(x: 180, y: 220), CGPoint(x: 220, y: 280)])
+      e.draft = Annotation(
+        tool: .redact, points: [CGPoint(x: 180, y: 220), CGPoint(x: 220, y: 280)])
       e.commit()
       XCTAssertTrue(e.rendered() === e.rendered())
       e.copyColor(to: pb)
@@ -74,9 +75,9 @@ final class CaptureInteractionTests: XCTestCase {
         XCTAssertEqual(CaptureTool.index(item.code, item.flags), i)
         let point = CGPoint(x: e.bar.minX + (CGFloat(i) + 0.5) * e.cellWidth, y: e.bar.midY)
         XCTAssertEqual(e.button(at: point), i)
-        if i < 10 {
+        if let tool = item.tool {
           e.keyDown(with: self.key(item.code))
-          XCTAssertEqual(e.tool, i)
+          XCTAssertEqual(e.tool, tool)
         }
       }
       XCTAssertNil(CaptureTool.index(8, []))
