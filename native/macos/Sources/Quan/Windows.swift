@@ -198,6 +198,8 @@ struct Preferences: View {
           Divider()
           permission(.accessibility, access)
           Divider()
+          Text(tr("OCR 仅在本机运行，搜索索引未加密。", "OCR runs locally. The search index is not encrypted."))
+            .settingsNote()
           Button(tr("选择自动遮挡的敏感信息…", "Choose sensitive data to mask…")) {
             SensitiveCategory.settings()
           }.settingsRow()

@@ -71,6 +71,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     if !CommandLine.arguments.contains("--verify-ui"), defaults.bool(forKey: "restorePins") {
       app.pinManager.enableRestoration(true, load: true)
     }
+    if !CommandLine.arguments.contains("--verify-ui") { HistoryIndex.shared.start() }
     if CommandLine.arguments.contains("--verify-ui") {
       Task { @MainActor in
         print(

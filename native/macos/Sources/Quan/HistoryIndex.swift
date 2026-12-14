@@ -1,0 +1,236 @@
+import SwiftUI
+
+extension Notification.Name {
+  static let indexChanged = Notification.Name("QuanPasteIndexChanged")
+  static let historyQuery = Notification.Name("QuanPasteHistoryQuery")
+}
+
+extension HistoryDatabase {
+  func migrateSearch() throws {
+    try exec(
+      """
+      CREATE TABLE IF NOT EXISTS ocr(
+        id TEXT UNIQUE REFERENCES shots(id) ON DELETE CASCADE,
+        body TEXT NOT NULL,
+        failed INTEGER NOT NULL
+      );
+      """)
+    do {
+      try exec("CREATE VIRTUAL TABLE IF NOT EXISTS text_search USING fts5(body,tokenize='trigram')")
+      try exec(
+        """
+        CREATE TRIGGER IF NOT EXISTS ocr_add AFTER INSERT ON ocr BEGIN
+          INSERT INTO text_search(rowid,body) VALUES(new.rowid,new.body);
+        END;
+        CREATE TRIGGER IF NOT EXISTS ocr_drop AFTER DELETE ON ocr BEGIN
+          DELETE FROM text_search WHERE rowid=old.rowid;
+        END;
+        """)
+      try exec(
+        "INSERT INTO text_search(rowid,body) SELECT rowid,body FROM ocr WHERE rowid NOT IN (SELECT rowid FROM text_search)"
+      )
+      trigram = true
+    } catch {
+      try exec("DROP TRIGGER IF EXISTS ocr_add; DROP TRIGGER IF EXISTS ocr_drop")
+      trigram = false
+    }
+    // An older version might have removed screenshots without foreign keys.
+    try exec("DELETE FROM ocr WHERE id NOT IN (SELECT id FROM shots);")
+  }
+}
+
+struct IndexProgress: Equatable {
+  var total = 0
+  var done = 0
+  var failed = 0
+  var label: String {
+    let suffix = failed == 0 ? "" : tr(" · 失败 \(failed)", " · \(failed) failed")
+    return "OCR  \(done)/\(total)" + suffix
+  }
+}
+
+extension Store {
+  func pendingIndex() throws -> (IndexProgress, [String]) {
+    let db = try database()
+    let result = try db.rows(
+      "SELECT shots.id, coalesce(ocr.failed,-1) FROM shots LEFT JOIN ocr ON shots.id=ocr.id ORDER BY shots.rowid DESC"
+    )
+    var info = IndexProgress()
+    var queue = [String]()
+    for row in result where UUID(uuidString: row[0]) != nil {
+      info.total += 1
+      switch row[1] {
+      case "-1": queue.append(row[0])
+      case "1": info.failed += 1
+      default: info.done += 1
+      }
+    }
+    return (info, queue)
+  }
+  @discardableResult func index(_ id: String, text: String?) throws -> Bool {
+    try Task.checkCancellation()
+    let db = try database()
+    // The ID changes on replacement. The transaction checks that the same
+    // revision still exists before allowing a delayed Vision result to land.
+    let normalized = text?.precomposedStringWithCompatibilityMapping ?? ""
+    var committed = false
+    try db.transaction {
+      guard try !db.rows("SELECT id FROM shots WHERE id=?", [id]).isEmpty else { return }
+      try db.rows("DELETE FROM ocr WHERE id=?", [id])
+      try db.rows(
+        "INSERT INTO ocr(id,body,failed) VALUES(?,?,?)", [id, normalized, text == nil ? "1" : "0"])
+      committed = true
+    }
+    return committed
+  }
+  func clearIndex(failuresOnly: Bool = false) throws {
+    let db = try database()
+    try db.transaction {
+      try db.exec(failuresOnly ? "DELETE FROM ocr WHERE failed=1" : "DELETE FROM ocr")
+      if db.trigram && !failuresOnly {
+        try db.exec("INSERT INTO text_search(text_search) VALUES('optimize')")
+      }
+    }
+  }
+  func search(_ input: String, forceScan: Bool = false) throws -> [Shot] {
+    let query = input.trimmingCharacters(in: .whitespacesAndNewlines)
+      .precomposedStringWithCompatibilityMapping
+    guard !query.isEmpty else { return try entries() }
+    let db = try database()
+    let rows: [[String]]
+    if db.trigram && !forceScan && query.unicodeScalars.count >= 3 {
+      let phrase = "\"" + query.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+      rows = try db.searchRows(
+        "SELECT id,ocr.body FROM text_search JOIN ocr ON ocr.rowid=text_search.rowid WHERE text_search MATCH ?",
+        phrase)
+    } else {
+      rows = try db.searchRows(
+        "SELECT id,body FROM ocr WHERE failed=0 AND instr(lower(body),lower(?))>0", query)
+    }
+    var hits = [String: String]()
+    for row in rows {
+      try Task.checkCancellation()
+      let body = row[1]
+      guard let match = body.range(of: query, options: .caseInsensitive) else { continue }
+      let left =
+        body.index(match.lowerBound, offsetBy: -18, limitedBy: body.startIndex) ?? body.startIndex
+      let right =
+        body.index(match.upperBound, offsetBy: 35, limitedBy: body.endIndex) ?? body.endIndex
+      hits[row[0]] = String(body[left..<right]).replacingOccurrences(of: "\n", with: " ")
+    }
+    return try entries(matching: hits)
+  }
+}
+
+@MainActor final class HistoryIndex: ObservableObject {
+  static let shared = HistoryIndex(store: .shared)
+  let store: Store
+  @Published var progress = IndexProgress()
+  @Published var error: String?
+  var task: Task<Void, Never>?
+  private var observer: NSObjectProtocol?
+  private var active = false
+  private var requested = false
+  init(store: Store) { self.store = store }
+  func start() {
+    guard observer == nil else { return }
+    observer = NotificationCenter.default.addObserver(
+      forName: .shotsChanged, object: nil, queue: .main
+    ) { [weak self] _ in
+      Task { @MainActor in self?.schedule() }
+    }
+    configure(enabled: !defaults.bool(forKey: "disableIndex"))
+  }
+  func configure(enabled: Bool, rebuild: Bool = false, retry: Bool = false) {
+    active = enabled
+    task?.cancel()
+    requested = false
+    error = nil
+    task = Task {
+      do {
+        if !enabled || rebuild || retry {
+          try await store.clearIndex(failuresOnly: enabled && retry)
+          progress = IndexProgress()
+          NotificationCenter.default.post(name: .indexChanged, object: nil)
+        }
+        try Task.checkCancellation()
+        task = nil
+        schedule()
+      } catch {
+        if !Task.isCancelled {
+          self.error = error.localizedDescription
+          task = nil
+        }
+      }
+    }
+  }
+  func schedule() {
+    guard active else { return }
+    guard task == nil else {
+      requested = true
+      return
+    }
+    task = Task(priority: .utility) {
+      do {
+        repeat {
+          requested = false
+          let (info, queue) = try await store.pendingIndex()
+          try Task.checkCancellation()
+          progress = info
+          for id in queue {
+            try Task.checkCancellation()
+            var text: String?
+            do {
+              let img = try await store.load(id)
+              text = try await RecognitionService.shared.recognize(
+                img, background: true, codes: false
+              ).text
+            } catch is CancellationError { throw CancellationError() } catch { text = nil }
+            try Task.checkCancellation()
+            if try await store.index(id, text: text) {
+              if text == nil { progress.failed += 1 } else { progress.done += 1 }
+              NotificationCenter.default.post(name: .indexChanged, object: nil)
+            }
+            if requested { break }
+          }
+        } while requested && !Task.isCancelled
+      } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+      if !Task.isCancelled { task = nil }
+    }
+  }
+}
+
+struct IndexSettings: View {
+  @ObservedObject var index: HistoryIndex
+  @AppStorage("disableIndex") var disabled = false
+  var body: some View {
+    VStack(spacing: 5) {
+      SettingsControl(tr("本地全文搜索", "Local text search")) {
+        if !disabled {
+          Text(index.progress.label).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+          Menu {
+            Button(tr("重试失败项", "Retry failed")) { index.configure(enabled: true, retry: true) }
+            Button(tr("重建索引", "Rebuild index")) { index.configure(enabled: true, rebuild: true) }
+          } label: {
+            Image(systemName: "ellipsis.circle")
+          }.fixedSize().menuStyle(.borderlessButton)
+        }
+        Toggle(
+          "",
+          isOn: Binding(
+            get: { !disabled },
+            set: { value in
+              disabled = !value
+              index.configure(enabled: value)
+            })
+        ).labelsHidden().toggleStyle(.switch).controlSize(.small)
+      }.settingsCard()
+      Text(
+        index.error
+          ?? tr(
+            "OCR 文字在本机未加密保存。关闭搜索将清除索引。",
+            "OCR text is stored locally without encryption. Turning search off clears the index.")
+      ).settingsNote()
+    }
+  }
+}

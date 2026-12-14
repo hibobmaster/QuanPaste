@@ -3,6 +3,13 @@ import SQLite3
 
 /// Owned exclusively by Store. Keep the legacy shots table readable by 0.3.
 final class HistoryDatabase {
+  var trigram = false
+  func searchRows(_ query: String, _ value: String) throws -> [[String]] {
+    sqlite3_progress_handler(handle, 1000, { _ in Task.isCancelled ? 1 : 0 }, nil)
+    defer { sqlite3_progress_handler(handle, 0, nil, nil) }
+    try Task.checkCancellation()
+    return try rows(query, [value])
+  }
   private var handle: OpaquePointer?
   init(_ root: URL) throws {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -23,6 +30,7 @@ final class HistoryDatabase {
         );
         CREATE TABLE IF NOT EXISTS cleanup(id TEXT PRIMARY KEY);
         """)
+      try migrateSearch()
     }
   }
   deinit { sqlite3_close(handle) }

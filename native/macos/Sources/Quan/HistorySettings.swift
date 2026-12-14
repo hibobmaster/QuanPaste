@@ -133,6 +133,7 @@ struct HistorySettings: View {
           Button(tr("打开截图历史", "Show history")) { app.windowsUI.open(true) }.buttonStyle(.bordered)
         }.settingsRow()
       }.settingsCard()
+      IndexSettings(index: .shared)
     }.confirmRemoval($pending, store: store)
       .onAppear { input = String(limit) }
       .onChange(of: limit) { input = String(limit) }

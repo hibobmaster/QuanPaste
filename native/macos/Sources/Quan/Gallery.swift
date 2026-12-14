@@ -26,6 +26,9 @@ struct Gallery: View {
     self.store = store
     _thumbs = StateObject(wrappedValue: Thumbnails(store))
   }
+  @State private var query = ""
+  @FocusState private var searchFocused: Bool
+  @AppStorage("disableIndex") var disableIndex = false
   @State private var shots = [Shot]()
   @State private var selection: String?
   @State private var preview = false
@@ -59,6 +62,23 @@ struct Gallery: View {
         Text(tr("截图历史", "History")).font(.title2.bold())
         Text(quantity(shots.count)).foregroundStyle(.secondary)
         Spacer()
+        if !preview && !disableIndex {
+          HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField(tr("搜索截图文字", "Search screenshot text"), text: $query)
+              .textFieldStyle(.plain).focused($searchFocused)
+              .onSubmit { searchFocused = false }
+            if !query.isEmpty {
+              Button {
+                query = ""
+              } label: {
+                Image(systemName: "xmark.circle.fill")
+              }.buttonStyle(.plain)
+            }
+          }.padding(.horizontal, 8).padding(.vertical, 5)
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: 8)).frame(
+              minWidth: 100, idealWidth: 210, maxWidth: 270)
+        }
         if busy { ProgressView().controlSize(.small) }
         if preview {
           Button(tr("返回图库", "Back to grid")) { preview = false }
@@ -72,7 +92,7 @@ struct Gallery: View {
           Button(tr("刷新", "Refresh")) { revision += 1 }
           Button(tr("清空历史记录", "Clear history"), role: .destructive) {
             pending = Removal(ids: shots.map(\.id))
-          }.disabled(shots.isEmpty)
+          }.disabled(shots.isEmpty || !query.isEmpty)
         } label: {
           Image(systemName: "ellipsis.circle").font(.title3)
         }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
@@ -94,8 +114,12 @@ struct Gallery: View {
         ProgressView().frame(maxHeight: .infinity)
       } else if shots.isEmpty {
         ContentUnavailableView(
-          tr("暂无截图", "No screenshots"), systemImage: "photo.on.rectangle",
-          description: Text(tr("完成截图后可在这里快速复用", "Your finished captures will appear here.")))
+          query.isEmpty ? tr("暂无截图", "No screenshots") : tr("无匹配截图", "No matches"),
+          systemImage: "photo.on.rectangle",
+          description: Text(
+            query.isEmpty
+              ? tr("完成截图后可在这里快速复用", "Your finished captures will appear here.")
+              : tr("尝试其他关键词或检查索引进度。", "Try another term or check indexing progress.")))
       } else if preview, let selection {
         ShotPreview(store: store, id: selection, action: { act($0, selection) }, move: move).id(
           selection)
@@ -103,9 +127,10 @@ struct Gallery: View {
         grid
       }
     }.background(Color(nsColor: .windowBackgroundColor)).confirmRemoval($pending, store: store)
-      .task(id: revision) {
+      .task(id: "\(revision):\(query)") {
         do {
-          let result = try await store.entries()
+          if !query.isEmpty { try await Task.sleep(for: .milliseconds(200)) }
+          let result = try await store.search(query)
           try Task.checkCancellation()
           error = nil
           shots = result
@@ -119,7 +144,24 @@ struct Gallery: View {
         }
         loading = false
       }
-      .onReceive(NotificationCenter.default.publisher(for: .shotsChanged)) { _ in revision += 1 }
+      .onReceive(NotificationCenter.default.publisher(for: .shotsChanged)) { _ in
+        thumbs.cache.removeAllObjects()
+        revision += 1
+      }
+      .onReceive(NotificationCenter.default.publisher(for: .indexChanged)) { _ in
+        if !query.isEmpty { revision += 1 }
+      }
+      .onReceive(NotificationCenter.default.publisher(for: .historyQuery)) { note in
+        if let value = note.object as? String, !disableIndex {
+          preview = false
+          query = value
+          searchFocused = true
+        }
+      }
+      .onChange(of: disableIndex) {
+        query = ""
+        revision += 1
+      }
       .onAppear {
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
           guard let w = e.window, w === NSApp.keyWindow,
@@ -146,7 +188,7 @@ struct Gallery: View {
               Section {
                 ForEach(group) { shot in
                   ShotTile(
-                    shot: shot, thumbs: thumbs, selected: selection == shot.id,
+                    shot: shot, query: query, thumbs: thumbs, selected: selection == shot.id,
                     select: { selection = shot.id }, action: { act($0, shot.id) }
                   ).id(shot.id)
                 }
@@ -181,6 +223,19 @@ struct Gallery: View {
     selection = rows[r + step][min(c, rows[r + step].count - 1)].id
   }
   func handle(_ e: NSEvent) -> Bool {
+    if e.keyCode == 3, e.modifierFlags.contains(.command), !disableIndex {
+      preview = false
+      searchFocused = true
+      return true
+    }
+    if searchFocused {
+      if e.keyCode == 53 {
+        query = ""
+        searchFocused = false
+        return true
+      }
+      return false
+    }
     if e.keyCode == 53 {
       if preview { preview = false } else { app.windowsUI.dismissHistory() }
       return true
@@ -285,6 +340,14 @@ struct ShotActions: View {
 }
 struct ShotTile: View {
   let shot: Shot
+  let query: String
+  func highlight(_ input: String) -> AttributedString {
+    var result = AttributedString(input)
+    if let range = result.range(of: query, options: .caseInsensitive) {
+      result[range].backgroundColor = Color.yellow.opacity(0.45)
+    }
+    return result
+  }
   let thumbs: Thumbnails
   let selected: Bool
   let select: () -> Void
@@ -334,6 +397,10 @@ struct ShotTile: View {
             }.buttonStyle(.plain).padding(9).background(.regularMaterial, in: Capsule()).padding(8)
           }
         }
+      if let snippet = shot.snippet {
+        Text(highlight(snippet)).font(.caption).lineLimit(2).frame(
+          maxWidth: .infinity, alignment: .leading)
+      }
       Text(shot.date?.formatted(date: .omitted, time: .shortened) ?? "—").font(
         .caption.monospacedDigit()
       ).foregroundStyle(.secondary)

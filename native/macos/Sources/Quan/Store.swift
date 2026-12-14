@@ -275,16 +275,18 @@ actor Store {
 struct Shot: Identifiable, Equatable {
   let id: String
   let date: Date?
+  var snippet: String? = nil
   var day: Date? { date.map { Calendar.current.startOfDay(for: $0) } }
 }
 extension Store {
-  func entries() throws -> [Shot] {
-    try ids().map { id in
+  func entries(matching hits: [String: String]? = nil) throws -> [Shot] {
+    try ids().filter { hits == nil || hits?[$0] != nil }.map { id in
       try Task.checkCancellation()
       let info = try? file(id, false).resourceValues(forKeys: [
         .creationDateKey, .contentModificationDateKey,
       ])
-      return Shot(id: id, date: info?.creationDate ?? info?.contentModificationDate)
+      return Shot(
+        id: id, date: info?.creationDate ?? info?.contentModificationDate, snippet: hits?[id])
     }.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
   }
   func deleteConfirmed(_ targets: [String], keeping limit: Int?) throws {
