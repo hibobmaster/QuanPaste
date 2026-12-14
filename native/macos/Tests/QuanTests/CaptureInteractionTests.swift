@@ -67,7 +67,7 @@ final class CaptureInteractionTests: XCTestCase {
   func testToolbarMappings() {
     onMain {
       let e = editor()
-      XCTAssertEqual(CaptureTool.all.count, 16)
+      XCTAssertEqual(Set(CaptureTool.all.compactMap(\.tool)), Set(AnnotationTool.allCases))
       for (i, item) in CaptureTool.all.enumerated() {
         XCTAssertNotNil(
           NSImage(systemSymbolName: item.icon, accessibilityDescription: nil), item.icon)

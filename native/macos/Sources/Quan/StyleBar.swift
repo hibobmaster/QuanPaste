@@ -6,6 +6,19 @@ struct AnnotationStyle: Codable, Equatable {
   var width: CGFloat = 3
   var filled = false
   var strength: CGFloat = 12
+  enum Stroke: String, Codable, CaseIterable { case solid, dashed, dotted }
+  enum Arrow: String, Codable, CaseIterable { case forward, reverse, both }
+  var dash = Stroke.solid
+  var arrow = Arrow.forward
+  var radius: CGFloat = 10
+  var magnification: CGFloat = 2
+  var fontSize: CGFloat = 20
+  var fontName = ""
+  var background = false
+  var backgroundRGB = 0xffffff
+  var outline: CGFloat = 0
+  var outlineRGB = 0
+  var square = false
   var color: NSColor { NSColor(rgb: rgb) }
 }
 
@@ -47,6 +60,7 @@ struct StylePalette {
     {
       return style
     }
+    if tool == .highlighter { return AnnotationStyle(rgb: 0xFFDD00, opacity: 0.4, width: 16) }
     return AnnotationStyle()
   }
   func save(_ style: AnnotationStyle, for tool: AnnotationTool) {
@@ -110,7 +124,7 @@ extension Editor {
   }
   func styleCells() -> [StyleCell] {
     let tool = styleTool
-    guard barVisible, tool != .move, tool != .redact else { return [] }
+    guard barVisible, tool != .move, tool != .redact, tool != .eraser else { return [] }
     let current = style
     var items = [StyleCell]()
     func option(
@@ -127,6 +141,10 @@ extension Editor {
               })
           }
         })
+    }
+    if tool == .loupe {
+      option(tr("倍率", "Zoom"), \.magnification, [2, 3, 4, 6, 8])
+      return items
     }
     if tool.filtered {
       option(tr("强度", "Strength"), \.strength, [2, 4, 6, 8, 12, 16, 24, 32, 48, 64])
@@ -177,15 +195,94 @@ extension Editor {
           menu.addItem(item)
         }
       })
-    if tool != .text {
+    if tool == .text || tool == .number {
+      option(
+        tr("字号", "Size"), \.fontSize, [10, 12, 14, 16, 18, 20, 24, 28, 32, 40, 48, 64, 80, 96])
+    } else {
       option(tr("粗细", "Width"), \.width, [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 24, 32])
     }
     option(tr("不透明度", "Opacity %"), \.opacity, Array(stride(from: 10, through: 100, by: 10)), 100)
-    if tool == .rectangle || tool == .ellipse {
+    if tool.shape {
       items.append(
         StyleCell(title: current.filled ? tr("实心", "Solid") : tr("空心", "Outline")) {
           [weak self] _ in self?.updateStyle { $0.filled.toggle() }
         })
+    }
+    if tool == .rounded { option(tr("圆角", "Radius"), \.radius, [2, 4, 8, 10, 16, 24, 32, 64]) }
+    if tool == .text {
+      items.append(
+        StyleCell(title: tr("文字样式 ▾", "Text style ▾")) { [weak self] menu in
+          for name in ["", "Helvetica", "Menlo", "Georgia", "PingFangSC-Regular", "STSong"] {
+            menu.addItem(
+              MenuCommand(
+                name.isEmpty ? tr("系统粗体", "System bold") : name, checked: current.fontName == name
+              ) {
+                self?.updateStyle { $0.fontName = name }
+              })
+          }
+          menu.addItem(.separator())
+          menu.addItem(
+            MenuCommand(tr("背景填充", "Fill background"), checked: current.background) {
+              self?.updateStyle { $0.background.toggle() }
+            })
+          for (title, key) in [
+            (tr("背景色", "Background"), \AnnotationStyle.backgroundRGB),
+            (tr("描边色", "Outline"), \AnnotationStyle.outlineRGB),
+          ] {
+            menu.addItem(
+              MenuCommand(title + "…") {
+                guard
+                  let input = askText(
+                    title, String(format: "#%06X", current[keyPath: key]), hint: "#RRGGBB")
+                else { return }
+                let hex = input.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
+                guard hex.count == 6, hex.allSatisfy(\.isHexDigit), let rgb = Int(hex, radix: 16)
+                else {
+                  NSSound.beep()
+                  return
+                }
+                self?.updateStyle { $0[keyPath: key] = rgb }
+              })
+          }
+        })
+      option(tr("描边", "Stroke"), \.outline, [0, 1, 2, 3, 4, 6, 8])
+    } else if tool == .number {
+      items.append(
+        StyleCell(title: tr("起始序号", "Start") + " \(nextNumber)") { [weak self] _ in
+          guard let self, let input = askText(tr("起始序号", "First number"), String(nextNumber)),
+            let n = Int(input), (0...9999).contains(n)
+          else { return }
+          nextNumber = n
+          needsDisplay = true
+        })
+      items.append(
+        StyleCell(title: current.square ? "■" : "●") { [weak self] _ in
+          self?.updateStyle { $0.square.toggle() }
+        })
+    } else if !(tool.shape && current.filled) {
+      let lines = ["━━", "┅┅", "···"]
+      items.append(
+        StyleCell(
+          title: lines[AnnotationStyle.Stroke.allCases.firstIndex(of: current.dash)!] + " ▾"
+        ) { [weak self] menu in
+          for (label, stroke) in zip(lines, AnnotationStyle.Stroke.allCases) {
+            menu.addItem(
+              MenuCommand(label, checked: current.dash == stroke) {
+                self?.updateStyle { $0.dash = stroke }
+              })
+          }
+        })
+      if tool == .arrow {
+        items.append(
+          StyleCell(title: "↔ ▾") { [weak self] menu in
+            for (label, dir) in zip(["→", "←", "↔"], AnnotationStyle.Arrow.allCases) {
+              menu.addItem(
+                MenuCommand(label, checked: current.arrow == dir) {
+                  self?.updateStyle { $0.arrow = dir }
+                })
+            }
+          })
+      }
     }
     return items
   }

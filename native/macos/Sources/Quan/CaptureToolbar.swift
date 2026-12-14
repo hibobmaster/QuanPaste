@@ -45,6 +45,14 @@ struct CaptureTool {
     CaptureTool(.draw(.mosaic), "马赛克", "Mosaic", "square.grid.3x3.fill", "M"),
     CaptureTool(.draw(.blur), "模糊", "Blur", "drop.halffull", "F"),
     CaptureTool(.draw(.redact), "黑色遮挡", "Redact", "rectangle.fill", "X"),
+    CaptureTool(.draw(.highlighter), "荧光笔", "Highlighter", "highlighter", "H"),
+    CaptureTool(.draw(.eraser), "擦除标注", "Erase annotations", "eraser", "E"),
+    CaptureTool(.draw(.number), "序号", "Number", "1.circle", "N"),
+    CaptureTool(
+      .draw(.polyline), "折线 · 双击结束", "Polyline · Double-click to finish",
+      "point.topleft.down.to.point.bottomright.curvepath", "D"),
+    CaptureTool(.draw(.rounded), "圆角矩形", "Rounded rectangle", "rectangle.roundedtop", "U"),
+    CaptureTool(.draw(.loupe), "放大标注", "Magnify", "plus.magnifyingglass", "G"),
     CaptureTool(.undo, "撤销", "Undo", "arrow.uturn.backward", "Z", .command),
     CaptureTool(.redo, "重做", "Redo", "arrow.uturn.forward", "Z", [.command, .shift]),
     CaptureTool(.pin, "贴图", "Pin", "pin", "P"),
@@ -59,12 +67,32 @@ struct CaptureTool {
 
 extension Editor {
   var barVisible: Bool { !picker && selection != nil && initial == nil }
-  var cellWidth: CGFloat { bar.width / CGFloat(CaptureTool.all.count) }
+  var toolbarIndices: [Int] {
+    let count = CaptureTool.all.count
+    let capacity = max(1, Int(bounds.width / 28))
+    if capacity >= count { return Array(0..<count) }
+    let tail = min(4, capacity - 1)
+    return Array(0..<(capacity - tail - 1)) + [-1] + Array((count - tail)..<count)
+  }
+  var cellWidth: CGFloat { bar.width / CGFloat(toolbarIndices.count) }
   func button(at p: CGPoint) -> Int? {
     guard barVisible, bar.contains(p) else { return nil }
-    return min(CaptureTool.all.count - 1, Int((p.x - bar.minX) / cellWidth))
+    let buttons = toolbarIndices
+    return buttons[min(buttons.count - 1, Int((p.x - bar.minX) / cellWidth))]
   }
   func performTool(_ i: Int) {
+    if i == -1 {
+      let menu = NSMenu()
+      for (index, entry) in CaptureTool.all.enumerated() where !toolbarIndices.contains(index) {
+        menu.addItem(
+          MenuCommand(entry.hint, checked: entry.tool == tool) { [weak self] in
+            self?.performTool(index)
+          })
+      }
+      menu.popUp(positioning: nil, at: CGPoint(x: bar.midX, y: bar.minY), in: self)
+      return
+    }
+    if draft?.tool == .polyline { finishPolyline() }
     switch CaptureTool.all[i].action {
     case .undo: back(false)
     case .redo: back(true)
@@ -95,9 +123,16 @@ extension Editor {
   func drawToolbar() {
     NSColor(white: 0.12, alpha: 0.96).setFill()
     NSBezierPath(roundedRect: bar, xRadius: 9, yRadius: 9).fill()
-    for (i, action) in CaptureTool.all.enumerated() {
+    for (slot, i) in toolbarIndices.enumerated() {
       let cell = CGRect(
-        x: bar.minX + CGFloat(i) * cellWidth, y: bar.minY, width: cellWidth, height: bar.height)
+        x: bar.minX + CGFloat(slot) * cellWidth, y: bar.minY, width: cellWidth, height: bar.height)
+      if i == -1 {
+        "•••".draw(
+          at: CGPoint(x: cell.midX - 10, y: cell.midY - 8),
+          withAttributes: [.foregroundColor: NSColor.white])
+        continue
+      }
+      let action = CaptureTool.all[i]
       if action.tool == tool || highlighted == i {
         (action.tool == tool ? NSColor.systemBlue : NSColor.white.withAlphaComponent(0.2)).setFill()
         NSBezierPath(roundedRect: cell.insetBy(dx: 2, dy: 4), xRadius: 6, yRadius: 6).fill()
@@ -111,13 +146,15 @@ extension Editor {
             height: size.height))
       }
     }
-    guard let i = highlighted, showHint else { return }
+    guard let i = highlighted, i >= 0, let slot = toolbarIndices.firstIndex(of: i), showHint else {
+      return
+    }
     let hint = CaptureTool.all[i].hint
     let attrs: [NSAttributedString.Key: Any] = [
       .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.white,
     ]
     let width = ceil(hint.size(withAttributes: attrs).width) + 20
-    let x = bar.minX + (CGFloat(i) + 0.5) * cellWidth - width / 2
+    let x = bar.minX + (CGFloat(slot) + 0.5) * cellWidth - width / 2
     let rect = CGRect(
       x: max(0, min(bounds.width - width, x)), y: bar.minY >= 35 ? bar.minY - 34 : bar.maxY + 6,
       width: width, height: 28)

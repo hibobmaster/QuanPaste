@@ -25,6 +25,8 @@ class Editor: NSView {
     set { session.tool = newValue }
   }
   var palette = StylePalette()
+  var nextNumber = 1
+  var erasing = false
   var draggingColor: Int?
   var highlighted: Int?
   var showHint = false
@@ -153,6 +155,9 @@ class Editor: NSView {
     pointerInside = true
     hoverButton(button(at: e.locationInWindow))
     cursor = point(e)
+    if draft?.tool == .polyline, let n = draft?.points.count, n > 1 {
+      draft?.points[n - 1] = cursor
+    }
     if selection == nil { detect() }
     needsDisplay = true
   }
@@ -173,22 +178,33 @@ class Editor: NSView {
         return
       }
       if tool != .move && r.contains(start) {
+        if tool == .eraser {
+          erasing = true
+          session.checkpoint()
+          erase(at: start)
+          return
+        }
+        if tool == .polyline {
+          if draft == nil {
+            draft = Annotation(tool: tool, points: [start, start], style: style)
+          } else if e.clickCount > 1 {
+            finishPolyline()
+          } else {
+            draft?.points.append(start)
+          }
+          return
+        }
         draft = Annotation(tool: tool, points: [start], style: style)
         if tool == .text {
-          let a = NSAlert()
-          let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 28))
-          a.messageText = tr("文字", "Text")
-          a.accessoryView = field
-          a.window.initialFirstResponder = field
-          a.addButton(withTitle: "OK")
-          a.addButton(withTitle: tr("取消", "Cancel"))
-          a.window.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
-          NSApp.activate(ignoringOtherApps: true)
-          if a.runModal() == .alertFirstButtonReturn && !field.stringValue.isEmpty {
-            draft?.text = field.stringValue
+          if let text = askText(tr("文字", "Text")), !text.isEmpty {
+            draft?.text = text
             commit()
           }
           draft = nil
+        } else if tool == .number {
+          draft?.text = String(nextNumber)
+          nextNumber += 1
+          commit()
         }
         return
       }
@@ -211,6 +227,18 @@ class Editor: NSView {
     selection = nil
     initial = .zero
   }
+  func finishPolyline() {
+    guard draft?.tool == .polyline else { return }
+    draft?.points.removeLast()
+    if (draft?.points.count ?? 0) > 1 { commit() } else { draft = nil }
+    needsDisplay = true
+  }
+  func erase(at p: CGPoint) {
+    if let index = marks.lastIndex(where: { $0.hit(p, scale: scale) }) {
+      marks.remove(at: index)
+      needsDisplay = true
+    }
+  }
   override func scrollWheel(with e: NSEvent) {
     if let (_, rect) = styleLayout().first(where: { $0.1.contains(e.locationInWindow) }),
       !rect.isEmpty, !styleTool.filtered
@@ -224,8 +252,16 @@ class Editor: NSView {
     cursor = point(e)
     let dx = cursor.x - start.x
     let dy = cursor.y - start.y
-    if draft != nil {
-      draft?.points.append(cursor)
+    if erasing {
+      erase(at: cursor)
+      return
+    }
+    if let current = draft {
+      if current.tool.freehand {
+        draft?.points.append(cursor)
+      } else if current.tool != .polyline {
+        draft?.points = [start, cursor]
+      }
     } else if let i = moving {
       marks[i].points = session.undo.last![i].points.map { CGPoint(x: $0.x + dx, y: $0.y + dy) }
     } else if let r = initial {
@@ -254,6 +290,8 @@ class Editor: NSView {
     needsDisplay = true
   }
   override func mouseUp(with e: NSEvent) {
+    erasing = false
+    if draft?.tool == .polyline { return }
     if draggingColor != nil {
       finishColorDrag(at: e.locationInWindow)
       return
@@ -291,6 +329,17 @@ class Editor: NSView {
     let mods = e.modifierFlags.intersection([.command, .option, .control, .shift])
     let sh = mods.contains(.shift)
     let n: CGFloat = sh ? 10 : 1
+    if draft?.tool == .polyline {
+      if e.keyCode == 53 {
+        draft = nil
+        needsDisplay = true
+        return
+      }
+      if [36, 76].contains(e.keyCode) {
+        finishPolyline()
+        return
+      }
+    }
     if let i = CaptureTool.index(e.keyCode, mods) {
       if CaptureTool.all[i].tool == nil || (barVisible && draft == nil && moving == nil) {
         performTool(i)
