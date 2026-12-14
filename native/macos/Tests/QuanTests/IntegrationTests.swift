@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import XCTest
 
 @testable import Quan
@@ -25,6 +26,9 @@ final class IntegrationTests: XCTestCase {
     XCTAssertEqual(pb.string(forType: .fileURL), transfer.url.absoluteString)
     XCTAssertEqual(pb.data(forType: .png), try Data(contentsOf: transfer.url))
     XCTAssertEqual(NSImage(pasteboard: pb)?.size.width, 52)
+    if ProcessInfo.processInfo.environment["QUANPASTE_VERIFY_HANDOFF"] == "1" {
+      try await checkApplicationHandoff(image, expected: transfer.png)
+    }
     let extra = root.appendingPathComponent("keep.png")
     try Data().write(to: extra)
     let other = try ImageTransfer(image, in: root)
@@ -33,6 +37,47 @@ final class IntegrationTests: XCTestCase {
     XCTAssertEqual(try Codec.read(transfer.url).width, 52)
     ImageTransfer.purge(in: root, now: Date().addingTimeInterval(86401))
     XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), ["keep.png"])
+  }
+  /// Launch only our own disposable receiver. Never read an external app preference.
+  @MainActor private func checkApplicationHandoff(_ image: CGImage, expected: Data) async throws {
+    let scope = try XCTUnwrap(VerificationScope.current)
+    let dir = scope.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    let target = dir.appendingPathComponent("Receiver.app", isDirectory: true)
+    let contents = target.appendingPathComponent("Contents")
+    let folder = contents.appendingPathComponent("MacOS")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let info: [String: Any] = [
+      "CFBundleExecutable": "Receiver",
+      "CFBundleIdentifier": "com.bobmaster.quanpaste.fixture." + UUID().uuidString,
+      "CFBundleVersion": "1", "CFBundlePackageType": "APPL", "LSBackgroundOnly": true,
+      "CFBundleDocumentTypes": [
+        [
+          "CFBundleTypeRole": "Viewer", "LSItemContentTypes": ["public.png"],
+          "LSHandlerRank": "None",
+        ]
+      ],
+    ]
+    try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0).write(
+      to: contents.appendingPathComponent("Info.plist"))
+    let repo = (0..<5).reduce(URL(fileURLWithPath: #filePath)) { url, _ in
+      url.deletingLastPathComponent()
+    }
+    let source = repo.appendingPathComponent("packaging/macos/fixtures/ReceivePNG.swift")
+    let build = Process()
+    build.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+    build.arguments = ["swiftc", source.path, "-o", folder.appendingPathComponent("Receiver").path]
+    try build.run()
+    build.waitUntilExit()
+    guard build.terminationStatus == 0 else { throw CocoaError(.fileReadUnknown) }
+    try await ImageTransfer.open(image, with: target)
+    let file = dir.appendingPathComponent("digest")
+    for _ in 0..<200 {
+      if FileManager.default.fileExists(atPath: file.path) { break }
+      try await Task.sleep(for: .milliseconds(50))
+    }
+    XCTAssertEqual(try Data(contentsOf: file), Data(SHA256.hash(data: expected)))
+    print("Verified local NSWorkspace receiver")
   }
   @MainActor func testSecondaryClickTrackingAndPinHints() throws {
     _ = NSApplication.shared
