@@ -122,9 +122,15 @@ struct Preferences: View {
               p.canChooseFiles = false
               p.canChooseDirectories = true
               p.canCreateDirectories = true
-              if p.runModal() == .OK, let url = p.url { path = url.path }
+              if p.runModal() == .OK, let url = p.url {
+                path = url.path
+                defaults.removeObject(forKey: "lastSaveDirectory")
+              }
             }
           }
+          Text(tr("保存时可更改位置。下次会打开上次保存成功的目录，重新选择此目录可重置。",
+            "The save dialog remembers the last folder used. Choose a folder here to reset it."))
+            .font(.caption).foregroundStyle(.secondary)
         case 3: HistorySettings()
         case 4:
           permission(.screen, screen)

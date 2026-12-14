@@ -131,18 +131,23 @@ class Agent: NSObject {
     default: break
     }
   }
-  func pin(_ image: NSImage) {
+  func pin(_ image: NSImage, at origin: CGPoint? = nil) {
     let screen =
       NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main!
-    let scale = min(
-      1, screen.visibleFrame.width / image.size.width,
-      screen.visibleFrame.height / image.size.height)
+    let scale: CGFloat =
+      origin != nil
+      ? 1
+      : min(
+        1, screen.visibleFrame.width / image.size.width,
+        screen.visibleFrame.height / image.size.height)
     let p = Panel(
       NSRect(
         origin: .zero,
         size: NSSize(width: image.size.width * scale, height: image.size.height * scale)))
     p.setFrameOrigin(
-      NSPoint(x: screen.frame.midX - p.frame.width / 2, y: screen.frame.midY - p.frame.height / 2))
+      origin
+        ?? NSPoint(
+          x: screen.frame.midX - p.frame.width / 2, y: screen.frame.midY - p.frame.height / 2))
     p.contentView = Pin(image)
     pins.append(p)
     p.orderFrontRegardless()
@@ -172,6 +177,7 @@ class Agent: NSObject {
         }
         return (w.frame, pid)
       }
+      let mode = Editor.ColorMode()
       for screen in NSScreen.screens {
         let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as! UInt32
         guard let d = content.displays.first(where: { $0.displayID == id }) else { continue }
@@ -188,7 +194,7 @@ class Agent: NSObject {
         let p = Panel(screen.frame)
         p.level = .screenSaver
         p.acceptsMouseMovedEvents = true
-        p.contentView = Editor(image, screen.frame, color)
+        p.contentView = Editor(image, screen.frame, color, mode: mode)
         panels.append(p)
       }
       if measuring { return }

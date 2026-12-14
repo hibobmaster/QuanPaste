@@ -1,0 +1,118 @@
+import AppKit
+
+struct CaptureTool {
+  let title: String
+  let icon: String
+  let symbol: NSImage?
+  let key: String
+  let flags: NSEvent.ModifierFlags
+  init(
+    _ cn: String, _ en: String, _ icon: String, _ key: String, _ flags: NSEvent.ModifierFlags = []
+  ) {
+    title = tr(cn, en)
+    self.icon = icon
+    symbol = NSImage(systemSymbolName: icon, accessibilityDescription: title)?
+      .withSymbolConfiguration(.init(paletteColors: [.white]))
+    self.key = key
+    self.flags = flags
+  }
+  var hint: String {
+    let prefix = Shortcut.mods.filter { flags.contains($0.0) }.map { $0.2 }.joined()
+    return title + "  " + prefix + key + (key == "C" ? " / Enter" : "")
+  }
+  var code: UInt16 {
+    key == "Esc" ? 53 : UInt16(Shortcut.codes[Shortcut.names.firstIndex(of: key)!])
+  }
+  // The first ten indices are also the tool IDs stored in Mark.
+  static let all = [
+    CaptureTool("移动", "Move", "arrow.up.and.down.and.arrow.left.and.right", "V"),
+    CaptureTool("矩形", "Rectangle", "rectangle", "R"),
+    CaptureTool("椭圆", "Ellipse", "oval", "O"),
+    CaptureTool("箭头", "Arrow", "arrow.up.right", "A"),
+    CaptureTool("直线", "Line", "line.diagonal", "L"),
+    CaptureTool("画笔", "Brush", "paintbrush", "B"),
+    CaptureTool("文字", "Text", "textformat", "T"),
+    CaptureTool("马赛克", "Mosaic", "square.grid.3x3.fill", "M"),
+    CaptureTool("模糊", "Blur", "drop.halffull", "F"),
+    CaptureTool("黑色遮挡", "Redact", "rectangle.fill", "X"),
+    CaptureTool("撤销", "Undo", "arrow.uturn.backward", "Z", .command),
+    CaptureTool("重做", "Redo", "arrow.uturn.forward", "Z", [.command, .shift]),
+    CaptureTool("贴图", "Pin", "pin", "P"),
+    CaptureTool("保存", "Save", "square.and.arrow.down", "S", .command),
+    CaptureTool("复制截图", "Copy screenshot", "doc.on.doc", "C", .command),
+    CaptureTool("取消", "Cancel", "xmark", "Esc"),
+  ]
+  static func index(_ code: UInt16, _ flags: NSEvent.ModifierFlags) -> Int? {
+    all.firstIndex { $0.code == code && $0.flags == flags }
+  }
+}
+
+extension Editor {
+  var barVisible: Bool { !picker && selection != nil && initial == nil }
+  var cellWidth: CGFloat { bar.width / CGFloat(CaptureTool.all.count) }
+  func button(at p: CGPoint) -> Int? {
+    guard barVisible, bar.contains(p) else { return nil }
+    return min(CaptureTool.all.count - 1, Int((p.x - bar.minX) / cellWidth))
+  }
+  func performTool(_ i: Int) {
+    switch i {
+    case 10: back(false)
+    case 11: back(true)
+    case 12: finish(.pin)
+    case 13: finish(.save)
+    case 14: finish(.theCopy)
+    case 15: app.end()
+    default: tool = i
+    }
+    needsDisplay = true
+  }
+  func hoverButton(_ i: Int?) {
+    guard i != highlighted else { return }
+    highlighted = i
+    showHint = false
+    hintTask?.cancel()
+    if let i {
+      let task = DispatchWorkItem { [weak self] in
+        guard let self, self.highlighted == i else { return }
+        self.showHint = true
+        self.needsDisplay = true
+      }
+      hintTask = task
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: task)
+    }
+    needsDisplay = true
+  }
+  func drawToolbar() {
+    NSColor(white: 0.12, alpha: 0.96).setFill()
+    NSBezierPath(roundedRect: bar, xRadius: 9, yRadius: 9).fill()
+    for (i, action) in CaptureTool.all.enumerated() {
+      let cell = CGRect(
+        x: bar.minX + CGFloat(i) * cellWidth, y: bar.minY, width: cellWidth, height: bar.height)
+      if tool == i || highlighted == i {
+        (tool == i ? NSColor.systemBlue : NSColor.white.withAlphaComponent(0.2)).setFill()
+        NSBezierPath(roundedRect: cell.insetBy(dx: 2, dy: 4), xRadius: 6, yRadius: 6).fill()
+      }
+      if let symbol = action.symbol {
+        let f = min(21 / symbol.size.height, (cellWidth - 4) / symbol.size.width)
+        let size = CGSize(width: symbol.size.width * f, height: symbol.size.height * f)
+        symbol.draw(
+          in: CGRect(
+            x: cell.midX - size.width / 2, y: cell.midY - size.height / 2, width: size.width,
+            height: size.height))
+      }
+    }
+    guard let i = highlighted, showHint else { return }
+    let hint = CaptureTool.all[i].hint
+    let attrs: [NSAttributedString.Key: Any] = [
+      .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.white,
+    ]
+    let width = ceil(hint.size(withAttributes: attrs).width) + 20
+    let x = bar.minX + (CGFloat(i) + 0.5) * cellWidth - width / 2
+    let rect = CGRect(
+      x: max(0, min(bounds.width - width, x)), y: bar.minY >= 35 ? bar.minY - 34 : bar.maxY + 6,
+      width: width, height: 28)
+    NSColor(white: 0.1, alpha: 0.98).setFill()
+    NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6).fill()
+    hint.draw(at: CGPoint(x: rect.minX + 10, y: rect.minY + 6), withAttributes: attrs)
+  }
+}

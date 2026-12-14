@@ -227,7 +227,7 @@ struct Gallery: View {
         if command == .save || command == .webp {
           var config = Export()
           if command == .webp { config.format = "WEBP" }
-          let url = try await store.export(image, config)
+          guard let url = try await config.saveAs(image, store: store) else { return }
           try Task.checkCancellation()
           NSWorkspace.shared.activateFileViewerSelecting([url])
           return

@@ -12,6 +12,43 @@ struct Export {
   var quality = defaults.integer(forKey: "quality")
   var lossy = defaults.string(forKey: "mode") == "LOSSY"
   var directory = URL(fileURLWithPath: defaults.string(forKey: "path") ?? pictures)
+
+  var basename: String {
+    let clock = DateFormatter()
+    clock.locale = Locale(identifier: "en_US_POSIX")
+    clock.dateFormat = "'QuanPaste_'yyyy-MM-dd_HH-mm-ss"
+    return clock.string(from: Date())
+  }
+  var fileExtension: String {
+    Rules.shared.options(format: format, quality: 90, lossy: false).format.ext
+  }
+  func startingDirectory(_ prefs: UserDefaults = defaults) -> URL {
+    let fm = FileManager.default
+    if let path = prefs.string(forKey: "lastSaveDirectory") {
+      var folder: ObjCBool = false
+      if fm.fileExists(atPath: path, isDirectory: &folder), folder.boolValue,
+        fm.isWritableFile(atPath: path)
+      {
+        return URL(fileURLWithPath: path, isDirectory: true)
+      }
+    }
+    return directory
+  }
+  @MainActor func saveAs(_ image: CGImage, store: Store) async throws -> URL? {
+    let panel = NSSavePanel()
+    let folder = startingDirectory()
+    if folder.path == pictures {
+      try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+    panel.directoryURL = folder
+    panel.canCreateDirectories = true
+    panel.allowedContentTypes = [UTType(filenameExtension: fileExtension) ?? .png]
+    panel.nameFieldStringValue = basename + "." + fileExtension
+    NSApp.activate(ignoringOtherApps: true)
+    guard panel.runModal() == .OK, let url = panel.url else { return nil }
+    try await store.export(image, self, to: url)
+    return url
+  }
 }
 enum Codec {
   static func encode(_ image: CGImage, _ config: Export) throws -> Data {
@@ -99,11 +136,8 @@ enum Codec {
     let temp = dir.appendingPathComponent("." + UUID().uuidString)
     defer { try? fm.removeItem(at: temp) }
     try encode(img, config).write(to: temp, options: .withoutOverwriting)
-    let clock = DateFormatter()
-    clock.locale = Locale(identifier: "en_US_POSIX")
-    clock.dateFormat = "'QuanPaste_'yyyy-MM-dd_HH-mm-ss"
-    let name = clock.string(from: Date())
-    let ext = Rules.shared.options(format: config.format, quality: 90, lossy: false).format.ext
+    let name = config.basename
+    let ext = config.fileExtension
     var i = 0
     while true {
       let dest = dir.appendingPathComponent(name + (i == 0 ? "" : "_\(i)") + "." + ext)
@@ -117,7 +151,11 @@ actor Store {
   static let shared = Store(dataRoot)
   let root: URL
   init(_ root: URL) { self.root = root }
-  func export(_ img: CGImage, _ config: Export) throws -> URL { try Codec.save(img, config) }
+  func export(_ img: CGImage, _ config: Export, to url: URL, prefs: UserDefaults = defaults) throws
+  {
+    try Codec.encode(img, config).write(to: url, options: .atomic)
+    prefs.set(url.deletingLastPathComponent().path, forKey: "lastSaveDirectory")
+  }
   private func sql(_ query: String, _ id: String? = nil) throws -> [String] {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     var db: OpaquePointer?

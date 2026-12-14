@@ -2,10 +2,67 @@ import AppKit
 
 class Pin: NSView {
   let image: NSImage
+  private let controls = NSStackView()
+  override var acceptsFirstResponder: Bool { true }
+  override func viewDidMoveToWindow() { window?.makeFirstResponder(self) }
+  override func mouseEntered(with event: NSEvent) {
+    // Keep very small pins draggable. The context menu remains available at every size.
+    controls.isHidden = bounds.width < 64 || bounds.height < 36
+  }
+  override func mouseExited(with event: NSEvent) { controls.isHidden = true }
+  override func keyDown(with e: NSEvent) {
+    let mods = e.modifierFlags.intersection([.command, .shift, .option, .control])
+    if mods == .command && e.keyCode == 8 {
+      copyImage()
+    } else if (mods == .command && e.keyCode == 13) || (mods.isEmpty && e.keyCode == 53) {
+      if !e.isARepeat { closePin() }
+    } else {
+      super.keyDown(with: e)
+    }
+  }
+  @objc private func copyImage() {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.writeObjects([image])
+  }
+  @objc func closePin() {
+    guard let panel = window else { return }
+    app.pins.removeAll { $0 === panel }
+    panel.close()
+    panel.contentView = nil
+  }
   var locked = false, flip = false, turn = 0
   init(_ img: NSImage) {
     image = img
     super.init(frame: .zero)
+    addTrackingArea(
+      NSTrackingArea(
+        rect: .zero, options: [.activeAlways, .mouseEnteredAndExited, .inVisibleRect], owner: self,
+        userInfo: nil))
+    controls.isHidden = true
+    controls.spacing = 2
+    controls.wantsLayer = true
+    controls.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.75).cgColor
+    controls.layer?.cornerRadius = 6
+    for (name, title, action) in [
+      ("doc.on.doc", tr("复制", "Copy") + "  ⌘C", #selector(copyImage)),
+      ("xmark", tr("关闭", "Close") + "  Esc", #selector(closePin)),
+    ] {
+      let button = NSButton(
+        image: NSImage(systemSymbolName: name, accessibilityDescription: title)!, target: self,
+        action: action)
+      button.isBordered = false
+      button.contentTintColor = .white
+      button.toolTip = title
+      button.widthAnchor.constraint(equalToConstant: 26).isActive = true
+      button.heightAnchor.constraint(equalToConstant: 26).isActive = true
+      controls.addArrangedSubview(button)
+    }
+    addSubview(controls)
+    controls.translatesAutoresizingMaskIntoConstraints = false
+    NSLayoutConstraint.activate([
+      controls.topAnchor.constraint(equalTo: topAnchor, constant: 5),
+      controls.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -5),
+    ])
   }
   required init?(coder: NSCoder) { fatalError() }
   override func draw(_ dirty: NSRect) {
@@ -18,6 +75,8 @@ class Pin: NSView {
   }
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
   override func mouseDown(with e: NSEvent) {
+    window?.makeKey()
+    window?.makeFirstResponder(self)
     guard !locked else { return }
     if e.clickCount == 2 {
       turn = 0
@@ -61,15 +120,8 @@ class Pin: NSView {
     case 1: flip.toggle()
     case 2: locked.toggle()
     case 3: window?.ignoresMouseEvents = true
-    case 4:
-      NSPasteboard.general.clearContents()
-      NSPasteboard.general.writeObjects([image])
-    default:
-      guard let panel = window else { return }
-      app.pins.removeAll { $0 === panel }
-      panel.close()
-      panel.contentView = nil
-      return
+    case 4: copyImage()
+    default: closePin()
     }
     needsDisplay = true
   }

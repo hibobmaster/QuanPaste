@@ -62,14 +62,26 @@ class Editor: NSView {
   let image: CGImage, screen: CGRect, scale: CGFloat, picker: Bool
   var cursor = CGPoint.zero, start = CGPoint.zero
   var selection: CGRect?, initial: CGRect?, draft: Mark?
-  var marks = [Mark](), undo = [[Mark]](), redo = [[Mark]]()
+  var marks = [Mark]() { didSet { composite = nil } }
+  var undo = [[Mark]](), redo = [[Mark]]()
+  private var composite: CGImage?
+  var highlighted: Int?
+  var showHint = false
+  var hintTask: DispatchWorkItem?
+  private var shiftAlone = false
+  private var pointerInside = false
+  private var copied = false
+  private var copyTask: DispatchWorkItem?
+  let colorMode: ColorMode
+  final class ColorMode { var rgb = false }
   var tool = 0, candidate = 0, moving: Int?, resizing = false
   var choices = [CGRect]()
   var edges: Edges?
   var full: CGRect { CGRect(x: 0, y: 0, width: image.width, height: image.height) }
   override var acceptsFirstResponder: Bool { true }
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-  init(_ img: CGImage, _ frame: CGRect, _ color: Bool) {
+  init(_ img: CGImage, _ frame: CGRect, _ color: Bool, mode: ColorMode = ColorMode()) {
+    colorMode = mode
     image = img
     screen = frame
     scale = CGFloat(img.width) / frame.width
@@ -82,6 +94,7 @@ class Editor: NSView {
         userInfo: nil))
     let loc = NSEvent.mouseLocation
     cursor = CGPoint(x: (loc.x - frame.minX) * scale, y: (loc.y - frame.minY) * scale)
+    pointerInside = frame.contains(loc)
     detect()
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       let edges = Edges(img)
@@ -111,7 +124,9 @@ class Editor: NSView {
     choices = []
     let top = NSScreen.screens[0].frame.maxY
     let pos = CGPoint(x: cursor.x / scale + screen.minX, y: top - screen.minY - cursor.y / scale)
-    let screen = self.screen, scale = self.scale, full = self.full
+    let screen = self.screen
+    let scale = self.scale
+    let full = self.full
     func local(_ r: CGRect) -> CGRect {
       CGRect(
         x: (r.minX - screen.minX) * scale, y: (top - r.maxY - screen.minY) * scale,
@@ -160,13 +175,21 @@ class Editor: NSView {
   var hover: CGRect { choices[candidate] }
   var bar: CGRect {
     let r = selection ?? hover
-    let width = min(16 * 34, bounds.width)
+    let width = min(CGFloat(CaptureTool.all.count) * 34, bounds.width)
     return CGRect(
       x: max(0, min(bounds.width - width, r.maxX / scale - width)),
       y: r.minY / scale > 48 ? r.minY / scale - 44 : min(bounds.height - 40, r.maxY / scale + 6),
       width: width, height: 38)
   }
+  override func mouseExited(with e: NSEvent) {
+    pointerInside = false
+    shiftAlone = false
+    hoverButton(nil)
+    needsDisplay = true
+  }
   override func mouseMoved(with e: NSEvent) {
+    pointerInside = true
+    hoverButton(button(at: e.locationInWindow))
     cursor = point(e)
     if selection == nil { detect() }
     needsDisplay = true
@@ -174,6 +197,7 @@ class Editor: NSView {
   override func mouseDown(with e: NSEvent) {
     guard !app.busy else { return }
     window?.makeKey()
+    shiftAlone = false
     start = point(e)
     cursor = start
     if picker {
@@ -181,18 +205,8 @@ class Editor: NSView {
       return
     }
     if let r = selection {
-      if bar.contains(e.locationInWindow) {
-        let i = Int((e.locationInWindow.x - bar.minX) / 34)
-        switch i {
-        case 10: back(false)
-        case 11: back(true)
-        case 12: finish(.pin)
-        case 13: finish(.save)
-        case 14: finish(.theCopy)
-        case 15: app.end()
-        default: tool = i
-        }
-        needsDisplay = true
+      if let i = button(at: e.locationInWindow) {
+        performTool(i)
         return
       }
       if tool > 0 && r.contains(start) {
@@ -281,6 +295,7 @@ class Editor: NSView {
     }
     initial = nil
     moving = nil
+    hoverButton(button(at: e.locationInWindow))
     commit()
     needsDisplay = true
   }
@@ -296,26 +311,44 @@ class Editor: NSView {
     }
     needsDisplay = true
   }
+  override func flagsChanged(with e: NSEvent) {
+    guard !app.busy, !picker else { return }
+    let mods = e.modifierFlags.intersection([.command, .option, .control, .shift])
+    if e.keyCode == 56 || e.keyCode == 60 {
+      if mods.isEmpty && shiftAlone {
+        colorMode.rgb.toggle()
+        needsDisplay = true
+      }
+      shiftAlone = mods == .shift && NSEvent.pressedMouseButtons == 0
+    } else {
+      shiftAlone = false
+    }
+  }
   override func keyDown(with e: NSEvent) {
+    shiftAlone = false
     guard !app.busy else { return }
-    let cmd = e.modifierFlags.contains(.command)
-    let sh = e.modifierFlags.contains(.shift)
+    let mods = e.modifierFlags.intersection([.command, .option, .control, .shift])
+    let sh = mods.contains(.shift)
     let n: CGFloat = sh ? 10 : 1
+    if let i = CaptureTool.index(e.keyCode, mods) {
+      if i >= 10 || (barVisible && draft == nil && moving == nil) { performTool(i) }
+      return
+    }
     switch Int(e.keyCode) {
-    case kEscape: app.end()
     case 48:
       candidate = (candidate + (sh ? choices.count - 1 : 1)) % choices.count
       selection = nil
-    case 36: finish(.theCopy)
+    case 36, 76: finish(.theCopy)
     case 8:
-      if cmd {
-        finish(.theCopy)
-      } else {
-        copyColor(sh ? 1 : e.modifierFlags.contains(.control) ? 2 : 0)
+      if (picker || canSample) && !e.isARepeat {
+        if mods.isEmpty {
+          copyColor()
+        } else if mods == .shift {
+          copyColor(1)
+        } else if mods == .control {
+          copyColor(2)
+        }
       }
-    case 1: if cmd { finish(.save) }
-    case 35: finish(.pin)
-    case 6: if cmd { back(sh) }
     case 51:
       if let i = marks.lastIndex(where: {
         $0.box.insetBy(dx: -12 * scale, dy: -12 * scale).contains(cursor)
@@ -330,9 +363,10 @@ class Editor: NSView {
         e.keyCode == 125 ? -n : e.keyCode == 126 ? n : 0)
     default: break
     }
+    hoverButton(pointerInside ? button(at: CGPoint(x: cursor.x / scale, y: cursor.y / scale)) : nil)
     needsDisplay = true
   }
-  let kEscape = 53
+
   private func paintMarks(in context: CGContext) {
     for mark in marks { mark.paint(context, scale, filters: filters) }
     draft?.paint(context, scale, filters: filters)
@@ -346,11 +380,16 @@ class Editor: NSView {
   }
 
   func rendered() -> CGImage {
-    if marks.isEmpty && draft == nil { return image }
+    if draft == nil {
+      if marks.isEmpty { return image }
+      if let composite { return composite }
+    }
     let c = bitmap(for: image)!
     c.draw(image, in: full)
     paintMarks(in: c)
-    return c.makeImage()!
+    let result = c.makeImage()!
+    if draft == nil { composite = result }
+    return result
   }
 
   func crop() -> CGImage? {
@@ -360,7 +399,8 @@ class Editor: NSView {
 
     // Filters sample neighboring pixels. Composite those before cropping so
     // a partially selected blur or mosaic stays identical to the preview.
-    let filtered = marks.contains { $0.tool == 7 || $0.tool == 8 }
+    let filtered =
+      marks.contains { $0.tool == 7 || $0.tool == 8 }
       || draft?.tool == 7 || draft?.tool == 8
     let source = filtered ? rendered() : image
     let pixels = CGRect(x: r.minX, y: full.height - r.maxY, width: r.width, height: r.height)
@@ -381,18 +421,31 @@ class Editor: NSView {
       NSPasteboard.general.clearContents()
       guard NSPasteboard.general.writeObjects([display]) else { return }
     }
-    if action == .pin { app.pin(display) }
+    if action == .pin {
+      let rect = (selection ?? hover).integral.intersection(full)
+      app.pin(
+        display, at: CGPoint(x: screen.minX + rect.minX / scale, y: screen.minY + rect.minY / scale)
+      )
+    }
     let save = action == .save
     let config = Export()
     let limit = defaults.bool(forKey: "history") ? defaults.integer(forKey: "limit") : 0
     if save { app.busy = true } else { app.end() }
     Task { @MainActor in
       if save {
+        let visible = app.panels.filter { $0.isVisible }
+        defer {
+          if !app.panels.isEmpty {
+            app.busy = false
+            visible.forEach { $0.orderFrontRegardless() }
+            self.window?.makeKey()
+          }
+        }
         do {
-          _ = try await Store.shared.export(img, config)
+          visible.forEach { $0.orderOut(nil) }
+          guard try await config.saveAs(img, store: .shared) != nil else { return }
           app.end()
         } catch {
-          app.busy = false
           alert(error.localizedDescription)
           return
         }
@@ -407,27 +460,109 @@ class Editor: NSView {
   }
   var sample: CGRect {
     CGRect(
-      x: min(full.width - 1, cursor.x), y: max(0, full.height - 1 - cursor.y), width: 1, height: 1)
+      x: max(0, min(full.width - 1, floor(cursor.x))),
+      y: max(0, min(full.height - 1, full.height - 1 - floor(cursor.y))), width: 1, height: 1)
   }
-  var hex: String {
-    guard let img = image.cropping(to: sample),
-      let c = NSBitmapImageRep(cgImage: img).colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB)
-    else { return "" }
-    let rgb =
-      Int32(round(c.redComponent * 255)) << 16 | Int32(round(c.greenComponent * 255)) << 8
-      | Int32(round(c.blueComponent * 255))
-    return Rules.shared.color(rgb: rgb, mode: 0)
+  var canSample: Bool {
+    pointerInside && highlighted == nil
+      && (initial != nil || (selection?.contains(cursor) ?? true))
   }
-  func copyColor(_ format: Int = 0) {
-    guard let value = Int32(hex.dropFirst(), radix: 16) else { return }
-    let s = Rules.shared.color(rgb: value, mode: Int32(format))
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(s, forType: .string)
-    app.end()
+  func pixel(_ source: CGImage) -> Int32? {
+    guard let img = source.cropping(to: sample), let context = bitmap(for: img),
+      let bytes = context.data?.assumingMemoryBound(to: UInt8.self)
+    else { return nil }
+    context.draw(img, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+    return withExtendedLifetime(context) {
+      Int32(bytes[0]) << 16 | Int32(bytes[1]) << 8 | Int32(bytes[2])
+    }
+  }
+  func colorString(_ rgb: Int32, _ format: Int32? = nil) -> String {
+    Rules.shared.color(rgb: rgb, mode: format ?? (colorMode.rgb ? 1 : 0))
+  }
+  func copyColor(_ format: Int32? = nil, to pb: NSPasteboard = .general) {
+    guard let rgb = pixel(rendered()) else { return }
+    pb.clearContents()
+    guard pb.setString(colorString(rgb, format), forType: .string) else { return }
+    if picker {
+      app.end()
+      return
+    }
+    copied = true
+    needsDisplay = true
+    copyTask?.cancel()
+    let task = DispatchWorkItem { [weak self] in
+      self?.copied = false
+      self?.needsDisplay = true
+    }
+    copyTask = task
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: task)
+  }
+  func drawColor(_ source: CGImage, _ c: CGContext) {
+    guard canSample, let rgb = pixel(source) else { return }
+    let attrs: [NSAttributedString.Key: Any] = [
+      .foregroundColor: NSColor.white,
+      .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .medium),
+    ]
+    let value = colorString(rgb)
+    let coord = "\(Int(sample.minX)), \(Int(sample.minY))"
+    // Use a fixed 25 × 15 grid so the preview stays aligned in both formats.
+    let width: CGFloat = 187
+    let height: CGFloat = barVisible ? 70 : 181
+    let x = cursor.x / scale
+    let y = cursor.y / scale
+    var rect = CGRect(
+      x: max(0, x + width + 18 > bounds.width ? x - width - 18 : x + 18),
+      y: max(0, min(bounds.height - height, y - height - 16)), width: width, height: height)
+    if barVisible && rect.intersects(bar) {
+      rect.origin.y = bar.maxY + height + 6 <= bounds.height ? bar.maxY + 6 : bar.minY - height - 6
+    }
+    NSColor(white: 0.08, alpha: 0.96).setFill()
+    NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7).fill()
+    if !barVisible {
+      let lens = CGRect(x: rect.minX + 6, y: rect.minY + 70, width: 175, height: 105)
+      let area = sample.insetBy(dx: -12, dy: -7)
+      let clipped = area.intersection(full)
+      c.interpolationQuality = .none
+      if let part = source.cropping(to: clipped) {
+        c.draw(
+          part,
+          in: CGRect(
+            x: lens.minX + (clipped.minX - area.minX) * 7,
+            y: lens.minY + (area.maxY - clipped.maxY) * 7, width: clipped.width * 7,
+            height: clipped.height * 7))
+      }
+      c.setStrokeColor(NSColor.systemRed.cgColor)
+      c.stroke(lens.insetBy(dx: 84, dy: 49))
+    }
+    let swatch = CGRect(x: rect.minX + 10, y: rect.minY + 29, width: 14, height: 14)
+    NSColor(
+      srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat(rgb >> 8 & 255) / 255,
+      blue: CGFloat(rgb & 255) / 255, alpha: 1
+    ).setFill()
+    swatch.fill()
+    NSColor.white.setStroke()
+    NSBezierPath(rect: swatch).stroke()
+    (copied ? tr("已复制", "Copied") : coord).draw(
+      at: CGPoint(x: rect.minX + 10, y: rect.minY + 47), withAttributes: attrs)
+    value.draw(at: CGPoint(x: rect.minX + 30, y: rect.minY + 28), withAttributes: attrs)
+    let hint =
+      picker
+      ? tr("C 复制 HEX    Shift+C 复制 RGB", "C Copy HEX    Shift+C Copy RGB")
+      : tr("C 复制颜色    Shift 切换格式", "C Copy    Shift HEX / RGB")
+    let style: [NSAttributedString.Key: Any] = [
+      .font: NSFont.systemFont(ofSize: 11, weight: .medium),
+      .foregroundColor: NSColor(white: 0.85, alpha: 1),
+    ]
+    NSColor.white.withAlphaComponent(0.2).setFill()
+    CGRect(x: rect.minX + 9, y: rect.minY + 23, width: width - 18, height: 1).fill()
+    hint.draw(
+      at: CGPoint(x: rect.midX - hint.size(withAttributes: style).width / 2, y: rect.minY + 5),
+      withAttributes: style)
   }
   override func draw(_ dirty: NSRect) {
     let c = NSGraphicsContext.current!.cgContext
-    c.draw(rendered(), in: bounds)
+    let source = rendered()
+    c.draw(source, in: bounds)
     let attrs: [NSAttributedString.Key: Any] = [
       .foregroundColor: NSColor.white,
       .font: NSFont.monospacedSystemFont(ofSize: 14, weight: .medium),
@@ -455,35 +590,7 @@ class Editor: NSView {
       "\(Int(r.width)) × \(Int(r.height))".draw(
         at: CGPoint(x: label.minX + 5, y: label.minY + 4), withAttributes: attrs)
     }
-    if selection != nil && initial == nil {
-      NSColor(white: 0.12, alpha: 0.96).setFill()
-      NSBezierPath(roundedRect: bar, xRadius: 9, yRadius: 9).fill()
-      for (i, s) in [
-        "✥", "□", "○", "↗", "╱", "✎", "T", "▦", "◌", "■", "↶", "↷", "P", "↓", "✓", "×",
-      ].enumerated() {
-        let x = bar.minX + CGFloat(i) * 34
-        if tool == i {
-          NSColor.systemBlue.setFill()
-          NSBezierPath(
-            roundedRect: CGRect(x: x + 2, y: bar.minY + 4, width: 30, height: 30), xRadius: 6,
-            yRadius: 6
-          ).fill()
-        }
-        s.draw(at: CGPoint(x: x + 10, y: bar.minY + 10), withAttributes: attrs)
-      }
-    } else {
-      let x = cursor.x / scale
-      let y = cursor.y / scale
-      let lens = CGRect(
-        x: x + 140 > bounds.width ? x - 130 : x + 18, y: max(30, min(bounds.height - 110, y - 120)),
-        width: 105, height: 105)
-      NSColor.black.setFill()
-      lens.insetBy(dx: -2, dy: -2).offsetBy(dx: 0, dy: -24).fill()
-      c.interpolationQuality = .none
-      if let part = image.cropping(to: sample.insetBy(dx: -7, dy: -7)) { c.draw(part, in: lens) }
-      c.setStrokeColor(NSColor.systemRed.cgColor)
-      c.stroke(lens.insetBy(dx: 49, dy: 49))
-      hex.draw(at: CGPoint(x: lens.minX + 15, y: lens.minY - 21), withAttributes: attrs)
-    }
+    drawColor(source, c)
+    if barVisible { drawToolbar() }
   }
 }
