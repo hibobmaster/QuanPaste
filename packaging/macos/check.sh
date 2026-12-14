@@ -7,7 +7,21 @@ for path in "$@"; do
   [[ $bytes -gt 0 && $bytes -le 30000000 ]] || exit 1
   if [[ -d "$path" ]]; then
     bin="$path/Contents/MacOS/QuanPaste"
+    source "$(dirname "$0")/version.sh"
+    info="$path/Contents/Info.plist"
+    [[ $(plutil -extract CFBundleShortVersionString raw "$info") == "$QUANPASTE_VERSION" ]]
+    [[ $(plutil -extract CFBundleVersion raw "$info") == "$QUANPASTE_BUILD" ]]
+    [[ $(plutil -extract LSMinimumSystemVersion raw "$info") == 14.0 ]]
+    [[ $(plutil -extract CFBundleIdentifier raw "$info") == com.bobmaster.quanpaste ]]
+    for intent in CaptureIntent ColorIntent PinImageIntent TextIntent; do
+      grep -q "$intent" "$path/Contents/Resources/Metadata.appintents/extract.actionsdata"
+    done
+    strings="$path/Contents/Resources/zh-Hans.lproj/Localizable.strings"
+    for key in "Capture with QuanPaste" "Pin an image with QuanPaste" "Pick a color with QuanPaste" "Recognize text with QuanPaste" "Image"; do
+      [[ -n $(plutil -extract "$key" raw "$strings") ]]
+    done
     [[ $(lipo -archs "$bin") == arm64 ]]
+    [[ $(xcrun vtool -show-build "$bin" | awk '/minos/ {print $2}') == 14.0 ]]
     [[ -z $(find "$path" \( -iname '*.jar' -o -iname '*skiko*' -o -iname '*jvm*' -o -iname '*jdbc*' -o -iname runtime -o -iname '*.dylib' \) -print) ]]
     otool -L "$bin" >build/linked-libraries.txt
     if tail -n +2 build/linked-libraries.txt | grep -Ev '^[[:space:]]+(/System/|/usr/lib/|@rpath/libswift)';then exit 1;fi

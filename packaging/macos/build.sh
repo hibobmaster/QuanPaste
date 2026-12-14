@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+source packaging/macos/version.sh
 mode=${1:-development}
 case "$mode" in
   development|local|release) ;;
@@ -20,15 +21,15 @@ mkdir -p "$app/Contents/"{MacOS,Resources}
 cp "$bin/QuanPaste" "$app/Contents/MacOS/"
 strip -x "$app/Contents/MacOS/QuanPaste"
 cp build/libs/WebP-LICENSE LICENSE "$app/Contents/Resources/"
-cat >"$app/Contents/Info.plist" <<'PLIST'
+cat >"$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>QuanPaste</string>
 <key>CFBundleIdentifier</key><string>com.bobmaster.quanpaste</string>
 <key>CFBundleName</key><string>QuanPaste</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>3</string>
-<key>CFBundleShortVersionString</key><string>0.3.0</string>
+<key>CFBundleVersion</key><string>$QUANPASTE_BUILD</string>
+<key>CFBundleShortVersionString</key><string>$QUANPASTE_VERSION</string>
 <key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>CFBundleLocalizations</key><array><string>en</string><string>zh-Hans</string></array>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
@@ -37,6 +38,9 @@ cat >"$app/Contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 bash packaging/macos/intents.sh "$app/Contents/Resources" "$bin"
+mkdir -p "$app/Contents/Resources/zh-Hans.lproj"
+plutil -convert binary1 -o "$app/Contents/Resources/zh-Hans.lproj/Localizable.strings" \
+  packaging/macos/zh-Hans.lproj/Localizable.strings
 bash packaging/macos/icons.sh "$app"
 bash packaging/macos/check.sh "$app"
 if [[ "$mode" == development ]]; then
@@ -50,7 +54,7 @@ case "$mode" in
 release) ln -s /Applications "$dest/Applications"; bash packaging/macos/release.sh "$dest" ;;
 local)
   ln -s /Applications "$dest/Applications"
-  dmg=build/QuanPaste-0.3.0-local.dmg
+  dmg="build/QuanPaste-$QUANPASTE_VERSION-local.dmg"
   hdiutil create -ov -volname QuanPaste -srcfolder "$dest" -format UDZO "$dmg"
   bash packaging/macos/check.sh "$app" "$dmg"
   hdiutil verify "$dmg"

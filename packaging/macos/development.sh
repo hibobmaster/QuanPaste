@@ -36,7 +36,8 @@ if [[ -d "$previous" ]]; then
 fi
 "$app/Contents/MacOS/QuanPaste" --test
 ln -s /Applications "$dest/Applications"
-dmg=build/QuanPaste-0.3.0-development.dmg
+version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
+dmg="build/QuanPaste-$version-development.dmg"
 hdiutil create -ov -volname QuanPaste -srcfolder "$dest" -format UDZO "$dmg"
 codesign --sign "$SIGN_IDENTITY" --timestamp=none "$dmg"
 codesign --verify --strict "$dmg"

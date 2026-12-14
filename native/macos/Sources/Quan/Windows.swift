@@ -152,6 +152,7 @@ struct Preferences: View {
   @State var section = 0
   @State var screen = CGPreflightScreenCaptureAccess()
   @State var access = AXIsProcessTrusted()
+  @State var posting = CGPreflightPostEventAccess()
   @State var login = SMAppService.mainApp.status
   let titles =
     zh
@@ -199,6 +200,16 @@ struct Preferences: View {
           Divider()
           permission(.accessibility, access)
           Divider()
+          SettingsControl(tr("发送滚动事件", "Post scroll events")) {
+            if posting {
+              Text(tr("已授权", "Allowed")).foregroundStyle(.secondary)
+            } else {
+              Button(tr("请求授权", "Request access")) {
+                posting = CGRequestPostEventAccess()
+              }
+            }
+          }
+          Divider()
           Text(tr("OCR 仅在本机运行，搜索索引未加密。", "OCR runs locally. The search index is not encrypted."))
             .settingsNote()
           Button(tr("选择自动遮挡的敏感信息…", "Choose sensitive data to mask…")) {
@@ -222,6 +233,7 @@ struct Preferences: View {
     ) { _ in
       screen = CGPreflightScreenCaptureAccess()
       access = AXIsProcessTrusted()
+      posting = CGPreflightPostEventAccess()
       login = SMAppService.mainApp.status
     }
   }
@@ -372,8 +384,8 @@ struct Preferences: View {
               "macOS 将屏幕和音频归为一项。QuanPaste 只截取画面，不录音。",
               "macOS groups screen and audio access. QuanPaste captures only pixels, never audio.")
             : tr(
-              "识别鼠标下的控件，方便精确框选。也可手动选择区域。",
-              "Detects controls under the pointer for precise selection. Manual selection works without it."
+              "用于选择父子控件。自动滚动还需要发送事件的权限，手动框选和滚动不受影响。",
+              "Enables control selection. Auto-scroll also needs event access. You can always select and scroll manually."
             )
         )
         .settingsNote(indent: 0)
@@ -391,13 +403,16 @@ struct Preferences: View {
 
   private var about: some View {
     let version =
-      Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.3.0"
+      Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.8.0"
+    let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "8"
     return VStack(spacing: 6) {
       Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 72, height: 72)
         .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
       Text("QuanPaste").font(.title.bold())
-      Text(tr("版本 ", "Version ") + version + " · " + tr("MIT 许可", "MIT License"))
-        .foregroundStyle(.secondary)
+      Text(
+        tr("版本 ", "Version ") + version + " (Build " + build + ") · " + tr("MIT 许可", "MIT License")
+      )
+      .foregroundStyle(.secondary)
       if let url = Bundle.main.url(forResource: "LICENSE", withExtension: nil),
         let license = try? String(contentsOf: url, encoding: .utf8)
       {

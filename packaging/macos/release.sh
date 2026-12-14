@@ -5,7 +5,8 @@ set -euo pipefail
 [[ "$SIGN_IDENTITY" == "Developer ID Application: "* ]]
 security find-identity -v -p codesigning | grep -F "$SIGN_IDENTITY"
 app="$1/QuanPaste.app"
-dmg=build/QuanPaste-0.3.0-macos-arm64.dmg
+version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
+dmg="build/QuanPaste-$version-macos-arm64.dmg"
 bash packaging/macos/sign.sh "$app"
 "$app/Contents/MacOS/QuanPaste" --test
 hdiutil create -ov -volname QuanPaste -srcfolder "$1" -format UDZO "$dmg"
