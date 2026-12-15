@@ -23,6 +23,14 @@ import ScreenCaptureKit
     guard let scope = VerificationScope.current, dataRoot == scope.root,
       defaults === scope.preferences, actionPasteboard.name != .general
     else { throw Failure("Isolation") }
+    let options = Array(CommandLine.arguments.dropFirst(2))
+    if options.first == "--scroll-receiver" {
+      guard options.count == 3, let pid = pid_t(options[1]),
+        let mode = NativeMode(rawValue: options[2])
+      else { throw Failure("Expected receiver PID and mode") }
+      try await nativeScroll(pid, mode)
+      return
+    }
     try await verifyEdits()
     try await benchmarkIndex()
     try await verifyAutomation(verifyIntent)
@@ -82,7 +90,7 @@ import ScreenCaptureKit
     manager.enableRestoration(true)
     defer {
       app.end()
-      manager.items.forEach { $0.closePin() }
+      for pin in manager.items { pin.closePin() }
       manager.enableRestoration(false)
     }
     guard let context = RenderPipeline.bitmap(860, 280) else { throw Failure("Canvas") }
