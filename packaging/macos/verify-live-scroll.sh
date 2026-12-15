@@ -34,7 +34,7 @@ cat >"$bundle/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 codesign -f -s - "$bundle"
-for mode in auto stall focus cover; do
+for mode in auto toolbar stall focus cover; do
   log="$work/$mode"
   "$bundle/Contents/MacOS/$name" "--$mode" >"$log.events" &
   pid=$!
@@ -50,7 +50,7 @@ for mode in auto stall focus cover; do
   grep -Fq "PASS native $mode" "$log.out"
   grep -Fxq "Workflow OK" "$log.out"
   case "$mode" in
-    auto) expected=9; grep -Fxq 'position=1200.0' "$log.events" ;;
+    auto|toolbar) expected=9; grep -Fxq 'position=1200.0' "$log.events" ;;
     stall) expected=3; [[ $(grep -c 'blocked=true' "$log.events") == 3 ]] ;;
     focus|cover) expected=1 ;;
   esac

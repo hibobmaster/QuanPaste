@@ -68,4 +68,28 @@ extension CaptureModeTests {
     XCTAssertFalse(target.isFocused(point, front: 11, windows: [dialog, target]))
     XCTAssertFalse(target.isFocused(point, front: 11, windows: [moved]))
   }
+
+  func testFullScreenToolbarNeedsIndependentDocumentFocus() {
+    let rect = CGRect(x: 0, y: 33, width: 1470, height: 923)
+    let doc = ScrollTarget(pid: 11, window: 3, bounds: rect)
+    let toolbar = ScrollTarget(
+      pid: 11, window: 4, bounds: CGRect(x: 0, y: 33, width: 1470, height: 68))
+    let windows = [toolbar, doc]
+    let p = rect.center
+    XCTAssertEqual(ScrollTarget.activeWindow(for: 11, windows: windows) { rect }, doc)
+    XCTAssertTrue(doc.isFocused(p, front: 11, windows: windows) { rect })
+    XCTAssertFalse(doc.isFocused(p, front: 11, windows: windows))
+    XCTAssertFalse(doc.isFocused(p, front: 11, windows: windows) { toolbar.bounds })
+    XCTAssertFalse(doc.isFocused(p, front: 12, windows: windows) { rect })
+    XCTAssertFalse(doc.isFocused(toolbar.bounds.center, front: 11, windows: windows) { rect })
+    XCTAssertFalse(toolbar.isFocused(toolbar.bounds.center, front: 11, windows: windows) { rect })
+    let dialog = ScrollTarget(pid: 11, window: 5, bounds: toolbar.bounds.offsetBy(dx: 0, dy: 10))
+    XCTAssertFalse(doc.isFocused(p, front: 11, windows: [dialog, doc]) { rect })
+    XCTAssertFalse(doc.isFocused(p, front: 11, windows: [toolbar, dialog, doc]) { rect })
+    XCTAssertTrue(
+      doc.isFocused(p, front: 11, windows: [doc]) {
+        XCTFail("Ordinary windows do not need an AX round trip")
+        return nil
+      })
+  }
 }

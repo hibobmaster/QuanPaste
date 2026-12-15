@@ -176,7 +176,10 @@ class Agent: NSObject {
     }
     var foreground: CGRect?
     if case .active(let pid) = start {
-      foreground = ScrollTarget.ordered().first { $0.pid == pid }?.bounds
+      foreground =
+        ScrollTarget.activeWindow(for: pid, windows: ScrollTarget.ordered()) {
+          AXUIElement.focusedFrame(for: pid)
+        }?.bounds
     }
     guard CGPreflightScreenCaptureAccess() || (!measuring && CGRequestScreenCaptureAccess()) else {
       if measuring { return }

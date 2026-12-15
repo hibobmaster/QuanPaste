@@ -3,7 +3,7 @@ import AppKit
 // Only used by packaging/macos/verify-live-scroll.sh. The receiver is a
 // separate application that receives the wheel events in an NSScrollView.
 extension WorkflowCheck {
-  enum NativeMode: String { case auto, stall, focus, cover }
+  enum NativeMode: String { case auto, toolbar, stall, focus, cover }
 
   static func nativeScroll(_ pid: pid_t, _ mode: NativeMode) async throws {
     guard CGPreflightScreenCaptureAccess(), AXIsProcessTrusted(), CGPreflightPostEventAccess()
@@ -21,6 +21,12 @@ extension WorkflowCheck {
       guard !receiver.isTerminated else { throw Failure("Receiver quit") }
       guard let t = ScrollTarget.at(center), t.pid == pid, t.bounds == bounds else { return false }
       return t.canScroll(center)
+    }
+    if mode == .toolbar {
+      let first = ScrollTarget.ordered().first { $0.pid == pid }
+      try require(
+        first?.bounds == CGRect(origin: bounds.origin, size: CGSize(width: 620, height: 28))
+          && AXUIElement.focusedFrame(for: pid) == bounds, "Separate toolbar and focused document")
     }
     defer {
       app.scrolling?.close()
@@ -45,7 +51,7 @@ extension WorkflowCheck {
       return model.ready
     }
     switch mode {
-    case .auto:
+    case .auto, .toolbar:
       try await wait("Auto-scroll to editor") {
         if model.paused || !model.automatic { throw Failure(model.hint) }
         return !app.panels.isEmpty
@@ -68,7 +74,7 @@ extension WorkflowCheck {
         }
         try require(!white(end - 2) && white(end + 2), "Incorrect native row \(i + 1)")
       }
-      print("PASS native auto", result.width, "x", result.height, "40 rows")
+      print("PASS native", mode.rawValue, result.width, "x", result.height, "40 rows")
     case .stall:
       try await wait("Automatic to manual") { !model.automatic }
       try require(model.run.repeats == 3 && !model.paused && !model.canUndo, "Manual fallback")

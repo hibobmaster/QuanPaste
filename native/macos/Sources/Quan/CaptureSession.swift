@@ -1,6 +1,36 @@
 import AppKit
 import ScreenCaptureKit
 
+extension AXUIElement {
+  var captureFrame: CGRect? {
+    var p: CFTypeRef?
+    var s: CFTypeRef?
+    var origin = CGPoint.zero
+    var size = CGSize.zero
+    guard AXUIElementCopyAttributeValue(self, kAXPositionAttribute as CFString, &p) == .success,
+      AXUIElementCopyAttributeValue(self, kAXSizeAttribute as CFString, &s) == .success,
+      let p, let s, CFGetTypeID(p) == AXValueGetTypeID(), CFGetTypeID(s) == AXValueGetTypeID(),
+      AXValueGetValue(p as! AXValue, .cgPoint, &origin),
+      AXValueGetValue(s as! AXValue, .cgSize, &size)
+    else { return nil }
+    return CGRect(origin: origin, size: size)
+  }
+
+  static func focusedFrame(for pid: pid_t) -> CGRect? {
+    guard AXIsProcessTrusted() else { return nil }
+    let app = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(app, 0.06)
+    var value: CFTypeRef?
+    guard
+      AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &value) == .success,
+      let value, CFGetTypeID(value) == AXUIElementGetTypeID()
+    else { return nil }
+    let window = value as! AXUIElement
+    AXUIElementSetMessagingTimeout(window, 0.06)
+    return window.captureFrame
+  }
+}
+
 extension NSScreen {
   var displayID: CGDirectDisplayID {
     (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0

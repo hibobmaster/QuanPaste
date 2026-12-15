@@ -152,20 +152,9 @@ class Editor: NSView {
           var hierarchy = [CGRect]()
           var current = el
           for _ in 0..<8 {
-            var p: CFTypeRef?
-            var s: CFTypeRef?
             var parent: CFTypeRef?
-            var origin = CGPoint.zero
-            var size = CGSize.zero
-            if AXUIElementCopyAttributeValue(current, kAXPositionAttribute as CFString, &p)
-              == .success,
-              AXUIElementCopyAttributeValue(current, kAXSizeAttribute as CFString, &s) == .success,
-              let p, let s, CFGetTypeID(p) == AXValueGetTypeID(),
-              CFGetTypeID(s) == AXValueGetTypeID(),
-              AXValueGetValue(p as! AXValue, .cgPoint, &origin),
-              AXValueGetValue(s as! AXValue, .cgSize, &size)
-            {
-              let r = local(CGRect(origin: origin, size: size))
+            if let frame = current.captureFrame {
+              let r = local(frame)
               if r.contains(old), !hierarchy.contains(r) { hierarchy.append(r) }
             }
             guard

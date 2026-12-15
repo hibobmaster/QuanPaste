@@ -30,15 +30,31 @@ struct ScrollTarget: Equatable {
       width: size.width, height: size.height)
     return bounds.contains(area) ? window : nil
   }
-  func isFocused(_ point: CGPoint, front: pid_t?, windows: [Self]) -> Bool {
-    front == pid && windows.first(where: { $0.pid == pid }) == self
-      && windows.first(where: { $0.bounds.contains(point) }) == self
+  static func activeWindow(
+    for pid: pid_t, windows: [Self], focusedFrame: () -> CGRect?
+  ) -> Self? {
+    var owned = windows.lazy.filter { $0.pid == pid }.makeIterator()
+    guard let front = owned.next() else { return nil }
+    // In full screen AppKit may list a separate title/toolbar surface at
+    // layer zero directly above the document. Only skip that surface if
+    // Accessibility independently confirms the underlying window's frame.
+    guard let next = owned.next(), front.bounds.origin == next.bounds.origin,
+      front.bounds.width == next.bounds.width, front.bounds.height < next.bounds.height,
+      focusedFrame() == next.bounds
+    else { return front }
+    return next
+  }
+  func isFocused(
+    _ point: CGPoint, front: pid_t?, windows: [Self], focusedFrame: () -> CGRect? = { nil }
+  ) -> Bool {
+    front == pid && Self.at(point, in: windows) == self
+      && Self.activeWindow(for: pid, windows: windows, focusedFrame: focusedFrame) == self
   }
   @MainActor func canScroll(_ point: CGPoint) -> Bool {
     AXIsProcessTrusted() && CGPreflightPostEventAccess()
       && isFocused(
         point, front: NSWorkspace.shared.frontmostApplication?.processIdentifier,
-        windows: Self.ordered())
+        windows: Self.ordered(), focusedFrame: { AXUIElement.focusedFrame(for: pid) })
   }
   func wheelEvent(_ distance: Int32, to point: CGPoint, hitWindow: Int) -> CGEvent? {
     guard distance > 0, bounds.contains(point), window != kCGNullWindowID,
@@ -58,7 +74,9 @@ struct ScrollTarget: Equatable {
     // outside the normal-window list. Test the actual delivery point last.
     let hit = NSWindow.windowNumber(
       at: CGPoint(x: point.x, y: top - point.y), belowWindowWithWindowNumber: 0)
-    guard let event = wheelEvent(distance, to: point, hitWindow: hit) else { return false }
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+      let event = wheelEvent(distance, to: point, hitWindow: hit)
+    else { return false }
     // postToPid bypasses WindowServer routing. AppKit then receives window 0
     // and never forwards the event to the scroll view.
     event.post(tap: .cgSessionEventTap)
