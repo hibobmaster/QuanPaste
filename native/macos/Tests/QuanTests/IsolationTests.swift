@@ -4,6 +4,24 @@ import XCTest
 @testable import Quan
 
 final class IsolationTests: XCTestCase {
+  @MainActor func testInteractiveVerificationOwnsOnlyItsTemporarySocket() throws {
+    let original = app.channel
+    let scope = VerificationScope()
+    let root = scope.interactiveChannel.root
+    defer {
+      app.channel = original
+      scope.cleanup()
+    }
+    XCTAssertNotEqual(root, LocalChannel().root)
+    XCTAssertTrue(scope.beginInteractive())
+    XCTAssertFalse(scope.beginInteractive())
+    XCTAssertEqual(app.channel?.root, root)
+    XCTAssertTrue(
+      FileManager.default.fileExists(atPath: root.appendingPathComponent("command.sock").path))
+    app.channel = original
+    scope.cleanup()
+    XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
+  }
   @MainActor func testAutomaticChecksAreIsolated() async throws {
     let scope = try XCTUnwrap(VerificationScope.current)
     XCTAssertTrue(scope.preferences === defaults)

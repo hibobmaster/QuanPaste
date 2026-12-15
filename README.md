@@ -126,3 +126,5 @@ bash packaging/macos/verify-development.sh
 开发打包优先沿用 `build/last-dev` 指向应用的 Apple Development 身份，并比较签名要求。第一次构建若存在多个证书，用 `SIGN_IDENTITY` 指定。签名失败将停止打包。无证书时可显式运行 `bash packaging/macos/build.sh local`，临时签名的权限可能在重建后变化。APP 和 DMG 分别限制在 30,000,000 字节以内。
 
 验证脚本检查签名、架构、依赖、元数据和 DMG，执行 `--test`、`--verify-workflow` 与 `--verify-ui --measure --idle-minute`。使用临时数据库、临时偏好和独立剪贴板。已授权时会在屏幕上打开测试窗口并实际采集画面，请保持桌面可见，不要操作测试窗口。屏幕采样只在内存中处理。未授权的项目会跳过并单独报告。请勿用真实历史进行迁移或删除测试。
+
+实测「快捷指令」与拖放时，先退出其他 QuanPaste 实例，再用 `"$bin" --verify-ui --interactive` 启动独立测试会话。终端会输出会话 UUID，`"$bin" --verify-command "$UUID" capture --scroll` 可向该会话发起滚动截图。设置、历史、默认导出目录和应用剪贴板都临时隔离。会话 15 分钟后自动退出，也可以提前从菜单栏退出。指定的外部输出文件和系统「快捷指令」里新建的指令由测试者单独管理。

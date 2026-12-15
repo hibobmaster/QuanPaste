@@ -96,6 +96,16 @@ final class Delegate: NSObject, NSApplicationDelegate {
     HistoryIndex.shared.start()
     Task.detached(priority: .utility) { ImageTransfer.purge() }
     if CommandLine.arguments.contains("--verify-ui") {
+      // Keep a real menu application available to system Shortcuts and a
+      // separate CLI client, without opening a user's database or socket.
+      if CommandLine.arguments.contains("--interactive") {
+        guard let scope = VerificationScope.current, scope.beginInteractive() else { exit(1) }
+        app.status.button?.toolTip = "QuanPaste · UI Test"
+        let line = "UI test session " + scope.session.uuidString + "\n"
+        FileHandle.standardOutput.write(Data(line.utf8))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 900) { NSApp.terminate(nil) }
+        return
+      }
       Task { @MainActor in
         print(
           "screens", NSScreen.screens.count, "capture", CGPreflightScreenCaptureAccess(), "AX",

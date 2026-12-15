@@ -18,6 +18,9 @@ final class VerificationScope {
     atexit { VerificationScope.current?.cleanup() }
     return VerificationScope()
   }()
+  let session = UUID()
+  var interactiveChannel: LocalChannel { .verification(session) }
+  private var ownsChannel = false
   let suite: String
   let preferences: UserDefaults
   let root: URL
@@ -34,7 +37,16 @@ final class VerificationScope {
     board = result
     return result
   }
+  @MainActor func beginInteractive() -> Bool {
+    guard !ownsChannel, startChannel(interactiveChannel) else { return false }
+    ownsChannel = true
+    return true
+  }
   func cleanup() {
+    if ownsChannel {
+      try? FileManager.default.removeItem(at: interactiveChannel.root)
+      ownsChannel = false
+    }
     board?.releaseGlobally()
     board = nil
     preferences.removePersistentDomain(forName: suite)
