@@ -19,15 +19,19 @@ extension AXUIElement {
   static func focusedFrame(for pid: pid_t) -> CGRect? {
     guard AXIsProcessTrusted() else { return nil }
     let app = AXUIElementCreateApplication(pid)
-    AXUIElementSetMessagingTimeout(app, 0.06)
-    var value: CFTypeRef?
-    guard
-      AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &value) == .success,
-      let value, CFGetTypeID(value) == AXUIElementGetTypeID()
-    else { return nil }
-    let window = value as! AXUIElement
-    AXUIElementSetMessagingTimeout(window, 0.06)
-    return window.captureFrame
+    // Browsers (Chromium/Safari) can briefly stall >60ms on heavy web repaints during scrolling.
+    AXUIElementSetMessagingTimeout(app, 0.25)
+    for attribute in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] {
+      var value: CFTypeRef?
+      if AXUIElementCopyAttributeValue(app, attribute as CFString, &value) == .success,
+        let value, CFGetTypeID(value) == AXUIElementGetTypeID()
+      {
+        let window = value as! AXUIElement
+        AXUIElementSetMessagingTimeout(window, 0.25)
+        if let frame = window.captureFrame { return frame }
+      }
+    }
+    return nil
   }
 }
 

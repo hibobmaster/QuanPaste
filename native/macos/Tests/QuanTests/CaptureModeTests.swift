@@ -116,6 +116,18 @@ extension CaptureModeTests {
       XCTAssertFalse(
         page.isFocused(point, front: 12, windows: [other, toolbar, page]) { page.bounds })
     }
+    // Chromium bottom-left link-preview status bubble and 1pt Retina AX frame rounding
+    // should not falsely trigger "Target lost focus" while the page remains focused.
+    let statusBubble = ScrollTarget(
+      pid: 12, window: 8, bounds: CGRect(x: 0, y: 932, width: 320, height: 24))
+    XCTAssertEqual(
+      ScrollTarget.activeWindow(for: 12, windows: [statusBubble, page]) { page.bounds }, page)
+    XCTAssertTrue(
+      page.isFocused(point, front: 12, windows: [statusBubble, page]) { page.bounds })
+    XCTAssertTrue(
+      page.isFocused(point, front: 12, windows: [statusBubble, tabs, toolbar, page]) {
+        CGRect(x: 0, y: 122, width: 1470, height: 834)
+      })
   }
 }
 

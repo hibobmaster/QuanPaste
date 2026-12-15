@@ -108,4 +108,44 @@ final class ScrollTests: XCTestCase {
     XCTAssertEqual(preview.2, 1)
     XCTAssertFalse(preview.3)
   }
+
+  func testAdaptiveStepPlannerKeepsDefaultAndAdaptsToOvershootAndSlowViews() {
+    var planner = ScrollStepPlanner(viewportPoints: 472)
+    XCTAssertEqual(planner.current, 212)
+    // Healthy AppKit scroll (212pt out of 400pt scrollable span = 53%): unchanged.
+    planner.record(shiftPoints: 212, scrollablePoints: 400)
+    XCTAssertEqual(planner.current, 212)
+
+    // Overshoot / accelerated scroll (300pt out of 400pt = 75% > 65%): shrinks toward 45%.
+    planner.record(shiftPoints: 300, scrollablePoints: 400)
+    XCTAssertLessThan(planner.current, 212)
+    XCTAssertGreaterThanOrEqual(planner.current, planner.minStep)
+
+    // Explicit overshoot backoff returns reverse distance and halves step.
+    let beforeBackoff = planner.current
+    let reverse = planner.backoffForOvershoot()
+    XCTAssertNotNil(reverse)
+    XCTAssertLessThan(planner.current, beforeBackoff)
+
+    // Consecutive tiny shifts (< 16% of span) grow step gently.
+    var slow = ScrollStepPlanner(viewportPoints: 500)
+    let initial = slow.current
+    slow.record(shiftPoints: 30, scrollablePoints: 450)
+    XCTAssertEqual(slow.current, initial)  // Wait for 2 consecutive tiny shifts
+    slow.record(shiftPoints: 30, scrollablePoints: 450)
+    XCTAssertGreaterThan(slow.current, initial)
+  }
+
+  func testBackwardScrollHandlingAndSignedWheelEvents() throws {
+    var manual = ScrollRun(automatic: false)
+    XCTAssertEqual(manual.consume(.uncertain), .wait)
+    XCTAssertEqual(manual.consume(.backward), .wait)
+    XCTAssertEqual(manual.missed, 0)
+
+    let target = ScrollTarget(
+      pid: 14, window: 37, bounds: CGRect(x: 100, y: 100, width: 300, height: 400))
+    let up = try XCTUnwrap(target.signedWheelEvent(80, to: target.bounds.center, hitWindow: 37))
+    XCTAssertEqual(up.getIntegerValueField(.scrollWheelEventPointDeltaAxis1), 80)
+    XCTAssertNil(target.signedWheelEvent(0, to: target.bounds.center, hitWindow: 37))
+  }
 }

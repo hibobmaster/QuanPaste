@@ -51,6 +51,7 @@ class Editor: NSView {
   var erasing = false
   var draggingColor: Int?
   var highlighted: Int?
+  private var pressedButton: Int?
   var showHint = false
   var hintTask: DispatchWorkItem?
   private var shiftAlone = false
@@ -159,6 +160,7 @@ class Editor: NSView {
         width: r.width * scale, height: r.height * scale
       ).integral.intersection(full)
     }
+    let preferScroll = app.afterSelection == .scroll
     if let window = ScrollTarget.at(pos, in: app.windows) {
       let pid = window.pid
       choices.append(local(window.bounds))
@@ -174,12 +176,24 @@ class Editor: NSView {
               == .success, let el = element
           else { return }
           var hierarchy = [CGRect]()
+          var scrollArea: CGRect?
           var current = el
-          for _ in 0..<8 {
+          for _ in 0..<(preferScroll ? 14 : 8) {
             var parent: CFTypeRef?
             if let frame = current.captureFrame {
               let r = local(frame)
-              if r.contains(old), !hierarchy.contains(r) { hierarchy.append(r) }
+              if r.contains(old), !hierarchy.contains(r) {
+                hierarchy.append(r)
+                if preferScroll, scrollArea == nil, r.width >= 96 * scale, r.height >= 96 * scale {
+                  var roleRef: CFTypeRef?
+                  if AXUIElementCopyAttributeValue(current, kAXRoleAttribute as CFString, &roleRef)
+                    == .success, let role = roleRef as? String,
+                    role == kAXScrollAreaRole || role == "AXWebArea"
+                  {
+                    scrollArea = r
+                  }
+                }
+              }
             }
             guard
               AXUIElementCopyAttributeValue(current, kAXParentAttribute as CFString, &parent)
@@ -187,16 +201,34 @@ class Editor: NSView {
             else { break }
             current = parent as! AXUIElement
           }
-          DispatchQueue.main.async { [weak self, hierarchy] in
+          if let scrollArea {
+            hierarchy.removeAll { $0 == scrollArea }
+            hierarchy.insert(scrollArea, at: 0)
+          }
+          DispatchQueue.main.async { [weak self, hierarchy, scrollArea] in
             guard let self, self.edgeRevision == revision, self.cursor == old, self.candidate == 0
             else { return }
-            self.choices = hierarchy.filter { !self.choices.contains($0) } + self.choices
+            if let scrollArea {
+              var merged = [scrollArea]
+              merged += (hierarchy + self.choices).filter { $0 != scrollArea }
+              var seen = [CGRect]()
+              self.choices = merged.filter { r in
+                if seen.contains(r) { return false }
+                seen.append(r)
+                return true
+              }
+            } else if preferScroll {
+              // Keep window first when scrolling and no dedicated AXScrollArea was found.
+              self.choices = self.choices + hierarchy.filter { !self.choices.contains($0) }
+            } else {
+              self.choices = hierarchy.filter { !self.choices.contains($0) } + self.choices
+            }
             self.needsDisplay = true
           }
         }
       }
     }
-    if let box = edges?.box(cursor), (choices.first ?? full).contains(box) {
+    if !preferScroll, let box = edges?.box(cursor), (choices.first ?? full).contains(box) {
       choices.insert(box, at: 0)
     }
     choices.append(full)
@@ -229,20 +261,27 @@ class Editor: NSView {
   }
   override func mouseDown(with e: NSEvent) {
     guard !app.busy, maskTask == nil else { return }
-    window?.makeKey()
     shiftAlone = false
     start = point(e)
     cursor = start
     if picker {
+      window?.makeKey()
       copyColor()
       return
     }
     if let r = selection {
       if pressStyle(at: e.locationInWindow) { return }
       if let i = button(at: e.locationInWindow) {
-        performTool(i)
+        if i == -1 || CaptureTool.all[i].action == .region {
+          performTool(i)
+        } else {
+          // Defer non-menu toolbar actions (especially scrolling capture) to mouseUp so closing
+          // the overlay never leaks a stray mouseUp onto underlying windows and steals focus.
+          pressedButton = i
+        }
         return
       }
+      window?.makeKey()
       if let canvas,
         !canvas.viewport.contains(e.locationInWindow) || !drawingRect.contains(e.locationInWindow)
       {
@@ -350,6 +389,10 @@ class Editor: NSView {
     }
   }
   override func mouseDragged(with e: NSEvent) {
+    if pressedButton != nil {
+      hoverButton(button(at: e.locationInWindow))
+      return
+    }
     if draggingColor != nil { return }
     guard !app.busy, maskTask == nil else { return }
     cursor = point(e)
@@ -410,6 +453,19 @@ class Editor: NSView {
     needsDisplay = true
   }
   override func mouseUp(with e: NSEvent) {
+    if let i = pressedButton {
+      pressedButton = nil
+      if button(at: e.locationInWindow) == i {
+        if CaptureTool.all[i].action == .scroll {
+          // Run after AppKit finishes unwinding the current mouseUp event so closing the
+          // overlay never triggers focus bounce back to QuanPaste or underlying windows.
+          DispatchQueue.main.async { [weak self] in self?.performTool(i) }
+        } else {
+          performTool(i)
+        }
+      }
+      return
+    }
     if lasso != nil {
       finishLasso()
       return
