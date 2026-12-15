@@ -374,9 +374,9 @@ struct ShortcutSettings: View {
         stop()
       }
       HStack {
-        SettingsMenu(title: tr("快捷键预设", "快速鍵預設組", "Presets")) {
+        Menu(tr("快捷键预设", "快速鍵預設組", "Presets")) {
           Button("F1 / F3") { manager.apply(["F1", "F3", "H", "C", "R"]) }
-        }
+        }.fixedSize()
         Button(tr("新增动作…", "新增動作…", "Add action…")) { editing = CaptureRecipe() }
           .sheet(item: $editing) { value in RecipeForm(recipe: value, save: manager.saveRecipe) }
           .sheet(item: $filtering) { row in

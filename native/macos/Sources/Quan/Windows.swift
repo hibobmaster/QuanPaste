@@ -115,30 +115,6 @@ struct SettingsControl<Content: View>: View {
   }
 }
 
-struct SettingsMenu<Content: View>: View {
-  let title: String
-  @ViewBuilder let content: () -> Content
-  @State private var hovered = false
-
-  var body: some View {
-    Menu(content: content) {
-      HStack(spacing: 10) {
-        Text(title)
-        Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
-          .foregroundStyle(.secondary)
-      }
-      .padding(.horizontal, 11).frame(height: 27)
-      .background(
-        Color.primary.opacity(hovered ? 0.11 : 0.07), in: RoundedRectangle(cornerRadius: 8)
-      )
-      .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.12)))
-      .contentShape(Rectangle())
-    }
-    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-    .onHover { hovered = $0 }
-  }
-}
-
 struct Preferences: View {
   static let width: CGFloat = 540
   var fit: (CGFloat) -> Void
@@ -266,14 +242,12 @@ struct Preferences: View {
       }.onChange(of: theme) { app.windowsUI.theme() }
       Divider()
       SettingsControl(tr("语言", "語言", "Language")) {
-        SettingsMenu(title: selectedLanguage.displayName) {
-          Picker("", selection: $language) {
-            ForEach(AppLanguage.allCases, id: \.rawValue) { option in
-              Text(option.displayName).tag(option.rawValue)
-            }
-          }.pickerStyle(.inline).labelsHidden()
-        }.accessibilityLabel(tr("语言", "語言", "Language")).accessibilityValue(
-          selectedLanguage.displayName)
+        Picker(tr("语言", "語言", "Language"), selection: $language) {
+          ForEach(AppLanguage.allCases, id: \.rawValue) { option in
+            Text(option.displayName).tag(option.rawValue)
+          }
+        }.labelsHidden().fixedSize().accessibilityLabel(tr("语言", "語言", "Language"))
+          .accessibilityValue(selectedLanguage.displayName)
       }.onChange(of: language) { app.windowsUI.languageChanged() }
       Divider()
       SettingsControl(tr("登录时启动", "登入時啟動", "Launch at login")) {
@@ -323,25 +297,21 @@ struct Preferences: View {
     VStack(spacing: 7) {
       VStack(spacing: 0) {
         SettingsControl(tr("格式", "格式", "Format")) {
-          SettingsMenu(title: format) {
-            Picker("", selection: $format) {
-              ForEach(["PNG", "JPEG", "WEBP"], id: \.self) { Text($0) }
-            }.pickerStyle(.inline).labelsHidden()
-          }.accessibilityLabel(tr("格式", "格式", "Format")).accessibilityValue(format)
+          Picker(tr("格式", "格式", "Format"), selection: $format) {
+            ForEach(["PNG", "JPEG", "WEBP"], id: \.self) { Text($0).tag($0) }
+          }.labelsHidden().fixedSize().accessibilityLabel(tr("格式", "格式", "Format"))
+            .accessibilityValue(format)
         }
         if format == "WEBP" {
           Divider()
           SettingsControl(tr("压缩方式", "壓縮方式", "Compression")) {
-            SettingsMenu(
-              title: mode == "LOSSY"
-                ? tr("有损", "失真", "Lossy") : tr("无损", "無失真", "Lossless")
-            ) {
-              Picker("", selection: $mode) {
-                Text(tr("无损", "無失真", "Lossless")).tag("LOSSLESS")
-                Text(tr("有损", "失真", "Lossy")).tag("LOSSY")
-              }.pickerStyle(.inline).labelsHidden()
-            }.accessibilityLabel(tr("压缩方式", "壓縮方式", "Compression")).accessibilityValue(
-              mode == "LOSSY" ? tr("有损", "失真", "Lossy") : tr("无损", "無失真", "Lossless"))
+            let compression =
+              mode == "LOSSY" ? tr("有损", "失真", "Lossy") : tr("无损", "無失真", "Lossless")
+            Picker(tr("压缩方式", "壓縮方式", "Compression"), selection: $mode) {
+              Text(tr("无损", "無失真", "Lossless")).tag("LOSSLESS")
+              Text(tr("有损", "失真", "Lossy")).tag("LOSSY")
+            }.labelsHidden().fixedSize().accessibilityLabel(tr("压缩方式", "壓縮方式", "Compression"))
+              .accessibilityValue(compression)
           }
         }
         if format == "JPEG" || format == "WEBP" && mode == "LOSSY" {

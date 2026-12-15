@@ -72,15 +72,20 @@ struct FrameSettings: View {
     }
     Divider()
     SettingsControl(tr("截图外观", "截圖外觀", "Frame")) {
-      menu(tr("圆角", "圓角", "Radius"), $radius, [0, 4, 8, 12, 16, 24, 32, 48, 64])
-      menu(tr("白边", "白邊", "Border"), $border, [0, 1, 2, 4, 8, 12, 16, 24, 32])
-      Toggle(tr("阴影", "陰影", "Shadow"), isOn: $shadow)
+      HStack(spacing: 12) {
+        picker(tr("圆角", "圓角", "Radius"), $radius, [0, 4, 8, 12, 16, 24, 32, 48, 64])
+        picker(tr("白边", "白邊", "Border"), $border, [0, 1, 2, 4, 8, 12, 16, 24, 32])
+        Toggle(tr("阴影", "陰影", "Shadow"), isOn: $shadow)
+      }
     }
   }
-  func menu(_ title: String, _ value: Binding<Int>, _ choices: [Int]) -> some View {
-    Menu("\(title) \(value.wrappedValue)") {
-      Picker(title, selection: value) { ForEach(choices, id: \.self) { Text("\($0) px") } }
-    }.fixedSize()
+  func picker(_ title: String, _ value: Binding<Int>, _ choices: [Int]) -> some View {
+    HStack(spacing: 6) {
+      Text(title).foregroundStyle(.secondary).fixedSize()
+      Picker(title, selection: value) {
+        ForEach(choices, id: \.self) { Text("\($0) px").tag($0) }
+      }.labelsHidden().fixedSize()
+    }
   }
 }
 

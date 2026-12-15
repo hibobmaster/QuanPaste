@@ -506,7 +506,7 @@ struct ShotPreview: View {
           ShotActions(action: action)
         } label: {
           Image(systemName: "ellipsis")
-        }.fixedSize()
+        }.menuIndicator(.hidden).fixedSize()
       }.padding()
     }.task(id: id) {
       do {

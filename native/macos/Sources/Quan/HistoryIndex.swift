@@ -274,7 +274,7 @@ struct IndexSettings: View {
             }
           } label: {
             Image(systemName: "ellipsis.circle")
-          }.fixedSize().menuStyle(.borderlessButton)
+          }.fixedSize().menuStyle(.borderlessButton).menuIndicator(.hidden)
         }
         Toggle(
           "",

@@ -75,24 +75,23 @@ struct HistorySettings: View {
           SettingsControl(tr("保留上限", "保留上限", "Keep latest")) {
             let isCustom = custom || !options.contains(limit)
             let selection = isCustom ? tr("自定义", "自訂", "Custom") : quantity(limit)
-            SettingsMenu(title: selection) {
-              Picker(
-                "",
-                selection: Binding(
-                  get: { custom || !options.contains(limit) ? 0 : limit },
-                  set: { n in
-                    if n == 0 {
-                      input = String(limit)
-                      custom = true
-                    } else {
-                      change(n)
-                    }
-                  })
-              ) {
-                ForEach(options, id: \.self) { Text(quantity($0)).tag($0) }
-                Text(tr("自定义", "自訂", "Custom")).tag(0)
-              }.pickerStyle(.inline).labelsHidden()
-            }.disabled(!enabled).accessibilityLabel(tr("保留上限", "保留上限", "Keep latest"))
+            Picker(
+              tr("保留上限", "保留上限", "Keep latest"),
+              selection: Binding(
+                get: { custom || !options.contains(limit) ? 0 : limit },
+                set: { n in
+                  if n == 0 {
+                    input = String(limit)
+                    custom = true
+                  } else {
+                    change(n)
+                  }
+                })
+            ) {
+              ForEach(options, id: \.self) { Text(quantity($0)).tag($0) }
+              Text(tr("自定义", "自訂", "Custom")).tag(0)
+            }.labelsHidden().fixedSize().disabled(!enabled)
+              .accessibilityLabel(tr("保留上限", "保留上限", "Keep latest"))
               .accessibilityValue(selection)
           }
           Divider()
