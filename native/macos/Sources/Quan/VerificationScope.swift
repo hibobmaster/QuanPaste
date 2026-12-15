@@ -20,7 +20,7 @@ final class VerificationScope {
   }()
   let session = UUID()
   var interactiveChannel: LocalChannel { .verification(session) }
-  private var ownsChannel = false
+  private var reservation: LocalChannel?
   let suite: String
   let preferences: UserDefaults
   let root: URL
@@ -37,15 +37,16 @@ final class VerificationScope {
     board = result
     return result
   }
-  @MainActor func beginInteractive() -> Bool {
-    guard !ownsChannel, startChannel(interactiveChannel) else { return false }
-    ownsChannel = true
+  @MainActor func beginInteractive(reserving channel: LocalChannel) -> Bool {
+    guard reservation == nil, (try? channel.reserve()) != nil, startChannel(interactiveChannel)
+    else { return false }
+    reservation = channel
     return true
   }
   func cleanup() {
-    if ownsChannel {
+    if reservation != nil {
       try? FileManager.default.removeItem(at: interactiveChannel.root)
-      ownsChannel = false
+      reservation = nil
     }
     board?.releaseGlobally()
     board = nil

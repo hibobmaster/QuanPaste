@@ -83,7 +83,10 @@ final class LocalChannel {
     guard !received.isEmpty else { throw Failure.invalid }
     return received
   }
-  func serve(_ action: @escaping (Data, @escaping (Data) -> Void) -> Void) throws {
+  // An interactive test must exclude normal instances without serving normal
+  // commands. Reserve only the lock, never unlink or bind the real socket.
+  func reserve() throws {
+    guard owner < 0 else { throw Failure.occupied }
     let fm = FileManager.default
     try fm.createDirectory(
       at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -95,6 +98,9 @@ final class LocalChannel {
       throw Failure.occupied
     }
     owner = fd
+  }
+  func serve(_ action: @escaping (Data, @escaping (Data) -> Void) -> Void) throws {
+    try reserve()
     unlink(endpoint)
     let server = try socketFD()
     var listening = false
@@ -137,7 +143,7 @@ final class LocalChannel {
   deinit {
     listener?.cancel()
     if owner >= 0 {
-      unlink(endpoint)
+      if listener != nil { unlink(endpoint) }
       Darwin.close(owner)
     }
   }

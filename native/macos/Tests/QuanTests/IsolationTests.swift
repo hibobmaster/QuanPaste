@@ -8,19 +8,30 @@ final class IsolationTests: XCTestCase {
     let original = app.channel
     let scope = VerificationScope()
     let root = scope.interactiveChannel.root
+    let other = LocalChannel.verification(UUID())
     defer {
+      try? FileManager.default.removeItem(at: other.root)
       app.channel = original
       scope.cleanup()
     }
     XCTAssertNotEqual(root, LocalChannel().root)
-    XCTAssertTrue(scope.beginInteractive())
-    XCTAssertFalse(scope.beginInteractive())
+    XCTAssertTrue(scope.beginInteractive(reserving: LocalChannel(root: other.root)))
+    XCTAssertFalse(scope.beginInteractive(reserving: LocalChannel(root: other.root)))
+    XCTAssertThrowsError(try other.serve { _, _ in }) { error in
+      guard case LocalChannel.Failure.occupied = error else { return XCTFail() }
+    }
+    XCTAssertFalse(
+      FileManager.default.fileExists(atPath: other.root.appendingPathComponent("command.sock").path)
+    )
     XCTAssertEqual(app.channel?.root, root)
     XCTAssertTrue(
       FileManager.default.fileExists(atPath: root.appendingPathComponent("command.sock").path))
     app.channel = original
     scope.cleanup()
     XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
+    XCTAssertNoThrow(try other.reserve())
+    XCTAssertFalse(VerificationScope().beginInteractive(reserving: LocalChannel(root: other.root)))
+    XCTAssertTrue(app.channel === original)
   }
   @MainActor func testAutomaticChecksAreIsolated() async throws {
     let scope = try XCTUnwrap(VerificationScope.current)

@@ -79,7 +79,14 @@ final class Delegate: NSObject, NSApplicationDelegate {
       }
       return
     }
-    if !CommandLine.arguments.contains("--verify-ui"), !startChannel() {
+    let verifying = CommandLine.arguments.contains("--verify-ui")
+    let interactiveTest = verifying && CommandLine.arguments.contains("--interactive")
+    if interactiveTest {
+      guard VerificationScope.current?.beginInteractive(reserving: LocalChannel()) == true else {
+        FileHandle.standardError.write(Data("Quit other instances before interactive testing.\n".utf8))
+        exit(1)
+      }
+    } else if !verifying, !startChannel() {
       NSApp.terminate(nil)
       return
     }
@@ -90,16 +97,15 @@ final class Delegate: NSObject, NSApplicationDelegate {
     ])
     app.start()
     app.windowsUI.theme()
-    if !CommandLine.arguments.contains("--verify-ui"), defaults.bool(forKey: "restorePins") {
+    if !verifying, defaults.bool(forKey: "restorePins") {
       app.pinManager.enableRestoration(true, load: true)
     }
     HistoryIndex.shared.start()
     Task.detached(priority: .utility) { ImageTransfer.purge() }
-    if CommandLine.arguments.contains("--verify-ui") {
+    if verifying {
       // Keep a real menu application available to system Shortcuts and a
       // separate CLI client, without opening a user's database or socket.
-      if CommandLine.arguments.contains("--interactive") {
-        guard let scope = VerificationScope.current, scope.beginInteractive() else { exit(1) }
+      if interactiveTest, let scope = VerificationScope.current {
         app.status.button?.toolTip = "QuanPaste · UI Test"
         let line = "UI test session " + scope.session.uuidString + "\n"
         FileHandle.standardOutput.write(Data(line.utf8))
