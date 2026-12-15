@@ -98,6 +98,7 @@ final class CaptureSession {
     case normal, previous
     case active(pid_t)
     case sized(CGSize)
+    case drag(CaptureDrag)
   }
   var countdown: Task<Void, Never>?
   @MainActor func schedule(_ seconds: Int, status: NSStatusItem?, run: @escaping () -> Void) {

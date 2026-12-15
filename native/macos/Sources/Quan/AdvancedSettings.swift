@@ -146,8 +146,10 @@ struct InputOptions: View {
         Text(tr("放大镜", "Lens")).tag(1)
         Text(tr("触发角", "Corners")).tag(2)
         Text(tr("忽略应用", "Exclude apps")).tag(3)
+        Text(tr("手势", "Gesture")).tag(4)
       }.labelsHidden().pickerStyle(.segmented)
       if tab == 0 { LocalSettings() }
+      if tab == 4 { SuperCaptureOptions() }
       if tab == 1 {
         SettingsControl(tr("放大倍率", "Magnification")) {
           Picker("", selection: $zoom) {

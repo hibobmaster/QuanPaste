@@ -45,6 +45,7 @@ class Agent: NSObject {
   let hotkeys = HotKeyManager()
   var scrolling: ScrollController?
   let corners = CornerMonitor()
+  let superCapture = SuperCapture()
   var pendingQuery: String?
   var afterSelection: ShortcutAction?
   let captureSession = CaptureSession()
@@ -95,6 +96,7 @@ class Agent: NSObject {
       }, 1, &spec, nil, nil)
     hotkeys.start()
     corners.install()
+    superCapture.install()
   }
   @objc func run(_ sender: NSMenuItem) { action(sender.tag) }
   func action(_ n: Int) {
@@ -211,6 +213,7 @@ class Agent: NSObject {
         return area(a.frame) < area(b.frame)
       }
       for screen in NSScreen.screens {
+        if case .drag(let drag) = start, screen.displayID != drag.display { continue }
         guard content.displays.contains(where: { $0.displayID == screen.displayID }) else {
           continue
         }
@@ -224,6 +227,9 @@ class Agent: NSObject {
         editor.displayID = screen.displayID
         switch start {
         case .normal: break
+        case .drag(let drag):
+          guard drag.frame == screen.frame else { throw CocoaError(.userCancelled) }
+          drag.present(in: editor)
         case .previous:
           editor.selection = previous?.restored(
             on: screen.displayID, scale: editor.scale, in: editor.full)
