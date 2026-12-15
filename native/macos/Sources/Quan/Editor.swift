@@ -42,6 +42,7 @@ class Editor: NSView {
   var refreshTask: Task<Void, Never>?
   var refreshHeld = false
   var refreshWaiting = false
+  var recipe: CaptureRecipe?
   var displayID: UInt32?
   var aspect: CGFloat?
   var logicalUnits = false
@@ -439,6 +440,7 @@ class Editor: NSView {
   // Keyboard and pointer confirmations must complete the same request. In
   // particular, recognizing a selected region must never save a screenshot.
   func performSelectionAction() -> Bool {
+    if recipe != nil { return runRecipe() }
     guard let pending = app.afterSelection, pending == .scroll || pending == .ocr else {
       return false
     }

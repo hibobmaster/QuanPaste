@@ -70,3 +70,99 @@ final class ActionTests: XCTestCase {
     XCTAssertNil(view.selection)
   }
 }
+
+extension ActionTests {
+  func testExclusionsMatchOnlyTheirOwnHotkey() throws {
+    let suite = UUID().uuidString
+    let prefs = UserDefaults(suiteName: suite)!
+    defer { prefs.removePersistentDomain(forName: suite) }
+    let target = ShortcutTarget(
+      bundle: "org.test.editor", paths: ["/Applications/Example [2].app/Contents/MacOS/Editor"])
+    for rule in [
+      "example [2].app", "examples", "ORG.TEST", "Applications/*/MacOS/edit?r", "foo+.*",
+    ] {
+      XCTAssertEqual(target.matches([rule]), !["examples", "foo+.*"].contains(rule))
+    }
+    let manager = HotKeyManager()
+    var registered = [UInt32: String]()
+    manager.register = { k, t in
+      registered[t] = k
+      return true
+    }
+    manager.unregister = { t in registered[t] = nil }
+    manager.load(prefs)
+    manager.checkFrontmost(target)
+    manager.setRules(["other", "Editor"], for: "capture")
+    XCTAssertFalse(registered.values.contains(defaultKeys[0]))
+    XCTAssertEqual(manager.count, 4)
+    manager.set("F5", at: 0)
+    XCTAssertEqual(manager.count, 4)
+    manager.checkFrontmost(ShortcutTarget(bundle: "other.id", paths: []))
+    XCTAssertEqual(manager.count, 4)
+    manager.checkFrontmost(ShortcutTarget(bundle: "ok"))
+    XCTAssertTrue(registered.values.contains("F5"))
+    prefs.set(["org.test.editor"], forKey: "excludedApps")
+    manager.checkFrontmost(target)
+    XCTAssertEqual(manager.count, 0)
+    manager.checkFrontmost(ShortcutTarget())
+    XCTAssertEqual(manager.count, 5)
+    manager.setRules([], for: "capture")
+    XCTAssertNil(manager.rules["capture"])
+  }
+  func testRecipeBindingsRollbackAndStableIDs() throws {
+    let name = UUID().uuidString
+    let prefs = UserDefaults(suiteName: name)!
+    defer { prefs.removePersistentDomain(forName: name) }
+    let manager = HotKeyManager()
+    manager.register = { key, _ in key != "F4" }
+    manager.load(prefs)
+    manager.excluded(false)
+    let a = CaptureRecipe(name: "Previous", source: .previous, command: "editor.copy")
+    let b = CaptureRecipe(name: "Edit region", command: "editor.arrow")
+    manager.saveRecipe(a)
+    manager.saveRecipe(b)
+    let i = manager.values.count
+    XCTAssertEqual(manager.keys[i], "OFF")
+    manager.set("F2", at: i)
+    manager.set("F2", at: i + 1)
+    XCTAssertNotNil(manager.errors[i + 1])
+    manager.set("F2", at: 0)
+    XCTAssertNotNil(manager.errors[0])
+    manager.set("F4", at: i)
+    XCTAssertEqual(manager.keys[i], "F2")
+    manager.set("F8", at: i + 1)
+    manager.setRules(["Test.*"], for: b.id.uuidString)
+    manager.setRules(["Ignored"], for: a.id.uuidString)
+    manager.deleteRecipe(a.id)
+    XCTAssertEqual(manager.keys[i], "F8")
+    XCTAssertEqual(manager.count, 6)
+    manager.checkFrontmost(ShortcutTarget(bundle: "test.app"))
+    XCTAssertEqual(manager.count, 5)
+    let fresh = HotKeyManager()
+    fresh.load(prefs)
+    XCTAssertEqual(fresh.keys, manager.keys)
+    XCTAssertNil(fresh.rules[a.id.uuidString])
+    XCTAssertEqual(fresh.rows.last?.id, b.id.uuidString)
+    XCTAssertEqual(fresh.rules[b.id.uuidString], ["Test.*"])
+  }
+
+  @MainActor func testRecipeRequiresAnExplicitSelectionAndRunsOnlyOnce() throws {
+    let image = try XCTUnwrap(RenderPipeline.bitmap(160, 80)?.makeImage())
+    let editor = Editor(image, image.pixelBounds, false, document: ImageDocument(source: image))
+    let recipe = CaptureRecipe(name: "Mark", command: "editor.arrow")
+    XCTAssertTrue(recipe.valid)
+    XCTAssertFalse(CaptureRecipe(name: "Bad", command: "editor.undo").valid)
+    XCTAssertFalse(CaptureRecipe(name: "Bad", source: .sized, width: 0).valid)
+    XCTAssertFalse(CaptureRecipe(name: "Bad", delay: -1).valid)
+    editor.recipe = recipe
+    editor.selection = nil
+    XCTAssertTrue(editor.performSelectionAction())
+    XCTAssertEqual(editor.tool, .move)
+    XCTAssertNil(editor.selection)
+    editor.selection = image.pixelBounds
+    XCTAssertTrue(editor.performSelectionAction())
+    XCTAssertEqual(editor.tool, .arrow)
+    XCTAssertNil(editor.recipe)
+    XCTAssertFalse(editor.performSelectionAction())
+  }
+}

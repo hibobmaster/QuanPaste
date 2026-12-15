@@ -170,10 +170,13 @@ class Agent: NSObject {
     busy = false
   }
   @MainActor func capture(
-    _ color: Bool, measuring: Bool = false, start: CaptureSession.Start = .normal
+    _ color: Bool, measuring: Bool = false, start: CaptureSession.Start = .normal,
+    recipe: CaptureRecipe? = nil
   ) async {
+    var ready: Editor?
     defer {
       busy = false
+      ready?.runRecipe()
       if panels.isEmpty { afterSelection = nil }
     }
     var foreground: CGRect?
@@ -225,6 +228,7 @@ class Agent: NSObject {
         p.acceptsMouseMovedEvents = true
         let editor = Editor(image, screen.frame, color, mode: mode)
         editor.displayID = screen.displayID
+        editor.recipe = recipe
         switch start {
         case .normal: break
         case .drag(let drag):
@@ -245,6 +249,9 @@ class Agent: NSObject {
             if !r.isEmpty { editor.selection = r }
           }
         }
+        if recipe?.source == .display && screen.frame.contains(NSEvent.mouseLocation) {
+          editor.selection = editor.full
+        }
         if editor.selection != nil { target = p }
         p.contentView = editor
         panels.append(p)
@@ -253,7 +260,15 @@ class Agent: NSObject {
       if let target {
         target.orderFrontRegardless()
         target.makeKey()
+        if recipe != nil { ready = target.contentView as? Editor }
         return
+      }
+      if let recipe, recipe.source != .region {
+        // Offer manual selection if the display or requested window disappeared.
+        for panel in panels {
+          (panel.contentView as? Editor)?.maskInfo = tr(
+            "目标不可用，请手动框选", "Target unavailable. Select a region manually.")
+        }
       }
       guard !panels.isEmpty else { throw CocoaError(.fileReadUnknown) }
       panels.forEach { $0.orderFrontRegardless() }

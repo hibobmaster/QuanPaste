@@ -169,11 +169,11 @@ final class CaptureSession {
 }
 
 extension Agent {
-  @MainActor func begin(_ mode: CaptureSession.Start = .normal) {
+  @MainActor func begin(_ mode: CaptureSession.Start = .normal, recipe: CaptureRecipe? = nil) {
     guard panels.isEmpty, !busy else { return }
     captureSession.cancel(status)
     busy = true
-    Task { @MainActor in await capture(false, start: mode) }
+    Task { @MainActor in await capture(false, start: mode, recipe: recipe) }
   }
   @MainActor func captureMenu() -> NSMenuItem {
     let root = NSMenuItem()

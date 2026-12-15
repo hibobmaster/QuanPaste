@@ -38,26 +38,92 @@ final class HotKeyManager: ObservableObject {
   var unregister: ((UInt32) -> Void)?
   private var activation: NSObjectProtocol?
   private var suspended = false
+  @Published private(set) var recipes = [CaptureRecipe]()
+  @Published private(set) var rules = [String: [String]]()
+  var keys: [String] { values + recipes.map(\.key) }
+  var rows: [ShortcutRow] {
+    ShortcutAction.allCases.map {
+      ShortcutRow(id: $0.id, index: $0.rawValue, name: $0.name, icon: $0.icon)
+    }
+      + recipes.enumerated().map {
+        ShortcutRow(
+          id: $1.id.uuidString, index: values.count + $0, name: $1.name,
+          icon: "rectangle.dashed.badge.record")
+      }
+  }
+  private var target = ShortcutTarget()
+  private var prefs = defaults
+  func load(_ preferences: UserDefaults) {
+    prefs = preferences
+    values = ActionRegistry.load(prefs)
+    var seen = Set<UUID>()
+    var used = Set(values)
+    let saved =
+      prefs.data(forKey: "captureRecipes").flatMap {
+        try? JSONDecoder().decode([CaptureRecipe].self, from: $0)
+      } ?? []
+    recipes = saved.compactMap { record in
+      guard record.valid, seen.insert(record.id).inserted else { return nil }
+      var value = record
+      value.key = validKeys(record.key + ",OFF,OFF,OFF,OFF")?.first ?? "OFF"
+      if !used.insert(value.key).inserted { value.key = "OFF" }
+      return value
+    }
+    rules = prefs.dictionary(forKey: "hotkeyRules") as? [String: [String]] ?? [:]
+  }
+  private func persistRecipes() {
+    prefs.set(try? JSONEncoder().encode(recipes), forKey: "captureRecipes")
+  }
+  func saveRecipe(_ value: CaptureRecipe) {
+    guard value.valid else { return }
+    var recipe = value
+    recipe.name = String(recipe.name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(64))
+    if let i = recipes.firstIndex(where: { $0.id == recipe.id }) {
+      recipe.key = recipes[i].key
+      recipes[i] = recipe
+    } else {
+      recipe.key = "OFF"
+      recipes.append(recipe)
+    }
+    persistRecipes()
+  }
+  func deleteRecipe(_ id: UUID) {
+    guard let i = recipes.firstIndex(where: { $0.id == id }) else { return }
+    remove(recipes[i].key)
+    recipes.remove(at: i)
+    persistRecipes()
+    errors = errors.filter { $0.key < values.count }
+    setRules([], for: id.uuidString)
+  }
+  func setRules(_ list: [String], for id: String) {
+    rules[id] = list.isEmpty ? nil : list
+    prefs.set(rules, forKey: "hotkeyRules")
+    excluded(suspended)
+  }
   func start() {
-    values = ActionRegistry.load(defaults)
+    load(defaults)
     ActionRegistry.save(values, defaults)
     activation = NSWorkspace.shared.notificationCenter.addObserver(
       forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
     ) { [weak self] _ in self?.checkFrontmost() }
     checkFrontmost()
   }
-  func checkFrontmost() {
-    let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
-    excluded((defaults.stringArray(forKey: "excludedApps") ?? []).contains(id))
+  func checkFrontmost(_ front: ShortcutTarget = .current) {
+    target = front
+    excluded((prefs.stringArray(forKey: "excludedApps") ?? []).contains(front.bundle))
+  }
+  func blocked(_ row: ShortcutRow) -> Bool {
+    suspended || target.matches(rules[row.id] ?? [])
   }
   func excluded(_ skip: Bool) {
     suspended = skip
-    if skip {
-      for key in Array(active.keys) { remove(key) }
-    } else {
-      for (i, k) in values.enumerated() where k != "OFF" && active[k] == nil {
-        errors[i] = add(k) ? nil : failed
-      }
+    let bindings = keys
+    let desired = rows.filter { !blocked($0) && bindings[$0.index] != "OFF" }
+    let keep = Set(desired.map { bindings[$0.index] })
+    for key in Set(active.keys).subtracting(keep) { remove(key) }
+    for row in desired {
+      let key = bindings[row.index]
+      if active[key] == nil { errors[row.index] = add(key) ? nil : failed }
     }
     if register == nil { menu() }
   }
@@ -86,41 +152,67 @@ final class HotKeyManager: ObservableObject {
     unregister?(token)
   }
   func pressed(_ token: UInt32) {
-    guard let k = active.first(where: { $0.value == token })?.key, let i = values.firstIndex(of: k)
-    else { return }
+    guard let k = active.first(where: { $0.value == token })?.key else { return }
     if let recording {
       recording(k)
-    } else if let action = ShortcutAction(rawValue: i) {
-      Task { @MainActor in ActionRegistry.run(action) }
-    }
-  }
-  func set(_ k: String, at i: Int) {
-    if k != "OFF", let j = values.firstIndex(of: k), j != i {
-      errors[i] = tr("已用于", "Already assigned to") + " · " + ShortcutAction(rawValue: j)!.name
       return
     }
-    var new = values
-    new[i] = k
-    apply(new, only: i)
+    Task { @MainActor [weak self] in
+      guard let self else { return }
+      if register == nil { checkFrontmost() }
+      guard active[k] == token, let i = keys.firstIndex(of: k), !blocked(rows[i]) else { return }
+      if let action = ShortcutAction(rawValue: i) {
+        ActionRegistry.run(action)
+      } else {
+        recipes[i - values.count].run()
+      }
+    }
+  }
+  func set(_ key: String, at i: Int) {
+    guard keys.indices.contains(i), let k = validKeys(key + ",OFF,OFF,OFF,OFF")?.first else {
+      return
+    }
+    var proposed = keys
+    proposed[i] = k
+    apply(proposed, only: i, prefs: prefs)
   }
   func apply(_ proposed: [String], only: Int? = nil, prefs: UserDefaults = defaults) {
     let list =
-      proposed.count == defaultKeys.count
-      ? proposed + values.dropFirst(defaultKeys.count) : proposed
-    guard let new = ActionRegistry.checked(list) else { return }
+      proposed.count == defaultKeys.count || proposed.count == values.count
+      ? proposed + keys.dropFirst(proposed.count) : proposed
+    let rows = rows
+    guard list.count == rows.count else { return }
+    var new = [String]()
+    for (i, key) in list.enumerated() {
+      guard let k = validKeys(key + ",OFF,OFF,OFF,OFF")?.first else { return }
+      if k != "OFF", let j = new.firstIndex(of: k) {
+        let conflict = only == j ? i : j
+        errors[only ?? i] = tr("已用于", "Already assigned to") + " · " + rows[conflict].name
+        return
+      }
+      new.append(k)
+    }
     let old = Set(active.keys)
-    for (i, k) in new.enumerated()
-    where !suspended && (only == nil || only == i) && k != "OFF" && active[k] == nil {
-      if !add(k) {
+    var keep = Set<String>()
+    for (i, k) in new.enumerated() where k != "OFF" && !blocked(rows[i]) {
+      keep.insert(k)
+      if active[k] == nil && (only == nil || only == i) && !add(k) {
         Set(active.keys).subtracting(old).forEach(remove)
         errors[i] = Shortcut(value: k).caps.joined() + " · " + failed
         return
       }
     }
-    old.subtracting(new).forEach(remove)
-    values = new
-    errors = errors.filter { new[$0.key] != "OFF" && active[new[$0.key]] == nil }
-    ActionRegistry.save(new, prefs)
+    old.subtracting(keep).forEach(remove)
+    self.prefs = prefs
+    values = Array(new.prefix(values.count))
+    for i in recipes.indices where recipes[i].key != new[i + values.count] {
+      recipes[i].key = new[i + values.count]
+    }
+    errors = errors.filter {
+      new.indices.contains($0.key) && keep.contains(new[$0.key]) && active[new[$0.key]] == nil
+    }
+    ActionRegistry.save(values, prefs)
+    persistRecipes()
     if register == nil { menu() }
   }
   private func menu() {
@@ -129,7 +221,8 @@ final class HotKeyManager: ObservableObject {
       let label =
         k == "OFF"
         ? tr("已停用", "Off")
-        : (active[k] == nil && !suspended ? "⚠ " : "") + Shortcut(value: k).caps.joined()
+        : (active[k] == nil && !blocked(rows[a.rawValue]) ? "⚠ " : "")
+          + Shortcut(value: k).caps.joined()
       app.statusMenu?.item(withTag: a.rawValue)?.title = a.name + "    " + label
     }
   }
@@ -143,6 +236,8 @@ struct ShortcutSettings: View {
   @State private var flags = ""
   @State private var monitor: Any?
   @State private var more = false
+  @State private var editing: CaptureRecipe?
+  @State private var filtering: ShortcutRow?
   func stop() {
     if let monitor { NSEvent.removeMonitor(monitor) }
     monitor = nil
@@ -184,14 +279,18 @@ struct ShortcutSettings: View {
       VStack(spacing: 7) {
         ScrollView {
           VStack(spacing: 0) {
-            ForEach(ShortcutAction.allCases, id: \.rawValue) { a in
-              let i = a.rawValue
-              let k = manager.values[i]
+            ForEach(manager.rows) { a in
+              let i = a.index
+              let k = manager.keys[i]
               if i > 0 { Divider() }
               VStack(alignment: .leading) {
                 HStack {
                   Image(systemName: a.icon).foregroundStyle(.secondary).frame(width: 20, height: 20)
-                  Text(a.name)
+                  Text(a.name).lineLimit(1).help(a.name)
+                  if manager.rules[a.id] != nil {
+                    Image(systemName: "line.3.horizontal.decrease.circle").foregroundStyle(
+                      .secondary)
+                  }
                   Spacer(minLength: 16)
                   Button {
                     record(i)
@@ -225,8 +324,17 @@ struct ShortcutSettings: View {
                   }.accessibilityLabel(a.name + " " + k)
                   Menu {
                     Button(tr("清除", "Clear")) { manager.set("OFF", at: i) }
-                    Button(tr("恢复默认", "Restore default")) {
-                      manager.set(ActionRegistry.baseline[i], at: i)
+                    Button(tr("忽略应用或路径…", "Exclude apps or paths…")) { filtering = a }
+                    if let action = ShortcutAction(rawValue: i) {
+                      Button(tr("恢复默认", "Restore default")) {
+                        manager.set(ActionRegistry.baseline[action.rawValue], at: i)
+                      }
+                    } else if let recipe = manager.recipes.first(where: { $0.id.uuidString == a.id }
+                    ) {
+                      Button(tr("编辑动作…", "Edit action…")) { editing = recipe }
+                      Button(tr("删除动作", "Delete action"), role: .destructive) {
+                        manager.deleteRecipe(recipe.id)
+                      }
                     }
                   } label: {
                     Image(systemName: "ellipsis").frame(width: 26, height: 26)
@@ -240,7 +348,7 @@ struct ShortcutSettings: View {
                     .onHover { inside in
                       if inside { menuHover = i } else if menuHover == i { menuHover = nil }
                     }.help(
-                      tr("清除或恢复默认快捷键", "Clear or restore shortcut")
+                      tr("快捷键选项与应用排除规则", "Shortcut options and exclusions")
                     ).accessibilityLabel(a.name + tr("选项", " options"))
                 }
                 if let error = manager.errors[i] {
@@ -266,6 +374,12 @@ struct ShortcutSettings: View {
         SettingsMenu(title: tr("快捷键预设", "Presets")) {
           Button("F1 / F3") { manager.apply(["F1", "F3", "H", "C", "R"]) }
         }
+        Button(tr("新增动作…", "Add action…")) { editing = CaptureRecipe() }
+          .sheet(item: $editing) { value in RecipeForm(recipe: value, save: manager.saveRecipe) }
+          .sheet(item: $filtering) { row in
+            ShortcutRuleForm(row: row, rules: (manager.rules[row.id] ?? []).joined(separator: "\n"))
+            { manager.setRules($0, for: row.id) }
+          }
         Spacer()
         Button(tr("高级设置…", "Advanced…")) { more = true }.sheet(isPresented: $more) {
           InputOptions()
