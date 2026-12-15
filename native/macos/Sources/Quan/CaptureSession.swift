@@ -133,15 +133,18 @@ final class CaptureSession {
     guard let display = content.displays.first(where: { $0.displayID == screen.displayID }) else {
       throw CocoaError(.fileReadUnknown)
     }
-    let filter: SCContentFilter
+    let s = screen.backingScaleFactor
     if let windowID {
-      // For a region inside one window, exclude transient layers such as
-      // pointer indicators. Never fall back to other apps if it disappears.
+      // Capture an independent window without shadows or opaque backdrop so native macOS
+      // rounded corners preserve true transparent alpha instead of black corner triangles.
       guard let window = content.windows.first(where: { $0.windowID == windowID }) else {
         throw CocoaError(.userCancelled)
       }
-      filter = SCContentFilter(display: display, including: [window])
-    } else if rect != nil {
+      return try await captureWindow(
+        window, on: screen, scale: s, cursor: cursor, rect: rect)
+    }
+    let filter: SCContentFilter
+    if rect != nil {
       // Scroll controls are visible at session start. Filter their process's
       // windows by ID so another process with the same bundle remains visible.
       filter = SCContentFilter(
@@ -155,7 +158,6 @@ final class CaptureSession {
         exceptingWindows: [])
     }
     let config = SCStreamConfiguration()
-    let s = screen.backingScaleFactor
     config.width = Int(screen.frame.width * s)
     config.height = Int(screen.frame.height * s)
     if let rect {
@@ -169,6 +171,171 @@ final class CaptureSession {
     config.colorSpaceName = CGColorSpace.sRGB
     samples += 1
     return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+  }
+
+  /// Captures a single window independently with transparent rounded corners (no shadows or
+  /// black background corners), cropping accurately in pixels if a sub-rect is requested.
+  @MainActor static func captureWindow(
+    _ window: SCWindow, on screen: NSScreen, scale s: CGFloat, cursor: Bool, rect: CGRect? = nil
+  ) async throws -> CGImage {
+    let filter = SCContentFilter(desktopIndependentWindow: window)
+    let config = SCStreamConfiguration()
+    config.ignoreShadowsSingleWindow = true
+    config.shouldBeOpaque = false
+    config.backgroundColor = CGColor.clear
+    config.showsCursor = cursor
+    config.colorSpaceName = CGColorSpace.sRGB
+    let fullW = max(1, Int((window.frame.width * s).rounded()))
+    let fullH = max(1, Int((window.frame.height * s).rounded()))
+    config.width = fullW
+    config.height = fullH
+    samples += 1
+    let fullWindow = try await SCScreenshotManager.captureImage(
+      contentFilter: filter, configuration: config)
+    guard let rect else { return fullWindow }
+    let targetW = max(1, Int(rect.width))
+    let targetH = max(1, Int(rect.height))
+    let primaryMaxY = NSScreen.screens.first?.frame.maxY ?? screen.frame.maxY
+    let globalRect = WindowCornerMask.globalRect(
+      for: rect, displayFrame: screen.frame, primaryMaxY: primaryMaxY, scale: s)
+    let scaleX = CGFloat(fullWindow.width) / max(1, window.frame.width)
+    let scaleY = CGFloat(fullWindow.height) / max(1, window.frame.height)
+    let ox = ((globalRect.minX - window.frame.minX) * scaleX).rounded()
+    let oy = ((globalRect.minY - window.frame.minY) * scaleY).rounded()
+    if abs(ox) <= 1, abs(oy) <= 1, fullWindow.width == targetW, fullWindow.height == targetH {
+      return fullWindow
+    }
+    let cropRect = CGRect(x: ox, y: oy, width: CGFloat(targetW), height: CGFloat(targetH))
+      .intersection(fullWindow.pixelBounds)
+    guard !cropRect.isEmpty, let cropped = fullWindow.cropping(to: cropRect) else {
+      throw CocoaError(.userCancelled)
+    }
+    if cropped.width == targetW && cropped.height == targetH { return cropped }
+    guard let ctx = RenderPipeline.bitmap(targetW, targetH) else {
+      throw CocoaError(.fileReadUnknown)
+    }
+    ctx.setBlendMode(.copy)
+    ctx.draw(cropped, in: CGRect(x: 0, y: 0, width: targetW, height: targetH))
+    guard let out = ctx.makeImage() else { throw CocoaError(.fileReadUnknown) }
+    return out
+  }
+}
+
+/// Extracts and applies native macOS rounded window corner alpha masks so window captures
+/// have clean transparent corners instead of desktop wallpaper or black corner triangles.
+enum WindowCornerMask {
+  static func globalRect(
+    for selection: CGRect, displayFrame: CGRect, primaryMaxY: CGFloat, scale: CGFloat
+  ) -> CGRect {
+    CGRect(
+      x: displayFrame.minX + selection.minX / scale,
+      y: primaryMaxY - (displayFrame.minY + selection.maxY / scale),
+      width: selection.width / scale,
+      height: selection.height / scale)
+  }
+
+  /// Identifies an unobstructed window when `selection` is contained inside that window
+  /// and aligns with at least one of its corners.
+  static func targetWindow(
+    for selection: CGRect, displayFrame: CGRect, primaryMaxY: CGFloat, scale: CGFloat,
+    windows: [ScrollTarget]
+  ) -> ScrollTarget? {
+    guard selection.width >= 32, selection.height >= 32, scale > 0 else { return nil }
+    let global = globalRect(
+      for: selection, displayFrame: displayFrame, primaryMaxY: primaryMaxY, scale: scale)
+    let tol: CGFloat = 1.5
+    guard
+      let index = windows.firstIndex(where: {
+        $0.bounds.insetBy(dx: -tol, dy: -tol).contains(global)
+      })
+    else { return nil }
+    let target = windows[index]
+    let touchLeft = abs(global.minX - target.bounds.minX) <= tol
+    let touchRight = abs(global.maxX - target.bounds.maxX) <= tol
+    let touchTop = abs(global.minY - target.bounds.minY) <= tol
+    let touchBottom = abs(global.maxY - target.bounds.maxY) <= tol
+    guard (touchLeft || touchRight) && (touchTop || touchBottom) else { return nil }
+    // Skip masking if another application's window overlaps the selected region in front.
+    let probe = global.insetBy(dx: 1, dy: 1)
+    if !probe.isEmpty {
+      for front in windows[..<index] where front.pid != target.pid {
+        if front.bounds.intersects(probe) { return nil }
+      }
+    }
+    return target
+  }
+
+  /// Applies only the exterior rounded-corner transparency from `mask` onto `image`,
+  /// preserving frozen display content, annotations, and translucent window interiors.
+  static func apply(
+    to image: CGImage, mask: CGImage, scale: CGFloat, preferMaskEdgeRGB: Bool = true
+  ) -> CGImage? {
+    let w = image.width
+    let h = image.height
+    guard w > 0, h > 0, mask.width == w, mask.height == h else { return image }
+    let cornerSize = min(max(32, Int((48 * max(1, scale)).rounded())), min(w, h) / 4)
+    guard cornerSize >= 4,
+      let outCtx = RenderPipeline.bitmap(w, h),
+      let maskCtx = RenderPipeline.bitmap(w, h)
+    else { return image }
+    let bounds = CGRect(x: 0, y: 0, width: w, height: h)
+    outCtx.setBlendMode(.copy)
+    outCtx.draw(image, in: bounds)
+    maskCtx.setBlendMode(.copy)
+    maskCtx.draw(mask, in: bounds)
+    guard let outPtr = outCtx.data?.assumingMemoryBound(to: UInt8.self),
+      let maskPtr = maskCtx.data?.assumingMemoryBound(to: UInt8.self)
+    else { return image }
+    let outBpr = outCtx.bytesPerRow
+    let maskBpr = maskCtx.bytesPerRow
+    var modified = false
+
+    for (isRight, isBottom) in [(false, false), (true, false), (false, true), (true, true)] {
+      let refX = isRight ? max(0, w - 1 - cornerSize) : min(w - 1, cornerSize)
+      let refY = isBottom ? max(0, h - 1 - cornerSize) : min(h - 1, cornerSize)
+      let refAlpha = Int(maskPtr[refY * maskBpr + refX * 4 + 3])
+      guard refAlpha >= 32 else { continue }
+      let cornerX = isRight ? (w - 1) : 0
+      let cornerY = isBottom ? (h - 1) : 0
+      let outerAlpha = Int(maskPtr[cornerY * maskBpr + cornerX * 4 + 3])
+      // Only process corners that actually have transparency outside the rounded shape.
+      guard outerAlpha < refAlpha - 8 else { continue }
+
+      let interiorThreshold = refAlpha - 8
+      for dy in 0..<cornerSize {
+        let y = isBottom ? (h - 1 - dy) : dy
+        let oRow = y * outBpr
+        let mRow = y * maskBpr
+        for dx in 0..<cornerSize {
+          let x = isRight ? (w - 1 - dx) : dx
+          let mi = mRow + x * 4
+          let ma = Int(maskPtr[mi + 3])
+          if ma >= interiorThreshold { break }
+          let oi = oRow + x * 4
+          modified = true
+          if ma == 0 {
+            outPtr[oi] = 0
+            outPtr[oi + 1] = 0
+            outPtr[oi + 2] = 0
+            outPtr[oi + 3] = 0
+          } else if preferMaskEdgeRGB {
+            // Use the window's clean premultiplied antialiased edge pixel to remove
+            // any 1px desktop-wallpaper color halo around the rounded corner.
+            outPtr[oi] = maskPtr[mi]
+            outPtr[oi + 1] = maskPtr[mi + 1]
+            outPtr[oi + 2] = maskPtr[mi + 2]
+            outPtr[oi + 3] = UInt8(min(255, ma * 255 / max(1, refAlpha)))
+          } else {
+            outPtr[oi] = UInt8(min(255, Int(outPtr[oi]) * ma / refAlpha))
+            outPtr[oi + 1] = UInt8(min(255, Int(outPtr[oi + 1]) * ma / refAlpha))
+            outPtr[oi + 2] = UInt8(min(255, Int(outPtr[oi + 2]) * ma / refAlpha))
+            outPtr[oi + 3] = UInt8(min(255, Int(outPtr[oi + 3]) * ma / refAlpha))
+          }
+        }
+      }
+    }
+    guard modified else { return image }
+    return outCtx.makeImage() ?? image
   }
 }
 

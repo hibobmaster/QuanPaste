@@ -885,7 +885,12 @@ struct VerticalStitcher {
     let frameH = firstImage.height
     let windowEnd = windowStart + visibleHeight
     let prevInterp = c.interpolationQuality
-    defer { c.interpolationQuality = prevInterp }
+    c.saveGState()
+    c.setBlendMode(.copy)
+    defer {
+      c.restoreGState()
+      c.interpolationQuality = prevInterp
+    }
 
     func drawSpan(
       _ source: CGImage, cropRect: CGRect, docStart: Int, docEnd: Int,

@@ -272,6 +272,48 @@ extension StitchTests {
     XCTAssertNil(plain.contentSelection())
   }
 
+  @MainActor func testScrollingWindowWithTransparentRoundedCornersAndSidebarPreservesAllFourCorners()
+    throws
+  {
+    let page = try VerificationPage(width: 720, height: 2200)
+    func roundedWindowFrame(_ offset: Int) throws -> CGImage {
+      let base = try page.frame(offset, height: 480, top: 28, bottom: 24)
+      let c = try XCTUnwrap(RenderPipeline.bitmap(720, 480))
+      // Clip the entire frame to a macOS-style rounded window with transparent exterior corners.
+      let clip = CGPath(
+        roundedRect: CGRect(x: 0, y: 0, width: 720, height: 480), cornerWidth: 24, cornerHeight: 24,
+        transform: nil)
+      c.addPath(clip)
+      c.clip()
+      c.draw(base, in: base.pixelBounds)
+      c.setFillColor(CGColor(srgbRed: 0.96, green: 0.96, blue: 0.96, alpha: 1))
+      c.fill(CGRect(x: 0, y: 0, width: 179, height: 480))
+      c.setFillColor(CGColor(srgbRed: 0.85, green: 0.85, blue: 0.85, alpha: 1))
+      c.fill(CGRect(x: 179, y: 0, width: 1, height: 480))
+      c.setFillColor(CGColor(srgbRed: 0.2, green: 0.2, blue: 0.24, alpha: 1))
+      for i in 0..<6 {
+        c.fill(CGRect(x: 20, y: CGFloat(420 - i * 32), width: 110, height: 10))
+      }
+      return try XCTUnwrap(c.makeImage())
+    }
+    var stitch = try XCTUnwrap(VerticalStitcher(try roundedWindowFrame(0)))
+    var offset = 0
+    for delta in [180, 175, 190] {
+      offset += delta
+      XCTAssertEqual(stitch.append(try roundedWindowFrame(offset)), .accepted(delta))
+    }
+    let result = try XCTUnwrap(stitch.image())
+    let rep = NSBitmapImageRep(cgImage: result)
+    // All four outer corners must remain cleanly transparent after stitching & sidebar compositing.
+    for (x, y) in [(0, 0), (result.width - 1, 0), (0, result.height - 1), (result.width - 1, result.height - 1)] {
+      XCTAssertEqual(
+        rep.colorAt(x: x, y: y)?.alphaComponent, 0, "Stitched corner (\(x),\(y)) must be clear")
+    }
+    // Middle left/right edges remain completely opaque.
+    XCTAssertEqual(rep.colorAt(x: 0, y: result.height / 2)?.alphaComponent, 1)
+    XCTAssertEqual(rep.colorAt(x: result.width - 1, y: result.height / 2)?.alphaComponent, 1)
+  }
+
   @MainActor func testTranslucentFrostedStickyHeaderAndFooter() throws {
     let page = try VerificationPage(width: 680, height: 2400)
     func frostedFrame(_ offset: Int) throws -> CGImage {

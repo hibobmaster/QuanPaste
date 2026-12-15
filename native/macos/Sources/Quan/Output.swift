@@ -1,4 +1,5 @@
 import AppKit
+import ScreenCaptureKit
 import SwiftUI
 
 enum OutputAction { case copy, copyFile, external, pin, save, quick }
@@ -126,7 +127,7 @@ extension Editor {
     // A keyboard output can arrive while a tool is still drawing. Make its
     // mask visible to both the replacement policy and editable snapshot.
     if draft?.tool == .polyline { finishPolyline() } else if draft != nil { commit() }
-    guard let cropped = crop(), let img = frameStyle.render(cropped) else {
+    guard let cropped = crop(), let initialImg = frameStyle.render(cropped) else {
       alert(tr("无法合成图片，请缩小选区后重试。", "Could not render the image. Try a smaller area."))
       return
     }
@@ -134,7 +135,8 @@ extension Editor {
     let replacing = masked && (sourceID != nil || sourcePin != nil)
     app.busy = true
     let rect = (selection ?? hover).integral.intersection(full)
-    let config = Export().fitting(img)
+    let cornerTarget = windowCornerTarget(for: rect)
+    let hasAnnotations = !marks.isEmpty
     let limit = defaults.bool(forKey: "history") ? defaults.integer(forKey: "limit") : 0
     let snapshot =
       defaults.bool(forKey: "editableHistory") && (limit > 0 || replacing)
@@ -154,6 +156,15 @@ extension Editor {
           self.window?.makeKey()
         }
       }
+      var img = initialImg
+      if let cornerTarget,
+        let maskedCropped = await applyWindowCornerMask(
+          to: cropped, rect: rect, target: cornerTarget, preferMaskEdgeRGB: !hasAnnotations),
+        let rendered = frameStyle.render(maskedCropped)
+      {
+        img = rendered
+      }
+      let config = Export().fitting(img)
       let display = NSImage(
         cgImage: img,
         size: NSSize(
@@ -229,6 +240,46 @@ extension Editor {
           NotificationCenter.default.post(name: .shotsChanged, object: nil)
         } catch { alert(error.localizedDescription) }
       }
+    }
+  }
+
+  private func windowCornerTarget(for rect: CGRect) -> (screen: NSScreen, target: ScrollTarget)? {
+    guard canvas == nil, board == .original, frameStyle.radius == 0,
+      let id = displayID,
+      let screen = NSScreen.screens.first(where: { $0.displayID == id }),
+      !app.windows.isEmpty
+    else { return nil }
+    let primaryMaxY = NSScreen.screens.first?.frame.maxY ?? screen.frame.maxY
+    guard
+      let target = WindowCornerMask.targetWindow(
+        for: rect, displayFrame: screen.frame, primaryMaxY: primaryMaxY, scale: scale,
+        windows: app.windows)
+    else { return nil }
+    return (screen, target)
+  }
+
+  private func applyWindowCornerMask(
+    to cropped: CGImage, rect: CGRect, target: (screen: NSScreen, target: ScrollTarget),
+    preferMaskEdgeRGB: Bool
+  ) async -> CGImage? {
+    guard CGPreflightScreenCaptureAccess() else { return nil }
+    do {
+      let content = try await SCShareableContent.excludingDesktopWindows(
+        false, onScreenWindowsOnly: true)
+      guard let window = content.windows.first(where: { $0.windowID == target.target.window })
+      else { return nil }
+      // Abort if the window moved or resized while the user was editing annotations.
+      let b = target.target.bounds
+      let f = window.frame
+      guard abs(f.minX - b.minX) <= 2, abs(f.minY - b.minY) <= 2,
+        abs(f.width - b.width) <= 2, abs(f.height - b.height) <= 2
+      else { return nil }
+      let mask = try await CaptureSession.captureWindow(
+        window, on: target.screen, scale: scale, cursor: false, rect: rect)
+      return WindowCornerMask.apply(
+        to: cropped, mask: mask, scale: scale, preferMaskEdgeRGB: preferMaskEdgeRGB)
+    } catch {
+      return nil
     }
   }
 }
