@@ -65,6 +65,37 @@ class Editor: NSView {
   var edges: Edges?
   private var edgeRevision = 0
   var full: CGRect { CGRect(x: 0, y: 0, width: image.width, height: image.height) }
+  private var resizeMargin: CGFloat { (canvas != nil ? 9 : 6) * scale }
+  private func isOnResizeEdge(_ r: CGRect, at p: CGPoint) -> Bool {
+    r.insetBy(dx: -resizeMargin, dy: -resizeMargin).contains(p)
+      && !r.insetBy(dx: resizeMargin, dy: resizeMargin).contains(p)
+  }
+  private func updateResizeCursor(at windowPoint: CGPoint) {
+    guard let canvas, let r = selection, button(at: windowPoint) == nil,
+      canvas.viewport.insetBy(dx: -10, dy: -10).contains(windowPoint),
+      drawingRect.insetBy(dx: -10, dy: -10).contains(windowPoint)
+    else {
+      if canvas != nil { NSCursor.arrow.set() }
+      return
+    }
+    let p = CGPoint(
+      x: Rules.shared.coordinate(position: windowPoint.x - offset.x, scale: scale, bound: full.width),
+      y: Rules.shared.coordinate(
+        position: windowPoint.y - offset.y, scale: scale, bound: full.height))
+    guard isOnResizeEdge(r, at: p) else {
+      NSCursor.arrow.set()
+      return
+    }
+    let hitX = abs(p.x - r.minX) <= resizeMargin || abs(p.x - r.maxX) <= resizeMargin
+    let hitY = abs(p.y - r.minY) <= resizeMargin || abs(p.y - r.maxY) <= resizeMargin
+    if hitX && !hitY {
+      NSCursor.resizeLeftRight.set()
+    } else if hitY && !hitX {
+      NSCursor.resizeUpDown.set()
+    } else {
+      NSCursor.crosshair.set()
+    }
+  }
   override var acceptsFirstResponder: Bool { true }
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
   init(
@@ -257,6 +288,7 @@ class Editor: NSView {
       draft?.points[n - 1] = cursor
     }
     if selection == nil && canvas == nil { detect() }
+    updateResizeCursor(at: e.locationInWindow)
     needsDisplay = true
   }
   override func mouseDown(with e: NSEvent) {
@@ -282,10 +314,25 @@ class Editor: NSView {
         return
       }
       window?.makeKey()
-      if let canvas,
-        !canvas.viewport.contains(e.locationInWindow) || !drawingRect.contains(e.locationInWindow)
-      {
-        return
+      if let canvas {
+        // Allow grabbing selection edges/handles that sit flush against the image or viewport border.
+        let hitViewport = canvas.viewport.insetBy(dx: -10, dy: -10)
+        let hitDrawing = drawingRect.insetBy(dx: -10, dy: -10)
+        guard hitViewport.contains(e.locationInWindow), hitDrawing.contains(e.locationInWindow)
+        else { return }
+        if tool == .move
+          && selectMark(
+            at: start, extending: e.modifierFlags.contains(.shift), doubleClick: e.clickCount > 1)
+        {
+          return
+        }
+        if isOnResizeEdge(r, at: start) {
+          initial = r
+          resizing = true
+          return
+        }
+        guard canvas.viewport.contains(e.locationInWindow), drawingRect.contains(e.locationInWindow)
+        else { return }
       }
       if tool == .move && r.contains(start) && e.modifierFlags.contains(.option) {
         lasso = Lasso(points: [start], extending: e.modifierFlags.contains(.shift))
@@ -330,9 +377,9 @@ class Editor: NSView {
       {
         return
       }
-      if r.insetBy(dx: -6 * scale, dy: -6 * scale).contains(start) {
+      if r.insetBy(dx: -resizeMargin, dy: -resizeMargin).contains(start) {
         initial = r
-        resizing = !r.insetBy(dx: 6 * scale, dy: 6 * scale).contains(start)
+        resizing = !r.insetBy(dx: resizeMargin, dy: resizeMargin).contains(start)
         return
       }
       if canvas != nil { return }
@@ -423,10 +470,10 @@ class Editor: NSView {
       } else if resizing {
         var a = r.origin
         var b = CGPoint(x: r.maxX, y: r.maxY)
-        if abs(start.x - a.x) <= 6 * scale { a.x = cursor.x }
-        if abs(start.y - a.y) <= 6 * scale { a.y = cursor.y }
-        if abs(start.x - b.x) <= 6 * scale { b.x = cursor.x }
-        if abs(start.y - b.y) <= 6 * scale { b.y = cursor.y }
+        if abs(start.x - a.x) <= resizeMargin { a.x = cursor.x }
+        if abs(start.y - a.y) <= resizeMargin { a.y = cursor.y }
+        if abs(start.x - b.x) <= resizeMargin { b.x = cursor.x }
+        if abs(start.y - b.y) <= resizeMargin { b.y = cursor.y }
         selection = Annotation(tool: .move, points: [a, b]).box
       } else {
         selection = shift(r, dx, dy)
@@ -838,13 +885,13 @@ class Editor: NSView {
       c.fillPath(using: .evenOdd)
       c.setStrokeColor(NSColor.systemTeal.cgColor)
       c.stroke(box, width: 1)
-      for x in [box.minX, box.midX, box.maxX] {
-        for y in [box.minY, box.midY, box.maxY] where x != box.midX || y != box.midY {
-          NSColor.white.setFill()
-          CGRect(x: x - 2, y: y - 2, width: 4, height: 4).fill()
-        }
-      }
       if canvas == nil {
+        for x in [box.minX, box.midX, box.maxX] {
+          for y in [box.minY, box.midY, box.maxY] where x != box.midX || y != box.midY {
+            NSColor.white.setFill()
+            CGRect(x: x - 2, y: y - 2, width: 4, height: 4).fill()
+          }
+        }
         let width = max(128, ceil(dimensions(r).size(withAttributes: attrs).width) + 10)
         let label = CGRect(
           x: min(bounds.width - width, max(0, box.minX)), y: min(bounds.height - 25, box.maxY),
@@ -860,6 +907,39 @@ class Editor: NSView {
     drawLasso(c)
     if let canvas {
       c.restoreGState()
+      if !picker {
+        // Draw crisp unclipped crop handles along the visible portion of the selection border
+        // so tall scrolling screenshots always show grabbable side/top/bottom handles.
+        let vis = box.intersection(canvas.viewport)
+        if !vis.isEmpty {
+          let midY = vis.midY
+          let midX = vis.midX
+          var handles = [CGPoint]()
+          if box.minX >= canvas.viewport.minX - 1 && box.minX <= canvas.viewport.maxX + 1 {
+            handles.append(CGPoint(x: box.minX, y: midY))
+          }
+          if box.maxX >= canvas.viewport.minX - 1 && box.maxX <= canvas.viewport.maxX + 1 {
+            handles.append(CGPoint(x: box.maxX, y: midY))
+          }
+          if box.maxY >= canvas.viewport.minY - 1 && box.maxY <= canvas.viewport.maxY + 1 {
+            handles.append(CGPoint(x: midX, y: box.maxY))
+            handles.append(CGPoint(x: box.minX, y: box.maxY))
+            handles.append(CGPoint(x: box.maxX, y: box.maxY))
+          }
+          if box.minY >= canvas.viewport.minY - 1 && box.minY <= canvas.viewport.maxY + 1 {
+            handles.append(CGPoint(x: midX, y: box.minY))
+            handles.append(CGPoint(x: box.minX, y: box.minY))
+            handles.append(CGPoint(x: box.maxX, y: box.minY))
+          }
+          for h in handles {
+            let dot = CGRect(x: h.x - 3, y: h.y - 3, width: 6, height: 6)
+            NSColor.white.setFill()
+            dot.fill()
+            NSColor.systemTeal.setStroke()
+            c.stroke(dot, width: 1)
+          }
+        }
+      }
       drawHeader(canvas, region: r)
     }
     drawColor(source, c)

@@ -220,4 +220,49 @@ extension EditorTests {
     XCTAssertEqual(
       NSBitmapImageRep(cgImage: snapshot.base).colorAt(x: 100, y: 400)?.alphaComponent, 1)
   }
+
+  @MainActor func testCanvasCropHandlesCanBeDraggedFromOuterImageAndViewportEdges() throws {
+    _ = NSApplication.shared
+    let frame = CGRect(x: 0, y: 0, width: 800, height: 600)
+    let image = try XCTUnwrap(RenderPipeline.bitmap(1600, 8000)?.makeImage())
+    let editor = Editor(image, frame, false, document: ImageDocument(source: image, scale: 2))
+    let canvas = try XCTUnwrap(editor.canvas)
+
+    func mouse(_ type: NSEvent.EventType, at p: CGPoint) throws -> NSEvent {
+      try XCTUnwrap(
+        NSEvent.mouseEvent(
+          with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+          windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+    }
+
+    // 1. Grab left edge 3pt outside drawingRect and drag inward.
+    let leftOutside = CGPoint(x: editor.drawingRect.minX - 3, y: canvas.viewport.midY)
+    editor.mouseDown(with: try mouse(.leftMouseDown, at: leftOutside))
+    editor.mouseDragged(
+      with: try mouse(.leftMouseDragged, at: CGPoint(x: editor.drawingRect.minX + 60, y: canvas.viewport.midY)))
+    editor.mouseUp(with: try mouse(.leftMouseUp, at: CGPoint(x: editor.drawingRect.minX + 60, y: canvas.viewport.midY)))
+    let afterLeft = try XCTUnwrap(editor.selection)
+    XCTAssertGreaterThan(afterLeft.minX, 100)
+    XCTAssertEqual(afterLeft.maxX, 1600)
+
+    // 2. Grab right edge 3pt outside drawingRect/viewport even while a drawing tool is active.
+    editor.tool = .rectangle
+    let rightOutside = CGPoint(x: editor.drawingRect.maxX + 3, y: canvas.viewport.midY)
+    editor.mouseDown(with: try mouse(.leftMouseDown, at: rightOutside))
+    editor.mouseDragged(
+      with: try mouse(.leftMouseDragged, at: CGPoint(x: editor.drawingRect.maxX - 50, y: canvas.viewport.midY)))
+    editor.mouseUp(with: try mouse(.leftMouseUp, at: CGPoint(x: editor.drawingRect.maxX - 50, y: canvas.viewport.midY)))
+    let afterRight = try XCTUnwrap(editor.selection)
+    XCTAssertLessThan(afterRight.maxX, 1520)
+    XCTAssertTrue(editor.marks.isEmpty)
+
+    // 3. Grab top edge 3pt above canvas.viewport.maxY and drag downward.
+    let topOutside = CGPoint(x: canvas.viewport.midX, y: canvas.viewport.maxY + 3)
+    editor.mouseDown(with: try mouse(.leftMouseDown, at: topOutside))
+    editor.mouseDragged(
+      with: try mouse(.leftMouseDragged, at: CGPoint(x: canvas.viewport.midX, y: canvas.viewport.maxY - 40)))
+    editor.mouseUp(with: try mouse(.leftMouseUp, at: CGPoint(x: canvas.viewport.midX, y: canvas.viewport.maxY - 40)))
+    let afterTop = try XCTUnwrap(editor.selection)
+    XCTAssertLessThan(afterTop.maxY, 7950)
+  }
 }
