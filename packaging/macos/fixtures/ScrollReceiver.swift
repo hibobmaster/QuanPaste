@@ -87,16 +87,22 @@ let observer = NotificationCenter.default.addObserver(
   forName: NSView.boundsDidChangeNotification, object: view.contentView, queue: .main
 ) { _ in record("position=\(view.documentVisibleRect.minY)") }
 window.makeKeyAndOrderFront(nil)
-if CommandLine.arguments.contains("--toolbar") {
-  // Reproduce the layer-zero toolbar that macOS places in front of
-  // a full-screen TextEdit window without switching the user's Space.
+func addBar(_ offset: CGFloat, _ height: CGFloat) {
   let toolbar = NSWindow(
-    contentRect: CGRect(x: rect.minX, y: rect.maxY - 28, width: rect.width, height: 28),
+    contentRect: CGRect(x: rect.minX, y: rect.maxY + offset, width: rect.width, height: height),
     styleMask: .borderless, backing: .buffered, defer: false)
   toolbar.hasShadow = false
   toolbar.backgroundColor = .darkGray
   window.addChildWindow(toolbar, ordered: .above)
   toolbar.orderFrontRegardless()
+}
+// Reproduce full-screen window arrangements without changing Spaces.
+if CommandLine.arguments.contains("--toolbar") {
+  addBar(-28, 28)
+} else if CommandLine.arguments.contains("--split") {
+  addBar(-6, 26)
+  addBar(0, 10)
+  addBar(10, 10)
 }
 application.activate(ignoringOtherApps: true)
 let factor = screen.backingScaleFactor

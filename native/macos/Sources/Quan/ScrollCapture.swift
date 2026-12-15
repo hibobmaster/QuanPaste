@@ -33,16 +33,23 @@ struct ScrollTarget: Equatable {
   static func activeWindow(
     for pid: pid_t, windows: [Self], focusedFrame: () -> CGRect?
   ) -> Self? {
-    var owned = windows.lazy.filter { $0.pid == pid }.makeIterator()
-    guard let front = owned.next() else { return nil }
-    // In full screen AppKit may list a separate title/toolbar surface at
-    // layer zero directly above the document. Only skip that surface if
-    // Accessibility independently confirms the underlying window's frame.
-    guard let next = owned.next(), front.bounds.origin == next.bounds.origin,
-      front.bounds.width == next.bounds.width, front.bounds.height < next.bounds.height,
-      focusedFrame() == next.bounds
+    let owned = windows.filter { $0.pid == pid }
+    guard let front = owned.first else { return nil }
+    // AppKit can overlay a toolbar on the document. Chromium can also
+    // place tabs and the address bar in adjacent layer-zero windows above
+    // it. Require an exact AX match and an unbroken stack of top bars.
+    guard owned.count > 1, front.bounds.minX == owned[1].bounds.minX,
+      front.bounds.width == owned[1].bounds.width, let frame = focusedFrame(),
+      let index = owned.firstIndex(where: { $0.bounds == frame }), index > 0
     else { return front }
-    return next
+    var top = frame.minY
+    for bar in owned[..<index].map(\.bounds).sorted(by: { $0.maxY > $1.maxY }) {
+      guard bar.minX == frame.minX, bar.width == frame.width, bar.minY <= frame.minY,
+        bar.maxY >= top, bar.maxY <= frame.midY, bar.height < frame.height
+      else { return front }
+      top = min(top, bar.minY)
+    }
+    return owned[index]
   }
   func isFocused(
     _ point: CGPoint, front: pid_t?, windows: [Self], focusedFrame: () -> CGRect? = { nil }

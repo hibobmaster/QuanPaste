@@ -3,7 +3,7 @@ import AppKit
 // Only used by packaging/macos/verify-live-scroll.sh. The receiver is a
 // separate application that receives the wheel events in an NSScrollView.
 extension WorkflowCheck {
-  enum NativeMode: String { case auto, toolbar, stall, focus, cover }
+  enum NativeMode: String { case auto, toolbar, split, stall, focus, cover }
 
   static func nativeScroll(_ pid: pid_t, _ mode: NativeMode) async throws {
     guard CGPreflightScreenCaptureAccess(), AXIsProcessTrusted(), CGPreflightPostEventAccess()
@@ -22,10 +22,12 @@ extension WorkflowCheck {
       guard let t = ScrollTarget.at(center), t.pid == pid, t.bounds == bounds else { return false }
       return t.canScroll(center)
     }
-    if mode == .toolbar {
-      let first = ScrollTarget.ordered().first { $0.pid == pid }
+    if mode == .toolbar || mode == .split {
+      let owned = ScrollTarget.ordered().filter { $0.pid == pid }
+      let bars = owned.prefix { $0.bounds != bounds }
       try require(
-        first?.bounds == CGRect(origin: bounds.origin, size: CGSize(width: 620, height: 28))
+        bars.count == (mode == .toolbar ? 1 : 3)
+          && bars.allSatisfy { $0.bounds.width == bounds.width && $0.bounds.height <= 28 }
           && AXUIElement.focusedFrame(for: pid) == bounds, "Separate toolbar and focused document")
     }
     defer {
@@ -51,7 +53,7 @@ extension WorkflowCheck {
       return model.ready
     }
     switch mode {
-    case .auto, .toolbar:
+    case .auto, .toolbar, .split:
       try await wait("Auto-scroll to editor") {
         if model.paused || !model.automatic { throw Failure(model.hint) }
         return !app.panels.isEmpty

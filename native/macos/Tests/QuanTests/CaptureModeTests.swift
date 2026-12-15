@@ -92,4 +92,29 @@ extension CaptureModeTests {
         return nil
       })
   }
+
+  func testBrowserWithSeparateTabsToolbarAndContent() {
+    func target(_ id: UInt32, _ y: CGFloat, _ height: CGFloat, width: CGFloat = 1470)
+      -> ScrollTarget
+    {
+      ScrollTarget(pid: 12, window: id, bounds: CGRect(x: 0, y: y, width: width, height: height))
+    }
+    let tabs = target(1, 33, 41)
+    let toolbar = target(2, 74, 47)
+    let overlay = target(3, 33, 124)
+    let page = target(4, 121, 835)
+    let point = page.bounds.center
+    let stack = [tabs, toolbar, overlay, page]
+    XCTAssertEqual(ScrollTarget.activeWindow(for: 12, windows: stack) { page.bounds }, page)
+    XCTAssertTrue(page.isFocused(point, front: 12, windows: stack) { page.bounds })
+    XCTAssertTrue(page.isFocused(point, front: 12, windows: [toolbar, tabs, page]) { page.bounds })
+    XCTAssertFalse(page.isFocused(point, front: 12, windows: stack))
+    XCTAssertFalse(page.isFocused(point, front: 12, windows: stack) { tabs.bounds })
+    XCTAssertFalse(
+      page.isFocused(CGPoint(x: 45, y: 136), front: 12, windows: stack) { page.bounds })
+    for other in [target(5, 33, 20), target(6, 33, 100, width: 800), target(7, 33, 520)] {
+      XCTAssertFalse(
+        page.isFocused(point, front: 12, windows: [other, toolbar, page]) { page.bounds })
+    }
+  }
 }
