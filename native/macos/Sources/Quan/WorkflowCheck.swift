@@ -20,10 +20,8 @@ import ScreenCaptureKit
     throw Failure("Timeout: " + stage)
   }
   static func run(verifyIntent: IntentVerification?) async throws {
-    guard let scope = VerificationScope.current, dataRoot == scope.root,
-      defaults === scope.preferences, actionPasteboard.name != .general
-    else { throw Failure("Isolation") }
-    let options = Array(CommandLine.arguments.dropFirst(2))
+    guard VerificationScope.isIsolated else { throw Failure("Isolation") }
+    let options = Array(LaunchArguments.current.values.dropFirst())
     if options.first == "--scroll-receiver" {
       guard options.count == 3, let pid = pid_t(options[1]),
         let mode = NativeMode(rawValue: options[2])

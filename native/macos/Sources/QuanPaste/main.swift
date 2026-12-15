@@ -1,18 +1,15 @@
 import Foundation
 import Quan
 
-let args = Array(CommandLine.arguments.dropFirst())
-if args.first == "--test" {
+let launch = LaunchArguments.current
+switch launch.mode {
+case .smoke:
   try await smoke()
   print("OK")
-} else if args.first == "--scroll-fixture" {
+case .fixture:
   try runScrollFixture()
-} else if args.first == "--verify-workflow" || args.isEmpty || args.first == "--verify-ui"
-  || args.first == "--measure"
-  || args.first?.hasPrefix("-psn_") == true || args.first?.hasPrefix("-Apple") == true
-  || args.first?.hasPrefix("-NS") == true
-{
+case .application, .ui, .workflow:
   runApplication(verifyIntent: checkAppIntent)
-} else {
-  exit(await runCommandLine(args))
+case .command, .verificationCommand:
+  exit(await runCommandLine(launch.values))
 }

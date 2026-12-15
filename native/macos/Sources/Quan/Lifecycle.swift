@@ -64,7 +64,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
     app.pinManager.disk.sync {}
   }
   func applicationDidFinishLaunching(_ notification: Notification) {
-    if CommandLine.arguments.dropFirst().first == "--verify-workflow" {
+    let launch = LaunchArguments.current
+    let args = launch.values
+    if launch.mode == .workflow {
       Task { @MainActor in
         NSApp.setActivationPolicy(.accessory)
         do {
@@ -79,8 +81,12 @@ final class Delegate: NSObject, NSApplicationDelegate {
       }
       return
     }
-    let verifying = CommandLine.arguments.contains("--verify-ui")
-    let interactiveTest = verifying && CommandLine.arguments.contains("--interactive")
+    let verifying = launch.mode == .ui
+    if verifying && !VerificationScope.isIsolated {
+      FileHandle.standardError.write(Data("Missing isolated UI test storage.\n".utf8))
+      exit(1)
+    }
+    let interactiveTest = verifying && args.contains("--interactive")
     if interactiveTest {
       guard VerificationScope.current?.beginInteractive(reserving: LocalChannel()) == true else {
         FileHandle.standardError.write(Data("Quit other instances before interactive testing.\n".utf8))
@@ -116,11 +122,11 @@ final class Delegate: NSObject, NSApplicationDelegate {
         print(
           "screens", NSScreen.screens.count, "capture", CGPreflightScreenCaptureAccess(), "AX",
           AXIsProcessTrusted(), "keys", app.hotkeys.count)
-        if CommandLine.arguments.contains("--startup-only") {
+        if args.contains("--startup-only") {
           NSApp.terminate(nil)
           return
         }
-        let measure = CommandLine.arguments.contains("--measure")
+        let measure = args.contains("--measure")
         if measure { await measureIdle("startup") }
         if CGPreflightScreenCaptureAccess() {
           for _ in 0..<10 {
@@ -149,15 +155,15 @@ final class Delegate: NSObject, NSApplicationDelegate {
           window.close()
           if measure { await measureIdle(gallery ? "history" : "settings") }
         }
-        if measure && CommandLine.arguments.contains("--idle-minute") {
+        if measure && args.contains("--idle-minute") {
           await measureIdle("idle-60s", seconds: 60)
         }
         if !measure { try? await Task.sleep(for: .seconds(2)) }
         NSApp.terminate(nil)
       }
     }
-    if CommandLine.arguments.contains("--settings") { app.windowsUI.open(false) }
-    if CommandLine.arguments.contains("--measure") {
+    if args.contains("--settings") { app.windowsUI.open(false) }
+    if args.contains("--measure") {
       FileHandle.standardOutput.write(Data("ready\n".utf8))
     }
   }
