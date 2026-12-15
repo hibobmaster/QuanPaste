@@ -39,6 +39,9 @@ class Editor: NSView {
   var board: BoardMode = .original
   var original: CGImage?
   var frameStyle = FrameStyle()
+  var refreshTask: Task<Void, Never>?
+  var refreshHeld = false
+  var refreshWaiting = false
   var displayID: UInt32?
   var aspect: CGFloat?
   var logicalUnits = false
@@ -111,7 +114,25 @@ class Editor: NSView {
     }
   }
   required init?(coder: NSCoder) { fatalError() }
-  override func viewDidMoveToWindow() { window?.makeFirstResponder(self) }
+  override func viewDidMoveToWindow() {
+    NotificationCenter.default.removeObserver(
+      self, name: NSWindow.didResignKeyNotification, object: nil)
+    guard let window else {
+      stopRefresh()
+      return
+    }
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(stopRefresh), name: NSWindow.didResignKeyNotification,
+      object: window)
+    window.makeFirstResponder(self)
+  }
+  override func keyUp(with e: NSEvent) {
+    guard e.keyCode == 96 else {
+      super.keyUp(with: e)
+      return
+    }
+    releaseRefresh()
+  }
   override func mouseEntered(with event: NSEvent) {
     window?.makeKey()
     mouseMoved(with: event)
@@ -141,6 +162,7 @@ class Editor: NSView {
       choices.append(local(window.bounds))
       if AXIsProcessTrusted() {
         let old = cursor
+        let revision = edgeRevision
         DispatchQueue.global().async { [weak self] in
           let target = AXUIElementCreateApplication(pid)
           AXUIElementSetMessagingTimeout(target, 0.06)
@@ -164,7 +186,8 @@ class Editor: NSView {
             current = parent as! AXUIElement
           }
           DispatchQueue.main.async { [weak self, hierarchy] in
-            guard let self, self.cursor == old, self.candidate == 0 else { return }
+            guard let self, self.edgeRevision == revision, self.cursor == old, self.candidate == 0
+            else { return }
             self.choices = hierarchy.filter { !self.choices.contains($0) } + self.choices
             self.needsDisplay = true
           }
@@ -446,6 +469,10 @@ class Editor: NSView {
     }
   }
   override func keyDown(with e: NSEvent) {
+    if e.keyCode == 53 && refreshTask != nil {
+      stopRefresh()
+      return
+    }
     if app.ocrTask != nil {
       if e.keyCode == 53 { app.end() }
       return
@@ -504,7 +531,7 @@ class Editor: NSView {
       return
     }
     switch Int(e.keyCode) {
-    case 96: refreshScreen()
+    case 96: if !e.isARepeat { refreshScreen(held: true) }
     case 48:
       if reviewMask(backwards: sh) { return }
       guard canvas == nil else { return }

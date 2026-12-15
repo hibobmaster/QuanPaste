@@ -118,3 +118,44 @@ extension CaptureModeTests {
     }
   }
 }
+
+extension CaptureModeTests {
+  @MainActor func testHeldRefreshIsSerialAndPreservesEdits() async throws {
+    let image = try XCTUnwrap(RenderPipeline.bitmap(60, 60)?.makeImage())
+    let editor = Editor(
+      image, image.pixelBounds, false, document: ImageDocument(source: image, scale: 1))
+    let mark = Annotation(tool: .line, points: [.zero, CGPoint(x: 10, y: 10)])
+    editor.marks = [mark]
+    var count = 0
+    editor.beginRefresh(held: true) {
+      count += 1
+      if count >= 2 { editor.releaseRefresh() }
+      return image
+    }
+    editor.beginRefresh(held: true) {
+      XCTFail("overlap")
+      return image
+    }
+    await editor.refreshTask?.value
+    XCTAssertEqual(count, 2)
+    XCTAssertEqual(editor.selection, image.pixelBounds)
+    XCTAssertEqual(editor.marks, [mark])
+    XCTAssertFalse(app.busy)
+    editor.beginRefresh(held: true) {
+      count += 1
+      return image
+    }
+    editor.releaseRefresh()
+    await editor.refreshTask?.value
+    XCTAssertEqual(count, 3)
+    editor.beginRefresh(held: true) {
+      XCTFail("cancelled")
+      return image
+    }
+    let task = editor.refreshTask
+    editor.stopRefresh()
+    await task?.value
+    XCTAssertNil(editor.refreshTask)
+    XCTAssertFalse(app.busy)
+  }
+}

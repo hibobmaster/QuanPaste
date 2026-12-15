@@ -316,7 +316,9 @@ extension Editor {
     if displayID != nil {
       menu.addItem(.separator())
       menu.addItem(
-        MenuCommand(tr("刷新画面  F5", "Refresh  F5")) { [weak self] in self?.refreshScreen() })
+        MenuCommand(tr("刷新画面  F5（按住连续刷新）", "Refresh  F5 (hold to repeat)")) { [weak self] in
+          self?.refreshScreen()
+        })
     }
     menu.popUp(positioning: nil, at: CGPoint(x: bar.midX, y: bar.minY), in: self)
   }
@@ -327,24 +329,57 @@ extension Editor {
     }
     needsDisplay = true
   }
-  func refreshScreen() {
-    guard let id = displayID, let display = NSScreen.screens.first(where: { $0.displayID == id }),
-      !app.busy
+  func refreshScreen(held: Bool = false) {
+    guard let id = displayID, let display = NSScreen.screens.first(where: { $0.displayID == id })
     else { return }
+    beginRefresh(held: held) {
+      let content = try await SCShareableContent.excludingDesktopWindows(
+        false, onScreenWindowsOnly: true)
+      try Task.checkCancellation()
+      return try await CaptureSession.image(
+        display, content: content, cursor: defaults.bool(forKey: "includeCursor"))
+    }
+  }
+  func releaseRefresh() {
+    refreshHeld = false
+    // A quick tap must still deliver the first frame.
+    if refreshWaiting { stopRefresh() }
+  }
+  @objc func stopRefresh() {
+    guard let task = refreshTask else { return }
+    task.cancel()
+    refreshTask = nil
+    refreshWaiting = false
+    refreshHeld = false
+    app.busy = false
+  }
+  func beginRefresh(held: Bool, frame: @escaping @MainActor () async throws -> CGImage) {
+    guard !app.busy, refreshTask == nil else { return }
     app.busy = true
-    Task { @MainActor in
-      defer { app.busy = false }
+    refreshHeld = held
+    refreshTask = Task { @MainActor in
+      defer { if !Task.isCancelled { stopRefresh() } }
+      var interval = 300
       do {
-        let content = try await SCShareableContent.excludingDesktopWindows(
-          false, onScreenWindowsOnly: true)
-        let refreshed = try await CaptureSession.image(
-          display, content: content, cursor: defaults.bool(forKey: "includeCursor"))
-        guard refreshed.pixelBounds == full else { throw CocoaError(.fileReadUnknown) }
-        if board == .original { session.document.source = refreshed } else { original = refreshed }
-        app.windows = ScrollTarget.ordered()
-        rebuildEdges(refreshed)
-        needsDisplay = true
-      } catch { alert(error.localizedDescription) }
+        while !Task.isCancelled {
+          let refreshed = try await frame()
+          try Task.checkCancellation()
+          guard refreshed.pixelBounds == full else { throw CocoaError(.fileReadUnknown) }
+          if board == .original {
+            session.document.source = refreshed
+          } else {
+            original = refreshed
+          }
+          app.windows = ScrollTarget.ordered()
+          rebuildEdges(refreshed)
+          needsDisplay = true
+          guard refreshHeld else { return }
+          refreshWaiting = true
+          try await Task.sleep(for: .milliseconds(interval))
+          refreshWaiting = false
+          interval = 140
+        }
+      } catch { if !Task.isCancelled { alert(error.localizedDescription) } }
     }
   }
 }
