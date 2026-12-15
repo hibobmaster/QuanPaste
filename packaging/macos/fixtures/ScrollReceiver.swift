@@ -109,8 +109,7 @@ let pixels = CGRect(
   x: rect.minX, y: screen.frame.maxY - rect.maxY, width: rect.width,
   height: rect.height
 ).applying(CGAffineTransform(scaleX: factor, y: factor))
-// Launching the next application before this run loop is active can interrupt
-// activation. Request focus once at startup, never after a real focus change.
+// Do not let the driver send input until this exact window is ready.
 func signalWhenActive(_ remaining: Int) {
   let front = NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid()
   if application.isActive && window.isKeyWindow && window.isVisible && front {
@@ -124,9 +123,15 @@ func signalWhenActive(_ remaining: Int) {
     NSApp.terminate(nil)
   }
 }
-DispatchQueue.main.async {
-  application.activate(ignoringOtherApps: true)
-  signalWhenActive(80)
+// A main-queue block can run before AppKit finishes launching. Request focus
+// once after launch, never after the test deliberately switches applications.
+final class ReceiverDelegate: NSObject, NSApplicationDelegate {
+  func applicationDidFinishLaunching(_ notification: Notification) {
+    NSApp.activate(ignoringOtherApps: true)
+    signalWhenActive(80)
+  }
 }
+let receiverDelegate = ReceiverDelegate()
+application.delegate = receiverDelegate
 DispatchQueue.main.asyncAfter(deadline: .now() + 600) { NSApp.terminate(nil) }
-application.run()
+withExtendedLifetime(receiverDelegate) { application.run() }
