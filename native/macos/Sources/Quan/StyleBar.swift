@@ -42,6 +42,20 @@ struct StylePalette {
     }
     return list
   }
+  var shareCode: String { favorites.map { String(format: "#%06X", $0) }.joined(separator: " ") }
+  func importCode(_ text: String) -> Bool {
+    guard text.utf8.count <= 256 else { return false }
+    let parts = text.split(whereSeparator: { $0.isWhitespace || $0 == "," })
+    guard parts.count == 8 else { return false }
+    let values = parts.compactMap { part -> Int? in
+      let hex = part.first == "#" ? part.dropFirst() : part
+      guard hex.count == 6, hex.allSatisfy(\.isHexDigit) else { return nil }
+      return Int(hex, radix: 16)
+    }
+    guard Set(values).count == 8 else { return false }
+    prefs.set(values, forKey: "palette")
+    return true
+  }
   var recent: [Int] { prefs.array(forKey: "recentColors") as? [Int] ?? [] }
   func remember(_ rgb: Int) {
     prefs.set([rgb] + recent.filter { $0 != rgb }.prefix(7), forKey: "recentColors")
@@ -204,6 +218,27 @@ extension Editor {
           MenuCommand(tr("重置常用颜色", "Reset favorites")) { [weak self] in
             self?.palette.prefs.removeObject(forKey: "palette")
             self?.needsDisplay = true
+          })
+        menu.addItem(
+          MenuCommand(tr("复制调色板", "Copy palette")) { [weak self] in
+            guard let code = self?.palette.shareCode else { return }
+            actionPasteboard.clearContents()
+            actionPasteboard.setString(code, forType: .string)
+          })
+        menu.addItem(
+          MenuCommand(tr("导入调色板…", "Import palette…")) { [weak self] in
+            guard let self,
+              let code = askText(
+                tr("替换常用颜色", "Replace favorites"),
+                hint: tr(
+                  "粘贴 8 个不同的 #RRGGBB 色值，用空格分隔。",
+                  "Paste eight unique #RRGGBB values separated by spaces."))
+            else { return }
+            guard self.palette.importCode(code) else {
+              alert(tr("需要 8 个不同的 #RRGGBB 色值。", "Expected eight unique #RRGGBB values."))
+              return
+            }
+            self.needsDisplay = true
           })
         if !palette.recent.isEmpty { menu.addItem(.separator()) }
         for color in palette.recent {

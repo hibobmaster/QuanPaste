@@ -13,7 +13,11 @@ extension CGPoint {
 }
 
 extension Annotation {
-  var canRotate: Bool { tool != .redact && !tool.filtered }
+  var canRotate: Bool { tool != .eraser && tool != .move }
+  var maskRect: CGRect { angle == 0 ? box.integral : box.integral.insetBy(dx: -1, dy: -1) }
+  func renderBounds(_ scale: CGFloat) -> CGRect {
+    (tool == .redact ? maskRect : bounds(scale)).applying(rotation(scale)).integral
+  }
   func rotation(_ scale: CGFloat) -> CGAffineTransform {
     guard canRotate, angle != 0 else { return .identity }
     let c = bounds(scale).center
@@ -46,7 +50,7 @@ struct SelectionGesture {
           CGPoint(x: $0.x + p.x - anchor.x, y: $0.y + p.y - anchor.y)
         }
       case .resize:
-        if source.tool == .redact, ids.count == 1 {
+        if source.tool == .redact, source.angle == 0, ids.count == 1 {
           var lo = source.box.origin
           var hi = CGPoint(x: source.box.maxX, y: source.box.maxY)
           if anchor.x < rect.midX - rect.width / 4 { lo.x = min(hi.x - 1, lo.x + p.x - anchor.x) }
@@ -93,7 +97,7 @@ extension Editor {
   }
   func resizingHandles(_ rect: CGRect) -> [CGPoint] {
     var result = corners(rect)
-    if selectedMarks.count == 1 && selectedMarks[0].tool == .redact {
+    if selectedMarks.count == 1 && selectedMarks[0].tool == .redact && selectedMarks[0].angle == 0 {
       result += [
         CGPoint(x: rect.midX, y: rect.minY), CGPoint(x: rect.midX, y: rect.maxY),
         CGPoint(x: rect.minX, y: rect.midY), CGPoint(x: rect.maxX, y: rect.midY),

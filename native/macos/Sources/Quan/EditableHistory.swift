@@ -25,7 +25,8 @@ extension EditorSession {
       guard mark.tool != .redact else { return false }
       let padding = document.scale * max(4, mark.style.width)
       let area = mark.visualBox(document.scale).insetBy(dx: -padding, dy: -padding)
-      return !r.contains(area) || masks.contains(where: { $0.box.intersects(area) })
+      return !r.contains(area)
+        || masks.contains(where: { $0.renderBounds(document.scale).intersects(area) })
         || (!masks.isEmpty && mark.tool.filtered)
     }
     let split = lastBaked.map { $0 + 1 } ?? 0

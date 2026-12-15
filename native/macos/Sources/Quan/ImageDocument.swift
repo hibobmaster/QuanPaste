@@ -152,7 +152,7 @@ final class RenderPipeline {
     // the viewport needs its sample area, but not the entire long document.
     var work = r
     for mark in marks.reversed() where mark.tool.filtered {
-      let area = mark.box.integral.intersection(document.full)
+      let area = mark.renderBounds(document.scale).intersection(document.full)
       if area.intersects(work) { work = work.union(area) }
     }
     guard let source = document.source.cropping(to: document.topLeft(work)),
@@ -167,7 +167,7 @@ final class RenderPipeline {
     func seal() { for mark in masks { paint(mark) } }
     for mark in marks where mark.tool != .redact {
       if mark.tool.filtered {
-        guard mark.box.intersects(work) else { continue }
+        guard mark.renderBounds(document.scale).intersects(work) else { continue }
         seal()
       }
       paint(mark)

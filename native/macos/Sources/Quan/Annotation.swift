@@ -159,7 +159,9 @@ struct Annotation: Identifiable, Equatable, Codable {
     case .mosaic, .blur, .loupe:
       guard !r.isEmpty, let image = c.makeImage() else { return }
       let work = CGRect(origin: origin, size: image.pixelBounds.size)
-      let clipped = r.integral.intersection(work)
+      // Transform the boundary, never the sampled pixels.
+      let boundary = path(scale)
+      let clipped = renderBounds(scale).intersection(work)
       guard !clipped.isEmpty,
         let src = image.cropping(
           to: CGRect(
@@ -168,8 +170,9 @@ struct Annotation: Identifiable, Equatable, Codable {
       else { return }
       if tool == .loupe {
         c.saveGState()
-        c.addEllipse(in: r)
+        c.addPath(boundary)
         c.clip()
+        c.concatenate(rotation(scale).inverted())
         let factor = style.magnification
         c.translateBy(x: r.midX, y: r.midY)
         c.scaleBy(x: factor, y: factor)
@@ -179,8 +182,9 @@ struct Annotation: Identifiable, Equatable, Codable {
         c.strokeEllipse(in: r)
         return
       }
-      c.addPath(path(scale))
+      c.addPath(boundary)
       c.clip()
+      c.concatenate(rotation(scale).inverted())
       let im = CIImage(cgImage: src)
       let out = im.clampedToExtent().applyingFilter(
         tool == .mosaic ? "CIPixellate" : "CIGaussianBlur",
@@ -190,7 +194,9 @@ struct Annotation: Identifiable, Equatable, Codable {
     case .move, .eraser: break
     case .redact:
       c.setFillColor(NSColor.black.cgColor)
-      c.fill(r.integral)
+      guard !r.isEmpty else { return }
+      c.setShouldAntialias(false)
+      c.fill(maskRect)
     }
   }
 }

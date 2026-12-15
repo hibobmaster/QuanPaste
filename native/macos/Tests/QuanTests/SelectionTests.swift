@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 
 @testable import Quan
@@ -79,5 +80,88 @@ extension SelectionTests {
     XCTAssertEqual(e.masksInSelection.map(\.id), [first.id])
     e.back(false)
     XCTAssertEqual(e.masksInSelection.count, 2)
+  }
+}
+
+extension SelectionTests {
+  func testLassoUsesInkAndRotatedGeometry() {
+    let line = Annotation(
+      tool: .line, points: [CGPoint(x: 10, y: 50), CGPoint(x: 90, y: 50)], angle: .pi / 2)
+    let empty = Annotation(tool: .rectangle, points: [.zero, CGPoint(x: 100, y: 100)])
+    let outside = Annotation(tool: .redact, points: [CGPoint(x: 61, y: 81), CGPoint(x: 65, y: 86)])
+    let lasso = Lasso(
+      points: [
+        CGPoint(x: 40, y: 60), CGPoint(x: 70, y: 60), CGPoint(x: 70, y: 70), CGPoint(x: 55, y: 70),
+        CGPoint(x: 55, y: 90), CGPoint(x: 40, y: 90),
+      ], extending: false)
+    XCTAssertEqual(lasso.select([line, empty, outside], scale: 1), [line.id])
+    var filled = empty
+    filled.style.filled = true
+    XCTAssertEqual(lasso.select([filled], scale: 1), [filled.id])
+    let cut = Annotation(
+      tool: .eraser, points: [CGPoint(x: 30, y: 55), CGPoint(x: 80, y: 95)],
+      style: AnnotationStyle(region: .rectangle))
+    XCTAssertTrue(lasso.select([filled.erased(by: cut, scale: 1)], scale: 1).isEmpty)
+  }
+
+  @MainActor func testRotatedRedactionSealsPixelsAndHistory() throws {
+    let c = RenderPipeline.bitmap(200, 200)!
+    c.setFillColor(NSColor.white.cgColor)
+    c.fill(CGRect(x: 0, y: 0, width: 200, height: 200))
+    let source = try XCTUnwrap(c.makeImage())
+    let mask = Annotation(
+      tool: .redact, points: [CGPoint(x: 20, y: 90), CGPoint(x: 180, y: 110)], angle: .pi / 2)
+    let text = Annotation(
+      tool: .text, points: [CGPoint(x: 95, y: 140)], text: "TEST",
+      style: AnnotationStyle(fontSize: 10))
+    let session = EditorSession(ImageDocument(source: source, annotations: [text, mask]))
+    let snapshot = try XCTUnwrap(session.snapshot(source.pixelBounds, style: FrameStyle()))
+    XCTAssertTrue(snapshot.metadata.annotations.isEmpty)
+    let pixels = NSBitmapImageRep(cgImage: snapshot.base)
+    XCTAssertEqual(pixels.colorAt(x: 100, y: 50)?.redComponent, 0)
+    XCTAssertEqual(pixels.colorAt(x: 100, y: 50)?.alphaComponent, 1)
+    XCTAssertEqual(pixels.colorAt(x: 50, y: 100)?.redComponent, 1)
+    XCTAssertTrue(mask.hit(CGPoint(x: 100, y: 150), scale: 1))
+    XCTAssertFalse(mask.hit(CGPoint(x: 50, y: 100), scale: 1))
+  }
+
+  func testRotatedFiltersMatchViewport() throws {
+    let c = RenderPipeline.bitmap(200, 200)!
+    c.setFillColor(NSColor.white.cgColor)
+    c.fill(CGRect(x: 0, y: 0, width: 200, height: 200))
+    c.setFillColor(NSColor.black.cgColor)
+    c.fill(CGRect(x: 100, y: 0, width: 100, height: 200))
+    let source = try XCTUnwrap(c.makeImage())
+    let area = CGRect(x: 94, y: 140, width: 12, height: 12)
+    for tool in [AnnotationTool.blur, .mosaic, .loupe] {
+      let mark = Annotation(
+        tool: tool, points: [CGPoint(x: 20, y: 90), CGPoint(x: 180, y: 110)], angle: .pi / 2)
+      let session = EditorSession(ImageDocument(source: source, annotations: [mark]))
+      let full = NSBitmapImageRep(cgImage: try XCTUnwrap(session.rendered()))
+      let part = NSBitmapImageRep(cgImage: try XCTUnwrap(session.preview(area)))
+      for x in 0..<12 {
+        XCTAssertEqual(full.colorAt(x: 94 + x, y: 50), part.colorAt(x: x, y: 2))
+      }
+      if tool == .blur { XCTAssertGreaterThan(full.colorAt(x: 101, y: 50)!.redComponent, 0.1) }
+    }
+  }
+
+  func testPaletteExchangeIsAtomic() {
+    let name = UUID().uuidString
+    let prefs = UserDefaults(suiteName: name)!
+    defer { prefs.removePersistentDomain(forName: name) }
+    let palette = StylePalette(prefs)
+    let code = palette.shareCode
+    palette.move(3, 4)
+    let changed = palette.favorites
+    for bad in [
+      "", code + code, code.replacingOccurrences(of: "#FFFFFF", with: "#000000"),
+      code.replacingOccurrences(of: "FF", with: "GH"),
+    ] {
+      XCTAssertFalse(palette.importCode(bad))
+      XCTAssertEqual(palette.favorites, changed)
+    }
+    XCTAssertTrue(palette.importCode(code.lowercased()))
+    XCTAssertEqual(palette.favorites, StylePalette.colors)
   }
 }

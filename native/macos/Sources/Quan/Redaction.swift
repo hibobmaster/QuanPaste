@@ -233,7 +233,10 @@ extension Editor {
     }
   }
   var masksInSelection: [Annotation] {
-    marks.filter { $0.tool == .redact && !$0.box.isEmpty && $0.box.intersects(selection ?? full) }
+    marks.filter {
+      $0.tool == .redact && !$0.box.isEmpty
+        && $0.renderBounds(session.document.scale).intersects(selection ?? full)
+    }
   }
   func reviewLabel() -> String {
     let masks = masksInSelection
@@ -254,7 +257,7 @@ extension Editor {
     let mark = list[(index + (backwards ? -1 : 1) + list.count) % list.count]
     session.selected = [mark.id]
     tool = .move
-    if var canvas, !canvas.visiblePixels.contains(mark.box) {
+    if var canvas, !canvas.visiblePixels.contains(mark.renderBounds(session.document.scale)) {
       canvas.origin = CGPoint(
         x: canvas.viewport.midX - mark.box.midX / canvas.scale,
         y: canvas.viewport.midY - mark.box.midY / canvas.scale)

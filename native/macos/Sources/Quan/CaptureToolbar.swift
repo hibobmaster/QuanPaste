@@ -34,7 +34,10 @@ struct CaptureTool {
   }
   var hint: String {
     let prefix = Shortcut.mods.filter { flags.contains($0.0) }.map { $0.2 }.joined()
-    return title + "  " + prefix + key + (action == .copy ? " / Enter" : "")
+    let suffix =
+      action == .draw(.move)
+      ? tr(" · ⌥ 拖动套索", " · ⌥ drag to lasso") : (action == .copy ? " / Enter" : "")
+    return title + "  " + prefix + key + suffix
   }
   var code: UInt16 { binding.value().code }
   static let all = [

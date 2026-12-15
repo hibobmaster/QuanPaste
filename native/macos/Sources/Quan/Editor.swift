@@ -46,6 +46,7 @@ class Editor: NSView {
   var aspect: CGFloat?
   var logicalUnits = false
   var nextNumber = 1
+  var lasso: Lasso?
   var erasing = false
   var draggingColor: Int?
   var highlighted: Int?
@@ -246,6 +247,11 @@ class Editor: NSView {
       {
         return
       }
+      if tool == .move && r.contains(start) && e.modifierFlags.contains(.option) {
+        lasso = Lasso(points: [start], extending: e.modifierFlags.contains(.shift))
+        needsDisplay = true
+        return
+      }
       if tool != .move && r.contains(start) {
         if tool == .eraser && style.region(for: tool) == .standard {
           erasing = true
@@ -348,6 +354,13 @@ class Editor: NSView {
     cursor = point(e)
     let dx = cursor.x - start.x
     let dy = cursor.y - start.y
+    if let last = lasso?.points.last {
+      if last.distance(cursor) >= scale {
+        lasso?.points.append(cursor)
+        needsDisplay = true
+      }
+      return
+    }
     if erasing {
       erase(at: cursor)
       return
@@ -396,6 +409,10 @@ class Editor: NSView {
     needsDisplay = true
   }
   override func mouseUp(with e: NSEvent) {
+    if lasso != nil {
+      finishLasso()
+      return
+    }
     erasing = false
     if draft?.tool == .polyline { return }
     if draggingColor != nil {
@@ -477,6 +494,13 @@ class Editor: NSView {
   override func keyDown(with e: NSEvent) {
     if e.keyCode == 53 && refreshTask != nil {
       stopRefresh()
+      return
+    }
+    if lasso != nil {
+      if e.keyCode == 53 {
+        lasso = nil
+        needsDisplay = true
+      }
       return
     }
     if app.ocrTask != nil {
@@ -775,6 +799,7 @@ class Editor: NSView {
       }
     }
     drawHandles(c)
+    drawLasso(c)
     if let canvas {
       c.restoreGState()
       drawHeader(canvas, region: r)
