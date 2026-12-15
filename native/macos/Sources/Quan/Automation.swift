@@ -99,9 +99,14 @@ extension Agent {
   @MainActor func dispatch(
     _ request: CommandRequest, screenAccess: () -> Bool = { CGPreflightScreenCaptureAccess() },
     completion: @escaping (CommandReply) -> Void
-  )
-    async
-  {
+  ) async {
+    await dispatch(InteractiveRequest(request, completion: completion), screenAccess: screenAccess)
+  }
+  @MainActor func dispatch(
+    _ pending: InteractiveRequest, screenAccess: () -> Bool = { CGPreflightScreenCaptureAccess() }
+  ) async {
+    let request = pending.request
+    let completion = pending.completion
     if request.verb == .ocr, let file = request.file {
       do {
         guard file.isFileURL else { throw CommandFailure.usage }
@@ -139,20 +144,31 @@ extension Agent {
         completion(CommandReply(error: CommandFailure.permission))
         return
       }
-      interactive = InteractiveRequest(request, completion: completion)
+      interactive = pending
       if request.scroll { afterSelection = .scroll }
       if request.verb == .ocr { afterSelection = .ocr }
       busy = true
       await capture(request.verb == .color)
-      if panels.isEmpty { complete(CommandReply(error: CommandFailure.failed)) }
+      if panels.isEmpty, interactive === pending {
+        complete(CommandReply(error: CommandFailure.failed))
+      }
     }
   }
 
+  @MainActor func cancel(_ pending: InteractiveRequest) {
+    guard interactive === pending else { return }
+    scrolling?.close(preserveRequest: true)
+    end()
+  }
+
   @MainActor func returnImage(_ image: CGImage) async throws {
-    guard let request = interactive?.request else { return }
+    try Task.checkCancellation()
+    guard let current = interactive else { throw CancellationError() }
+    let request = current.request
     if request.verb == .ocr {
       let text = try await RecognitionService.shared.recognize(image).text
       try Task.checkCancellation()
+      guard interactive === current else { throw CancellationError() }
       complete(CommandReply(text))
       return
     }
@@ -168,6 +184,7 @@ extension Agent {
       }
       return try Codec.save(image, config)
     }.value
+    guard interactive === current else { throw CancellationError() }
     complete(CommandReply(file.path))
   }
 }
@@ -175,11 +192,25 @@ extension Agent {
 @MainActor public func performQuanAction(_ name: String, file: URL? = nil) async throws -> String {
   guard let verb = CommandRequest.Verb(rawValue: name) else { throw CommandFailure.usage }
   let req = CommandRequest(verb: verb, file: file)
-  let reply: CommandReply = await withCheckedContinuation { continuation in
-    Task { @MainActor in await app.dispatch(req) { continuation.resume(returning: $0) } }
+  try Task.checkCancellation()
+  // Wait in the intent task itself. Cancelling a suspended AsyncStream
+  // iterator wakes it, unlike a detached request waiting on a continuation.
+  let (replies, sender) = AsyncStream<CommandReply>.makeStream()
+  let pending = InteractiveRequest(req) { reply in
+    sender.yield(reply)
+    sender.finish()
   }
-  if reply.code != 0 { throw CommandFailure(rawValue: reply.code) ?? .failed }
-  return reply.value
+  defer {
+    sender.finish()
+    app.cancel(pending)
+  }
+  await app.dispatch(pending)
+  for await reply in replies {
+    try Task.checkCancellation()
+    if reply.code != 0 { throw CommandFailure(rawValue: reply.code) ?? .failed }
+    return reply.value
+  }
+  throw CancellationError()
 }
 
 @MainActor func startChannel(_ server: LocalChannel = LocalChannel()) -> Bool {

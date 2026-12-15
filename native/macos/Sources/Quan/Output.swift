@@ -139,12 +139,14 @@ extension Editor {
     let snapshot =
       defaults.bool(forKey: "editableHistory") && (limit > 0 || replacing)
       ? session.snapshot(rect, style: frameStyle) : nil
-    let automated = app.interactive != nil
+    let request = app.interactive
+    let automated = request != nil
     let hidden =
       !automated && (action == .save || action == .external)
       ? app.panels.filter { $0.isVisible } : []
     hidden.forEach { $0.orderOut(nil) }
     Task { @MainActor in
+      guard !automated || app.interactive === request else { return }
       defer {
         if app.panels.contains(where: { $0.contentView === self }) {
           app.busy = false
@@ -205,7 +207,8 @@ extension Editor {
         if let displayID { CaptureRegion(display: displayID, rect: rect, scale: scale).save() }
         app.end()
       } catch {
-        if app.interactive != nil {
+        if automated {
+          guard app.interactive === request else { return }
           app.complete(CommandReply(error: error))
           app.end()
           return

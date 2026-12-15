@@ -43,6 +43,17 @@ struct TextIntent: AppIntent {
   }
 }
 
+// Opt into system Stop and timeout notifications on SDKs that support them.
+// The underlying task also observes Swift cancellation on macOS 14 and later.
+#if compiler(>=6.3)
+  @available(macOS 26.4, *)
+  extension CaptureIntent: CancellableIntent {}
+  @available(macOS 26.4, *)
+  extension ColorIntent: CancellableIntent {}
+  @available(macOS 26.4, *)
+  extension TextIntent: CancellableIntent {}
+#endif
+
 // Execute each actual handler with isolated inputs. This tests the return value
 // types and application bridge, independently of the Shortcuts system catalog.
 @MainActor func checkAppIntent(_ name: String, _ source: URL) async throws {

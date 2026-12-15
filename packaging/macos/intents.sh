@@ -26,3 +26,11 @@ xcrun appintentsmetadataprocessor --output "$output" --module-name QuanPaste \
 for intent in CaptureIntent ColorIntent PinImageIntent TextIntent; do
   grep -q "$intent" "$output/Metadata.appintents/extract.actionsdata"
 done
+# The system sends Stop to conforming actions only. Check the packaged
+# descriptors as well as invoking the Swift handlers in --verify-workflow.
+if xcrun --sdk macosx --show-sdk-version | awk -F. '{ exit !($1 > 26 || ($1 == 26 && $2 >= 4)) }'; then
+  for intent in CaptureIntent ColorIntent TextIntent; do
+    plutil -extract "actions.$intent.systemProtocols" json -o - \
+      "$output/Metadata.appintents/extract.actionsdata" | grep -Fq 'com.apple.link.systemProtocol.Cancellable'
+  done
+fi

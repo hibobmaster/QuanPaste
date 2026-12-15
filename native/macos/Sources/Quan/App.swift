@@ -189,6 +189,7 @@ class Agent: NSObject {
     do {
       let content = try await SCShareableContent.excludingDesktopWindows(
         false, onScreenWindowsOnly: true)
+      try Task.checkCancellation()
       // SCShareableContent.windows is not reliably ordered front to back.
       // Freeze WindowServer's ordering for AX hit tests on this screenshot.
       windows = ScrollTarget.ordered()
@@ -215,6 +216,7 @@ class Agent: NSObject {
         }
         let image = try await CaptureSession.image(
           screen, content: content, cursor: !color && defaults.bool(forKey: "includeCursor"))
+        try Task.checkCancellation()
         let p = Panel(screen.frame)
         p.level = .screenSaver
         p.acceptsMouseMovedEvents = true
@@ -251,6 +253,10 @@ class Agent: NSObject {
       panels.forEach { $0.orderFrontRegardless() }
       panels.first { $0.frame.contains(NSEvent.mouseLocation) }?.makeKey()
     } catch {
+      if Task.isCancelled {
+        end()
+        return
+      }
       complete(CommandReply(error: error))
       end()
       if measuring { return }

@@ -144,6 +144,26 @@ extension WorkflowCheck {
     app.windowsUI.dismissHistory()
     print("PASS CLI standalone, IPC, Unicode, status codes, history; interactive", allowed)
     guard let verifyIntent else { throw Failure("Missing App Intents handlers") }
+    if allowed {
+      // Exercise the opposite direction from Esc. Stop the calling task
+      // while it is waiting for the user, then immediately start another.
+      for name in ["capture", "color", "ocr"] {
+        let job = Task { @MainActor in try await performQuanAction(name) }
+        defer { job.cancel() }
+        try await wait("Intent awaiting input " + name) {
+          app.interactive?.request.verb.rawValue == name && !app.busy && !app.panels.isEmpty
+        }
+        job.cancel()
+        try await wait("Intent cleanup " + name) {
+          app.panels.isEmpty && app.interactive == nil && !app.busy && app.afterSelection == nil
+        }
+        do {
+          _ = try await job.value
+          throw Failure("Cancelled intent returned a value")
+        } catch is CancellationError {}
+      }
+      print("PASS caller cancellation, cleanup and reuse for capture, color and OCR")
+    }
     for name in allowed ? ["ocr", "pin", "capture", "color"] : ["ocr", "pin"] {
       let job = Task { @MainActor in try await verifyIntent(name, source) }
       if name == "color" || name == "capture" { try await respond(name) }

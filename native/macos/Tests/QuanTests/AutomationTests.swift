@@ -70,6 +70,42 @@ final class AutomationTests: XCTestCase {
 }
 
 extension AutomationTests {
+  @MainActor func testStoppingAnIntentOnlyCancelsItsOwnSession() {
+    let instance = Agent()
+    var codes = [Int32]()
+    let first = InteractiveRequest(CommandRequest(verb: .ocr)) { codes.append($0.code) }
+    let later = InteractiveRequest(CommandRequest(verb: .capture)) { codes.append($0.code) }
+    instance.interactive = first
+    instance.afterSelection = .ocr
+    instance.busy = true
+    let recognition = Task<Void, Never> { try? await Task.sleep(for: .seconds(5)) }
+    instance.ocrTask = recognition
+    instance.cancel(first)
+    XCTAssertTrue(recognition.isCancelled)
+    XCTAssertNil(instance.ocrTask)
+    XCTAssertNil(instance.afterSelection)
+    XCTAssertNil(instance.interactive)
+    XCTAssertFalse(instance.busy)
+    instance.interactive = later
+    instance.cancel(first)
+    XCTAssertTrue(instance.interactive === later)
+    instance.complete(CommandReply("ok"))
+    XCTAssertEqual(codes, [CommandFailure.cancelled.rawValue, 0])
+  }
+
+  @MainActor func testPrecancelledIntentDoesNotStartACapture() async {
+    let job = Task { @MainActor in try await performQuanAction("capture") }
+    job.cancel()
+    do {
+      _ = try await job.value
+      XCTFail("A cancelled action must not start a new interaction")
+    } catch {
+      XCTAssertTrue(error is CancellationError)
+    }
+    XCTAssertNil(app.interactive)
+    XCTAssertTrue(app.panels.isEmpty)
+  }
+
   @MainActor func testPermissionDeniedDoesNotStartAnInteractiveSession() async {
     let instance = Agent()
     for action in [CommandRequest.Verb.color, .ocr, .capture] {
