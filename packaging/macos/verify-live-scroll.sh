@@ -36,13 +36,18 @@ PLIST
 codesign -f -s - "$bundle"
 for mode in auto toolbar split stall focus cover; do
   log="$work/$mode"
+  echo "Checking native $mode"
   "$bundle/Contents/MacOS/$name" "--$mode" >"$log.events" &
   pid=$!
   for ((i=0;i<100;i++)); do
     if grep -q '^ready ' "$log.events"; then break; fi
     sleep 0.05
   done
-  grep -q "^ready pid=$pid " "$log.events"
+  if ! grep -q "^ready pid=$pid " "$log.events"; then
+    cat "$log.events" >&2
+    echo "Receiver failed to take focus before $mode" >&2
+    exit 1
+  fi
   open -ngW "$app" --stdout "$log.out" --stderr "$log.err" \
     --args --verify-workflow --scroll-receiver "$pid" "$mode"
   stop_receiver

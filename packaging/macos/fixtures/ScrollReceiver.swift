@@ -104,14 +104,29 @@ if CommandLine.arguments.contains("--toolbar") {
   addBar(0, 10)
   addBar(10, 10)
 }
-application.activate(ignoringOtherApps: true)
 let factor = screen.backingScaleFactor
 let pixels = CGRect(
   x: rect.minX, y: screen.frame.maxY - rect.maxY, width: rect.width,
   height: rect.height
 ).applying(CGAffineTransform(scaleX: factor, y: factor))
-record(
-  "ready pid=\(getpid()) window=\(window.windowNumber) select=\(pixels) scale=\(factor) stalls=\(view.stalls)"
-)
+// Launching the next application before this run loop is active can interrupt
+// activation. Request focus once at startup, never after a real focus change.
+func signalWhenActive(_ remaining: Int) {
+  let front = NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid()
+  if application.isActive && window.isKeyWindow && window.isVisible && front {
+    record(
+      "ready pid=\(getpid()) window=\(window.windowNumber) select=\(pixels) scale=\(factor) stalls=\(view.stalls)"
+    )
+  } else if remaining > 0 {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { signalWhenActive(remaining - 1) }
+  } else {
+    record("not ready: active=\(application.isActive) key=\(window.isKeyWindow) front=\(front)")
+    NSApp.terminate(nil)
+  }
+}
+DispatchQueue.main.async {
+  application.activate(ignoringOtherApps: true)
+  signalWhenActive(80)
+}
 DispatchQueue.main.asyncAfter(deadline: .now() + 600) { NSApp.terminate(nil) }
 application.run()
