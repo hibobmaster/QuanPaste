@@ -52,6 +52,7 @@ class Agent: NSObject {
   var busy = false
   let windowsUI = Windows()
   var windows = [ScrollTarget]()
+  var detectedWindows = [DetectedWindow]()
   @MainActor func start() {
     NSApp.setActivationPolicy(.accessory)
     status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -166,6 +167,7 @@ class Agent: NSObject {
       panel.contentView = nil
     }
     windows.removeAll()
+    detectedWindows.removeAll()
     panels = []
     busy = false
   }
@@ -198,6 +200,7 @@ class Agent: NSObject {
       // SCShareableContent.windows is not reliably ordered front to back.
       // Freeze WindowServer's ordering for AX hit tests on this screenshot.
       windows = ScrollTarget.ordered()
+      detectedWindows = DetectedWindow.ordered()
       let mode = Editor.ColorMode()
       var target: Panel?
       let previous = CaptureRegion.load()

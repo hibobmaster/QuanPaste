@@ -129,15 +129,19 @@ extension WorkflowCheck {
     editor.edges = nil  // Isolate the Accessibility candidates from image edges.
     editor.selection = nil
     editor.cursor = CGPoint(x: rect.minX + 552 * scale, y: rect.minY + 450 * scale)
-    editor.detect()
+    editor.detect(immediateAX: true)
     let point = editor.cursor
+    func isChildButton(_ r: CGRect) -> Bool {
+      r.width > 20 * scale && r.width < 120 * scale && r.height < 55 * scale
+        && r.contains(editor.cursor)
+    }
     try await wait("Accessibility button and parent") {
       try require(editor.cursor == point, "Scripted AX point changed")
-      let r = editor.hover
-      return r.width > 20 * scale && r.width < 120 * scale && r.height < 55 * scale
-        && r.contains(editor.cursor) && editor.choices.contains(rect)
+      return editor.hover == rect && editor.choices.contains(where: isChildButton)
     }
-    let button = editor.hover
+    guard let button = editor.choices.first(where: isChildButton) else {
+      throw Failure("Missing AX child button")
+    }
     func tab(back: Bool) throws {
       guard
         let event = NSEvent.keyEvent(
@@ -149,11 +153,15 @@ extension WorkflowCheck {
       else { throw Failure("Tab key") }
       editor.keyDown(with: event)
     }
-    try tab(back: false)
-    try require(editor.hover == rect, "Parent window")
-    try tab(back: true)
-    try require(editor.hover == button, "Child button")
+    var steps = 0
+    while editor.hover != button && steps < editor.choices.count {
+      try tab(back: false)
+      steps += 1
+    }
+    try require(editor.hover == button, "Child button via Tab")
+    for _ in 0..<steps { try tab(back: true) }
+    try require(editor.hover == rect, "Parent window via Shift+Tab")
     editor.selection = rect
-    print("PASS native AX child, parent and reverse selection")
+    print("PASS native AX window-first, child and reverse selection")
   }
 }

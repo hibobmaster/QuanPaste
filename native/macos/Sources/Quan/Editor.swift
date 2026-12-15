@@ -61,7 +61,17 @@ class Editor: NSView {
   let colorMode: ColorMode
   final class ColorMode { var rgb = false }
   var candidate = 0, moving: SelectionGesture?, resizing = false
-  var choices = [CGRect]()
+  var detectedChoices = [DetectedChoice]()
+  var choices: [CGRect] {
+    get { detectedChoices.map(\.rect) }
+    set { detectedChoices = newValue.map { DetectedChoice(rect: $0, kind: .region) } }
+  }
+  private static let axQueue = DispatchQueue(
+    label: "com.bobmaster.quanpaste.ax-detect", qos: .userInitiated)
+  private var axWork: DispatchWorkItem?
+  private var detectGeneration = 0
+  private var lockedAnchor: CGPoint?
+  private var scrollAccumulator: CGFloat = 0
   var edges: Edges?
   private var edgeRevision = 0
   var full: CGRect { CGRect(x: 0, y: 0, width: image.width, height: image.height) }
@@ -117,7 +127,7 @@ class Editor: NSView {
     if let document {
       canvas = Canvas(image: full.size, frame: bounds, scale: document.scale)
       selection = document.selection ?? full
-      choices = [full]
+      detectedChoices = [DetectedChoice(rect: full, kind: .screen)]
       return
     }
     let loc = NSEvent.mouseLocation
@@ -132,7 +142,7 @@ class Editor: NSView {
     if !picker {
       detect()
     } else {
-      choices = [full]
+      detectedChoices = [DetectedChoice(rect: full, kind: .screen)]
       return
     }
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -140,7 +150,7 @@ class Editor: NSView {
       DispatchQueue.main.async { [weak self = self] in
         guard self?.edgeRevision == current else { return }
         self?.edges = edges
-        if self?.candidate == 0 {
+        if self?.candidate == 0 && self?.lockedAnchor == nil && self?.selection == nil {
           self?.detect()
           self?.needsDisplay = true
         }
@@ -152,6 +162,8 @@ class Editor: NSView {
     NotificationCenter.default.removeObserver(
       self, name: NSWindow.didResignKeyNotification, object: nil)
     guard let window else {
+      axWork?.cancel()
+      axWork = nil
       stopRefresh()
       return
     }
@@ -177,10 +189,15 @@ class Editor: NSView {
       x: Rules.shared.coordinate(position: p.x - offset.x, scale: scale, bound: full.width),
       y: Rules.shared.coordinate(position: p.y - offset.y, scale: scale, bound: full.height))
   }
-  func detect() {
+  func detect(immediateAX: Bool = false) {
+    axWork?.cancel()
+    axWork = nil
+    lockedAnchor = nil
     candidate = 0
-    choices = []
-    let top = NSScreen.screens[0].frame.maxY
+    detectGeneration += 1
+    let generation = detectGeneration
+    let revision = edgeRevision
+    let top = NSScreen.screens.first?.frame.maxY ?? screen.maxY
     let pos = CGPoint(x: cursor.x / scale + screen.minX, y: top - screen.minY - cursor.y / scale)
     let screen = self.screen
     let scale = self.scale
@@ -192,79 +209,97 @@ class Editor: NSView {
       ).integral.intersection(full)
     }
     let preferScroll = app.afterSelection == .scroll
-    if let window = ScrollTarget.at(pos, in: app.windows) {
-      let pid = window.pid
-      choices.append(local(window.bounds))
-      if AXIsProcessTrusted() {
-        let old = cursor
-        let revision = edgeRevision
-        DispatchQueue.global().async { [weak self] in
-          let target = AXUIElementCreateApplication(pid)
-          AXUIElementSetMessagingTimeout(target, 0.06)
-          var element: AXUIElement?
-          guard
-            AXUIElementCopyElementAtPosition(target, Float(pos.x), Float(pos.y), &element)
-              == .success, let el = element
-          else { return }
-          var hierarchy = [CGRect]()
-          var scrollArea: CGRect?
-          var current = el
-          for _ in 0..<(preferScroll ? 14 : 8) {
-            var parent: CFTypeRef?
-            if let frame = current.captureFrame {
-              let r = local(frame)
-              if r.contains(old), !hierarchy.contains(r) {
-                hierarchy.append(r)
-                if preferScroll, scrollArea == nil, r.width >= 96 * scale, r.height >= 96 * scale {
-                  var roleRef: CFTypeRef?
-                  if AXUIElementCopyAttributeValue(current, kAXRoleAttribute as CFString, &roleRef)
-                    == .success, let role = roleRef as? String,
-                    role == kAXScrollAreaRole || role == "AXWebArea"
-                  {
-                    scrollArea = r
-                  }
-                }
-              }
-            }
-            guard
-              AXUIElementCopyAttributeValue(current, kAXParentAttribute as CFString, &parent)
-                == .success, let parent, CFGetTypeID(parent) == AXUIElementGetTypeID()
-            else { break }
-            current = parent as! AXUIElement
-          }
-          if let scrollArea {
-            hierarchy.removeAll { $0 == scrollArea }
-            hierarchy.insert(scrollArea, at: 0)
-          }
-          DispatchQueue.main.async { [weak self, hierarchy, scrollArea] in
-            guard let self, self.edgeRevision == revision, self.cursor == old, self.candidate == 0
-            else { return }
-            if let scrollArea {
-              var merged = [scrollArea]
-              merged += (hierarchy + self.choices).filter { $0 != scrollArea }
-              var seen = [CGRect]()
-              self.choices = merged.filter { r in
-                if seen.contains(r) { return false }
-                seen.append(r)
-                return true
-              }
-            } else if preferScroll {
-              // Keep window first when scrolling and no dedicated AXScrollArea was found.
-              self.choices = self.choices + hierarchy.filter { !self.choices.contains($0) }
-            } else {
-              self.choices = hierarchy.filter { !self.choices.contains($0) } + self.choices
-            }
-            self.needsDisplay = true
+    let snapshot: [DetectedWindow] =
+      app.detectedWindows.isEmpty
+      ? app.windows.map {
+        DetectedWindow(pid: $0.pid, windowID: $0.window, layer: 0, bounds: $0.bounds, kind: .window)
+      }
+      : app.detectedWindows
+    let resolved = RegionDetector.windows(at: pos, in: snapshot)
+    let primaryLocal = resolved.primaryBounds.map(local)
+    let auxLocal = resolved.auxSubRect.map(local)
+    let behindLocal = resolved.behind.map { local($0.bounds) }
+    let edgeBox = preferScroll ? nil : edges?.box(cursor)
+    detectedChoices = RegionDetector.buildChoices(
+      cursor: cursor, full: full, scale: scale, preferScroll: preferScroll,
+      primaryKind: resolved.primary?.kind, primaryRect: primaryLocal, auxSubRect: auxLocal,
+      behindRects: behindLocal, axSamples: [], edgeBox: edgeBox)
+
+    guard let primary = resolved.primary, primary.kind != .menuBar, AXIsProcessTrusted() else {
+      return
+    }
+    let pid = primary.pid
+    let old = cursor
+    let work = DispatchWorkItem { [weak self] in
+      let target = AXUIElementCreateApplication(pid)
+      AXUIElementSetMessagingTimeout(target, 0.08)
+      var element: AXUIElement?
+      guard
+        AXUIElementCopyElementAtPosition(target, Float(pos.x), Float(pos.y), &element) == .success,
+        let el = element
+      else { return }
+      var samples = [AXRegionSample]()
+      var current = el
+      for _ in 0..<(preferScroll ? 14 : 10) {
+        if let frame = current.captureFrame {
+          let r = local(frame)
+          if !r.isEmpty && r.contains(old) {
+            var roleRef: CFTypeRef?
+            let role =
+              AXUIElementCopyAttributeValue(current, kAXRoleAttribute as CFString, &roleRef)
+                == .success ? (roleRef as? String ?? "") : ""
+            samples.append(AXRegionSample(rect: r, role: role))
           }
         }
+        var parent: CFTypeRef?
+        guard
+          AXUIElementCopyAttributeValue(current, kAXParentAttribute as CFString, &parent)
+            == .success, let parent, CFGetTypeID(parent) == AXUIElementGetTypeID()
+        else { break }
+        current = parent as! AXUIElement
+      }
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.edgeRevision == revision, self.detectGeneration == generation,
+          self.selection == nil
+        else { return }
+        let previousRect = self.hover
+        let updated = RegionDetector.buildChoices(
+          cursor: old, full: full, scale: scale, preferScroll: preferScroll,
+          primaryKind: primary.kind, primaryRect: primaryLocal, auxSubRect: auxLocal,
+          behindRects: behindLocal, axSamples: samples,
+          edgeBox: preferScroll ? nil : self.edges?.box(old))
+        guard !updated.isEmpty else { return }
+        if self.candidate == 0 {
+          self.detectedChoices = updated
+        } else if let idx = updated.firstIndex(where: {
+          RegionDetector.nearlyEqual($0.rect, previousRect, tolerance: max(3, 4 * scale))
+        }) {
+          self.detectedChoices = updated
+          self.candidate = idx
+        }
+        self.needsDisplay = true
       }
     }
-    if !preferScroll, let box = edges?.box(cursor), (choices.first ?? full).contains(box) {
-      choices.insert(box, at: 0)
+    axWork = work
+    if immediateAX {
+      Self.axQueue.async(execute: work)
+    } else {
+      Self.axQueue.asyncAfter(deadline: .now() + .milliseconds(35), execute: work)
     }
-    choices.append(full)
   }
-  var hover: CGRect { choices[candidate] }
+  func cycleCandidate(step: Int, clearSelection: Bool = false) {
+    guard !detectedChoices.isEmpty else { return }
+    let count = detectedChoices.count
+    candidate = ((candidate + step) % count + count) % count
+    lockedAnchor = cursor
+    if clearSelection { selection = nil }
+    needsDisplay = true
+  }
+  var hoverChoice: DetectedChoice {
+    detectedChoices.indices.contains(candidate)
+      ? detectedChoices[candidate] : DetectedChoice(rect: full, kind: .screen)
+  }
+  var hover: CGRect { hoverChoice.rect }
   var bar: CGRect {
     let r = selection ?? hover
     let width = min(CGFloat(CaptureTool.all.count) * 34, bounds.width)
@@ -287,7 +322,16 @@ class Editor: NSView {
     if draft?.tool == .polyline, let n = draft?.points.count, n > 1 {
       draft?.points[n - 1] = cursor
     }
-    if selection == nil && canvas == nil { detect() }
+    if selection == nil && canvas == nil {
+      if let anchor = lockedAnchor,
+        cursor.distance(anchor) <= 10 * scale,
+        hover.insetBy(dx: -4 * scale, dy: -4 * scale).contains(cursor)
+      {
+        // Preserve the user's Tab/scroll-wheel candidate through natural hand micro-jitter.
+      } else {
+        detect()
+      }
+    }
     updateResizeCursor(at: e.locationInWindow)
     needsDisplay = true
   }
@@ -424,9 +468,20 @@ class Editor: NSView {
       needsDisplay = true
       return
     }
-    if selection == nil, !picker, !choices.isEmpty, e.scrollingDeltaY != 0 {
-      candidate = (candidate + (e.scrollingDeltaY > 0 ? choices.count - 1 : 1)) % choices.count
-      needsDisplay = true
+    if selection == nil, !picker, !detectedChoices.isEmpty, e.scrollingDeltaY != 0 {
+      if !e.momentumPhase.isEmpty { return }
+      if e.hasPreciseScrollingDeltas {
+        if e.phase == .began { scrollAccumulator = 0 }
+        scrollAccumulator += e.scrollingDeltaY
+        if abs(scrollAccumulator) >= 24 {
+          let step = scrollAccumulator > 0 ? -1 : 1
+          scrollAccumulator = 0
+          cycleCandidate(step: step)
+        }
+        if e.phase == .ended || e.phase == .cancelled { scrollAccumulator = 0 }
+      } else {
+        cycleCandidate(step: e.scrollingDeltaY > 0 ? -1 : 1)
+      }
       return
     }
     if let (_, rect) = styleLayout().first(where: { $0.1.contains(e.locationInWindow) }),
@@ -466,7 +521,11 @@ class Editor: NSView {
       marks = gesture.apply(to: cursor)
     } else if let r = initial {
       if r.isEmpty {
-        selection = Annotation(tool: .move, points: [start, cursor]).box
+        // Require a 4pt drag before converting a window-select click into a manual drag box
+        // so minor mouse movement while clicking never creates a tiny 2x2 selection.
+        if hypot(dx, dy) >= 4 * scale {
+          selection = Annotation(tool: .move, points: [start, cursor]).box
+        }
       } else if resizing {
         var a = r.origin
         var b = CGPoint(x: r.maxX, y: r.maxY)
@@ -525,6 +584,7 @@ class Editor: NSView {
     }
     if initial != nil {
       if selection?.isEmpty != false { selection = hover }
+      lockedAnchor = nil
       for p in app.panels where p !== window { p.orderOut(nil) }
     }
     initial = nil
@@ -670,8 +730,7 @@ class Editor: NSView {
     case 48:
       if reviewMask(backwards: sh) { return }
       guard canvas == nil else { return }
-      candidate = (candidate + (sh ? choices.count - 1 : 1)) % choices.count
-      selection = nil
+      cycleCandidate(step: sh ? -1 : 1, clearSelection: true)
     case 36, 76: finish(sourcePin == nil ? .copy : .pin)
     case 8:
       if canSample && !e.isARepeat {
@@ -884,23 +943,17 @@ class Editor: NSView {
       c.setFillColor(NSColor.black.withAlphaComponent(0.47).cgColor)
       c.fillPath(using: .evenOdd)
       c.setStrokeColor(NSColor.systemTeal.cgColor)
-      c.stroke(box, width: 1)
+      c.stroke(box, width: selection == nil ? 1.5 : 1)
       if canvas == nil {
-        for x in [box.minX, box.midX, box.maxX] {
-          for y in [box.minY, box.midY, box.maxY] where x != box.midX || y != box.midY {
-            NSColor.white.setFill()
-            CGRect(x: x - 2, y: y - 2, width: 4, height: 4).fill()
+        if selection != nil {
+          for x in [box.minX, box.midX, box.maxX] {
+            for y in [box.minY, box.midY, box.maxY] where x != box.midX || y != box.midY {
+              NSColor.white.setFill()
+              CGRect(x: x - 2, y: y - 2, width: 4, height: 4).fill()
+            }
           }
         }
-        let width = max(128, ceil(dimensions(r).size(withAttributes: attrs).width) + 10)
-        let label = CGRect(
-          x: min(bounds.width - width, max(0, box.minX)), y: min(bounds.height - 25, box.maxY),
-          width: width,
-          height: 25)
-        NSColor.black.setFill()
-        label.fill()
-        dimensions(r).draw(
-          at: CGPoint(x: label.minX + 5, y: label.minY + 4), withAttributes: attrs)
+        drawDimensionBadge(for: r, box: box, attrs: attrs)
       }
     }
     drawHandles(c)
@@ -947,6 +1000,71 @@ class Editor: NSView {
     if barVisible {
       drawStyles()
       drawToolbar()
+    }
+  }
+
+  private func drawDimensionBadge(
+    for r: CGRect, box: CGRect, attrs: [NSAttributedString.Key: Any]
+  ) {
+    let sizeText = dimensions(r)
+    let sizeWidth = ceil(sizeText.size(withAttributes: attrs).width)
+    let height: CGFloat = 26
+    let paddingX: CGFloat = 8
+
+    var tagText: String?
+    var hintText: String?
+    if selection == nil {
+      tagText = hoverChoice.kind.label
+      if detectedChoices.count > 1 {
+        hintText =
+          "\(candidate + 1)/\(detectedChoices.count) " + tr("滚轮/Tab", "Scroll/Tab")
+      }
+    }
+
+    let tagAttrs: [NSAttributedString.Key: Any] = [
+      .foregroundColor: NSColor.systemTeal.blended(withFraction: 0.35, of: .white)
+        ?? NSColor.systemTeal,
+      .font: NSFont.systemFont(ofSize: 12, weight: .medium),
+    ]
+    let hintAttrs: [NSAttributedString.Key: Any] = [
+      .foregroundColor: NSColor(white: 0.78, alpha: 1),
+      .font: NSFont.systemFont(ofSize: 11, weight: .regular),
+    ]
+
+    var totalWidth = paddingX * 2 + sizeWidth
+    if let tagText {
+      totalWidth += 8 + ceil(tagText.size(withAttributes: tagAttrs).width)
+    }
+    if let hintText {
+      totalWidth += 8 + ceil(hintText.size(withAttributes: hintAttrs).width)
+    }
+    totalWidth = max(116, min(bounds.width - 8, totalWidth))
+
+    let fitsAbove = box.maxY + 4 + height <= bounds.height
+    let pillY =
+      fitsAbove ? box.maxY + 4 : max(4, min(bounds.height - height - 4, box.maxY - height - 6))
+    let rawX = fitsAbove ? box.minX : (box.minX + 6)
+    let pillX = min(bounds.width - totalWidth - 4, max(4, rawX))
+    let pill = CGRect(x: pillX, y: pillY, width: totalWidth, height: height)
+
+    let path = NSBezierPath(roundedRect: pill, xRadius: 6, yRadius: 6)
+    NSColor(white: 0.08, alpha: 0.88).setFill()
+    path.fill()
+    NSColor.white.withAlphaComponent(0.14).setStroke()
+    path.lineWidth = 0.5
+    path.stroke()
+
+    var drawX = pill.minX + paddingX
+    sizeText.draw(at: CGPoint(x: drawX, y: pill.minY + 4), withAttributes: attrs)
+    drawX += sizeWidth
+    if let tagText {
+      drawX += 8
+      tagText.draw(at: CGPoint(x: drawX, y: pill.minY + 5), withAttributes: tagAttrs)
+      drawX += ceil(tagText.size(withAttributes: tagAttrs).width)
+    }
+    if let hintText {
+      drawX += 8
+      hintText.draw(at: CGPoint(x: drawX, y: pill.minY + 6), withAttributes: hintAttrs)
     }
   }
 }

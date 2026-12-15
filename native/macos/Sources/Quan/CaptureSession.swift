@@ -542,6 +542,7 @@ extension Editor {
             original = refreshed
           }
           app.windows = ScrollTarget.ordered()
+          app.detectedWindows = DetectedWindow.ordered()
           rebuildEdges(refreshed)
           needsDisplay = true
           guard refreshHeld else { return }
