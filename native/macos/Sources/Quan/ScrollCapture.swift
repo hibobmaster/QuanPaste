@@ -353,6 +353,13 @@ extension Editor {
       return
     }
     CaptureRegion(display: id, rect: rect, scale: scale).save()
+    // Closing a screen-saver panel can leave its fading surface in the
+    // WindowServer hit test even after close() returns.
+    for overlay in app.panels {
+      overlay.ignoresMouseEvents = true
+      overlay.animationBehavior = .none
+      overlay.orderOut(nil)
+    }
     app.end(preserveRequest: true)
     app.busy = true
     app.scrolling = model

@@ -120,12 +120,15 @@ extension WorkflowCheck {
         NSWorkspace.shared.frontmostApplication?.processIdentifier == child.processIdentifier
       }
     }
-    await app.capture(false, measuring: true, start: .active(child.processIdentifier))
+    await app.capture(
+      false, measuring: mode != .automatic, start: .active(child.processIdentifier))
     let target = app.panels.compactMap { $0.contentView as? Editor }.first {
       $0.displayID == display.displayID
     }
-    try require(target?.selection == layout.region, "Active window selection")
-    app.end()
+    guard let target, target.selection == layout.region else {
+      throw Failure("Active window selection")
+    }
+    if mode != .automatic { app.end() }
     var advances = 0
     let controlled = ScrollDriver(
       available: { target, point in
@@ -142,17 +145,31 @@ extension WorkflowCheck {
           return true
         } catch { return false }
       })
-    let model = ScrollController(
-      display: display, rect: layout.region, driver: mode == .simulated ? controlled : .system)
+    let model: ScrollController
+    if mode == .automatic {
+      // Present the real selection overlay before handing off, so the test
+      // catches an outgoing panel intercepting the very first wheel event.
+      try require(target.window?.isVisible == true, "Selection overlay")
+      try await Task.sleep(for: .milliseconds(150))
+      guard child.isRunning, ScrollTarget.at(center)?.pid == child.processIdentifier else {
+        throw Failure("Test target is no longer visible")
+      }
+      target.startScroll()
+      guard let session = app.scrolling else { throw Failure("Scroll handoff") }
+      model = session
+    } else {
+      model = ScrollController(
+        display: display, rect: layout.region, driver: mode == .simulated ? controlled : .system)
+      if mode == .manual, !AXIsProcessTrusted() || !CGPreflightPostEventAccess() {
+        try require(!model.automatic, "Manual fallback")
+      }
+      if mode == .manual { model.automatic = false }
+      app.scrolling = model
+      app.busy = true
+      model.present()
+    }
     try require(model.target?.pid == child.processIdentifier, "Wrong test target")
     if automatic { try require(model.automatic, "Automatic permission or focus") }
-    if mode == .manual, !AXIsProcessTrusted() || !CGPreflightPostEventAccess() {
-      try require(!model.automatic, "Manual fallback")
-    }
-    model.automatic = automatic
-    app.scrolling = model
-    app.busy = true
-    model.present()
     try await wait("First frame") {
       if model.paused { throw Failure(model.hint) }
       return model.ready
