@@ -128,4 +128,44 @@ final class SettingsTests: XCTestCase {
       XCTAssertGreaterThan(heights[3], heights[0])
     }
   }
+
+  @MainActor func testPrivacyStateMatrix() async throws {
+    _ = NSApplication.shared
+    let window = NSWindow(
+      contentRect: NSRect(x: 40, y: 250, width: Preferences.width, height: 200),
+      styleMask: [.titled, .closable], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+
+    let states: [(name: String, dark: Bool, granted: Bool, redactionCount: Int)] = [
+      ("privacy-all-granted-light", false, true, 8),
+      ("privacy-all-ungranted-light", false, false, 0),
+      ("privacy-all-granted-dark", true, true, 8),
+      ("privacy-all-ungranted-dark", true, false, 0),
+    ]
+    for state in states {
+      window.appearance = NSAppearance(named: state.dark ? .darkAqua : .aqua)
+      let view = Preferences(
+        fit: { [weak window] in window?.fitPreferences($0) },
+        section: 4,
+        screen: state.granted,
+        access: state.granted,
+        posting: state.granted,
+        redactionCount: state.redactionCount
+      )
+      let host = NSHostingView(rootView: view.defaultAppStorage(defaults))
+      let initial = host.intrinsicContentSize.height
+      host.sizingOptions = []
+      window.contentView = host
+      window.fitPreferences(initial)
+      window.orderBack(nil)
+      try await Task.sleep(for: .milliseconds(120))
+      host.layoutSubtreeIfNeeded()
+      XCTAssertEqual(host.bounds.width, Preferences.width)
+      XCTAssertGreaterThan(host.bounds.height, 300)
+      XCTAssertLessThan(host.bounds.height, 550)
+      try checkViewSnapshot(host, state.name)
+      window.contentView = nil
+    }
+  }
 }

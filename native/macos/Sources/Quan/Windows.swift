@@ -84,8 +84,8 @@ extension View {
     frame(maxWidth: .infinity, minHeight: 28, alignment: .leading).padding(.vertical, 7)
   }
 
-  func settingsCard() -> some View {
-    padding(.horizontal, 14)
+  func settingsCard(padding: CGFloat = 14) -> some View {
+    self.padding(.horizontal, padding)
       .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
       .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color(nsColor: .separatorColor)))
   }
@@ -126,6 +126,7 @@ struct Preferences: View {
   @AppStorage("format") var format = "PNG"
   @AppStorage("mode") var mode = "LOSSLESS"
   @AppStorage("quality") var quality = 90
+  @Environment(\.colorScheme) private var colorScheme
   @State var hoveredTab: Int?
   @State var folderHovered = false
   @State var integrations = false
@@ -135,6 +136,7 @@ struct Preferences: View {
   @State var access = AXIsProcessTrusted()
   @State var posting = CGPreflightPostEventAccess()
   @State var login = SMAppService.mainApp.status
+  @State var redactionCount = SensitiveCategory.enabled().count
   var titles: [String] {
     [
       tr("通用", "一般", "General"),
@@ -145,72 +147,70 @@ struct Preferences: View {
       tr("关于", "關於", "About"),
     ]
   }
-  let symbols = ["gearshape", "keyboard", "photo", "clock", "hand.raised", "info.circle"]
+  let symbols = ["gearshape", "keyboard", "photo", "clock", "shield", "info.circle"]
+
+  private func tabPillFill(selected: Bool, hovered: Bool) -> Color {
+    if selected {
+      return colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.06)
+    }
+    if hovered {
+      return colorScheme == .dark ? Color.white.opacity(0.05) : Color.black.opacity(0.035)
+    }
+    return .clear
+  }
 
   var body: some View {
-    VStack(spacing: 18) {
-      HStack(spacing: 4) {
+    VStack(spacing: 0) {
+      HStack(spacing: 2) {
         ForEach(titles.indices, id: \.self) { i in
           let selected = section == i
           Button {
             section = i
           } label: {
             VStack(spacing: 3) {
-              Image(systemName: symbols[i]).font(.system(size: 18)).frame(width: 18, height: 18)
-              Text(titles[i]).font(.system(size: 12, weight: .medium))
+              Image(systemName: symbols[i])
+                .font(.system(size: 18))
+                .frame(width: 18, height: 18)
+              Text(titles[i])
+                .font(.system(size: 12, weight: .medium))
+                .lineLimit(1)
             }
-            .frame(maxWidth: .infinity).padding(.vertical, 5)
+            .padding(.vertical, 6)
+            .padding(.horizontal, 4)
+            .frame(maxWidth: .infinity)
             .foregroundStyle(selected ? Color.primary : Color.secondary)
             .background(
-              Color.primary.opacity(selected ? 0.10 : hoveredTab == i ? 0.05 : 0),
+              tabPillFill(selected: selected, hovered: hoveredTab == i),
               in: RoundedRectangle(cornerRadius: 9)
             )
-            .overlay(
-              RoundedRectangle(cornerRadius: 9).strokeBorder(
-                Color.primary.opacity(selected ? 0.08 : 0))
-            )
-            .contentShape(Rectangle())
+            .contentShape(RoundedRectangle(cornerRadius: 9))
           }.buttonStyle(.plain)
             .onHover { inside in
               if inside { hoveredTab = i } else if hoveredTab == i { hoveredTab = nil }
             }.accessibilityAddTraits(selected ? .isSelected : [])
         }
       }
-      switch section {
-      case 0: general
-      case 1: ShortcutSettings()
-      case 2: exportSettings
-      case 3: HistorySettings(store: store)
-      case 4:
-        VStack(spacing: 0) {
-          permission(.screen, screen)
-          Divider()
-          permission(.accessibility, access)
-          Divider()
-          SettingsControl(tr("发送滚动事件", "傳送捲動事件", "Post scroll events")) {
-            if posting {
-              Text(tr("已授权", "已授權", "Allowed")).foregroundStyle(.secondary)
-            } else {
-              Button(tr("请求授权", "請求授權", "Request access")) {
-                posting = CGRequestPostEventAccess()
-              }
-            }
-          }
-          Divider()
-          Text(
-            tr(
-              "OCR 仅在本机运行，搜索索引未加密。", "OCR 僅在本機執行，搜尋索引未加密。",
-              "OCR runs locally. The search index is not encrypted.")
-          )
-            .settingsNote()
-          Button(tr("选择自动遮挡的敏感信息…", "選擇自動遮蔽的敏感資訊…", "Choose sensitive data to mask…")) {
-            SensitiveCategory.settings()
-          }.settingsRow()
-        }.settingsCard()
-      default: about.padding(.top, 9)
+      .padding(.horizontal, 12)
+      .padding(.top, 12)
+      .padding(.bottom, 10)
+
+      Divider()
+
+      Group {
+        switch section {
+        case 0: general
+        case 1: ShortcutSettings()
+        case 2: exportSettings
+        case 3: HistorySettings(store: store)
+        case 4: privacySettings
+        default: about.padding(.top, 9)
+        }
       }
+      .padding(.horizontal, 24)
+      .padding(.top, 16)
+      .padding(.bottom, 20)
     }
-    .padding(.horizontal, 24).padding(.top, 18).padding(.bottom, 24).frame(width: Self.width)
+    .frame(width: Self.width)
     .fixedSize(horizontal: false, vertical: true)
     .background(Color(nsColor: .windowBackgroundColor))
     .background(
@@ -221,12 +221,18 @@ struct Preferences: View {
     .frame(maxHeight: .infinity, alignment: .top)
     .environment(\.locale, AppLanguage.resolve(selection: AppLanguage(rawValue: language) ?? .system).locale)
     .onReceive(
+      NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+    ) { _ in
+      redactionCount = SensitiveCategory.enabled().count
+    }
+    .onReceive(
       NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
     ) { _ in
       screen = CGPreflightScreenCaptureAccess()
       access = AXIsProcessTrusted()
       posting = CGPreflightPostEventAccess()
       login = SMAppService.mainApp.status
+      redactionCount = SensitiveCategory.enabled().count
     }
   }
   private var general: some View {
@@ -370,40 +376,108 @@ struct Preferences: View {
     }
   }
 
-  private func permission(_ p: PrivacyPane, _ enabled: Bool) -> some View {
-    HStack(spacing: 0) {
-      VStack(alignment: .leading, spacing: 5) {
-        HStack(spacing: 9) {
-          Text(p.section).fontWeight(.medium)
-          HStack(spacing: 4) {
-            Circle().fill(enabled ? Color.green : Color.orange).frame(width: 7, height: 7)
-            Text(enabled ? tr("已授权", "已授權", "Allowed") : tr("未授权", "未授權", "Not allowed"))
-              .font(.system(size: 11)).foregroundStyle(.secondary)
+  private func privacySectionHeader(_ title: String) -> some View {
+    Text(title)
+      .font(.system(size: 12, weight: .medium))
+      .foregroundStyle(.secondary)
+      .padding(.leading, 4)
+  }
+
+  private var privacySettings: some View {
+    VStack(alignment: .leading, spacing: 18) {
+      VStack(alignment: .leading, spacing: 6) {
+        privacySectionHeader(tr("系统权限", "系統權限", "System Permissions"))
+        VStack(spacing: 0) {
+          PrivacyPermissionRow(
+            title: PrivacyPane.screen.section,
+            subtitle: tr(
+              "macOS 将画面与音频合并授权；QuanPaste 仅截取画面，绝不录音。",
+              "macOS 將畫面與音訊合併授權；QuanPaste 僅擷取畫面，絕不錄音。",
+              "macOS combines screen and audio permission; QuanPaste captures only the screen and never records audio."
+            ),
+            granted: screen
+          ) {
+            PrivacyPane.screen.open()
           }
-        }.fixedSize()
-        Text(
-          p == .screen
-            ? tr(
-              "macOS 将屏幕和音频归为一项。QuanPaste 只截取画面，不录音。",
-              "macOS 將螢幕和音訊歸為一項。QuanPaste 只擷取畫面，不錄音。",
-              "macOS groups screen and audio access. QuanPaste captures only pixels, never audio.")
-            : tr(
-              "用于选择父子控件。自动滚动还需要发送事件的权限，手动框选和滚动不受影响。",
-              "用於選擇父子控制項。自動捲動還需要傳送事件的權限，手動框選和捲動不受影響。",
-              "Enables control selection. Auto-scroll also needs event access. You can always select and scroll manually."
-            )
-        )
-        .settingsNote(indent: 0)
-      }
-      Spacer(minLength: 16)
-      Group {
-        if enabled {
-          Button(tr("设置", "設定", "Settings")) { p.open() }.buttonStyle(.plain).foregroundStyle(.secondary)
-        } else {
-          Button(tr("打开设置", "打開設定", "Open Settings")) { p.open() }.buttonStyle(.bordered)
+          Divider()
+          PrivacyPermissionRow(
+            title: PrivacyPane.accessibility.section,
+            subtitle: tr(
+              "用于智能识别窗口与父子控件，手动框选不受影响。",
+              "用於智慧辨識視窗與父子控制項，手動框選不受影響。",
+              "Used to detect windows and UI controls automatically; manual selection is unaffected."
+            ),
+            granted: access
+          ) {
+            PrivacyPane.accessibility.open()
+          }
+          Divider()
+          PrivacyPermissionRow(
+            title: tr("发送滚动事件", "傳送捲動事件", "Post Scroll Events"),
+            subtitle: tr(
+              "用于长截图自动向下滚动页面，手动滚动不受影响。",
+              "用於長截圖自動向下捲動頁面，手動捲動不受影響。",
+              "Used to auto-scroll pages during long capture; manual scrolling is unaffected."
+            ),
+            granted: posting
+          ) {
+            if posting {
+              PrivacyPane.accessibility.open()
+            } else {
+              posting = CGRequestPostEventAccess()
+              if !posting { PrivacyPane.accessibility.open() }
+            }
+          }
         }
-      }.fixedSize()
-    }.padding(.vertical, 14)
+        .settingsCard(padding: 16)
+      }
+
+      VStack(alignment: .leading, spacing: 0) {
+        privacySectionHeader(tr("本地隐私与脱敏", "本機隱私與遮蔽", "Local Privacy & Redaction"))
+          .padding(.bottom, 6)
+        VStack(spacing: 0) {
+          HStack(alignment: .center, spacing: 0) {
+            VStack(alignment: .leading, spacing: 3) {
+              Text(tr("自动遮挡敏感信息", "自動遮蔽敏感資訊", "Auto-redact Sensitive Info"))
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundStyle(.primary)
+              Text(SensitiveCategory.redactionSubtitle(enabledCount: redactionCount))
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 16)
+            SecondaryBorderedButton(
+              title: tr("配置规则...", "設定規則...", "Configure Rules...")
+            ) {
+              SensitiveCategory.settings()
+              redactionCount = SensitiveCategory.enabled().count
+            }
+            .fixedSize()
+          }
+          .padding(.vertical, 13)
+        }
+        .settingsCard(padding: 16)
+
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+          Image(systemName: "lock")
+            .font(.system(size: 12, weight: .regular))
+            .foregroundStyle(.secondary)
+          Text(
+            tr(
+              "OCR 文字识别仅在本机离线运行，不会上传任何数据；本地历史搜索索引未加密存储。",
+              "OCR 文字辨識僅在本機離線執行，不會上傳任何資料；本機歷史搜尋索引未加密儲存。",
+              "OCR runs offline on your device with zero data uploaded; local history search index is stored unencrypted."
+            )
+          )
+          .font(.system(size: 11.5))
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.top, 9)
+        .padding(.leading, 4)
+      }
+    }
   }
 
   private var about: some View {
@@ -432,5 +506,138 @@ struct Preferences: View {
           }
       }
     }
+  }
+}
+
+struct PrivacyPermissionRow: View {
+  let title: String
+  let subtitle: String
+  let granted: Bool
+  let action: () -> Void
+
+  var body: some View {
+    HStack(alignment: .center, spacing: 0) {
+      VStack(alignment: .leading, spacing: 3) {
+        Text(title)
+          .font(.system(size: 13.5, weight: .semibold))
+          .foregroundStyle(.primary)
+        Text(subtitle)
+          .font(.system(size: 12))
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      Spacer(minLength: 16)
+      HStack(spacing: 10) {
+        HStack(spacing: 5) {
+          Circle()
+            .fill(granted ? Color(nsColor: .systemGreen) : Color(nsColor: .systemOrange))
+            .frame(width: 7, height: 7)
+          Text(
+            granted
+              ? tr("已授权", "已授權", "Granted")
+              : tr("未授权", "未授權", "Not Granted")
+          )
+          .font(.system(size: 12.5, weight: granted ? .regular : .medium))
+          .foregroundStyle(
+            granted
+              ? AnyShapeStyle(.secondary)
+              : AnyShapeStyle(Color(nsColor: .systemOrange))
+          )
+        }
+        PermissionActionButton(granted: granted, action: action)
+      }
+      .fixedSize()
+    }
+    .padding(.vertical, 13)
+  }
+}
+
+struct PermissionActionButton: View {
+  let granted: Bool
+  let action: () -> Void
+  @Environment(\.colorScheme) private var colorScheme
+  @State private var hovered = false
+
+  private var quietFill: Color {
+    if colorScheme == .dark {
+      return Color.white.opacity(hovered ? 0.16 : 0.10)
+    }
+    return Color.black.opacity(hovered ? 0.11 : 0.06)
+  }
+
+  var body: some View {
+    Button(action: action) {
+      if granted {
+        HStack(spacing: 3) {
+          Text(tr("系统设置", "系統設定", "System Settings"))
+          Image(systemName: "arrow.up.right")
+            .font(.system(size: 10, weight: .medium))
+        }
+        .font(.system(size: 12.5))
+        .foregroundStyle(.primary)
+        .padding(.vertical, 5)
+        .padding(.horizontal, 11)
+        .background(quietFill, in: Capsule())
+        .contentShape(Capsule())
+      } else {
+        Text(tr("前往授权", "前往授權", "Grant Access"))
+          .font(.system(size: 12.5, weight: .medium))
+          .foregroundStyle(.white)
+          .padding(.vertical, 5)
+          .padding(.horizontal, 12)
+          .background(
+            Color.accentColor.opacity(hovered ? 0.88 : 1),
+            in: RoundedRectangle(cornerRadius: 7)
+          )
+          .contentShape(RoundedRectangle(cornerRadius: 7))
+      }
+    }
+    .buttonStyle(.plain)
+    .onHover { hovered = $0 }
+    .accessibilityLabel(
+      granted
+        ? tr("系统设置", "系統設定", "System Settings")
+        : tr("前往授权", "前往授權", "Grant Access")
+    )
+  }
+}
+
+struct SecondaryBorderedButton: View {
+  let title: String
+  let action: () -> Void
+  @Environment(\.colorScheme) private var colorScheme
+  @State private var hovered = false
+
+  private var fill: Color {
+    if colorScheme == .dark {
+      return Color.white.opacity(hovered ? 0.14 : 0.09)
+    }
+    return hovered ? Color(white: 0.96) : Color.white
+  }
+
+  private var border: Color {
+    colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.14)
+  }
+
+  var body: some View {
+    Button(action: action) {
+      Text(title)
+        .font(.system(size: 12.5))
+        .foregroundStyle(.primary)
+        .padding(.vertical, 5)
+        .padding(.horizontal, 12)
+        .background(fill, in: RoundedRectangle(cornerRadius: 7))
+        .overlay(
+          RoundedRectangle(cornerRadius: 7).strokeBorder(border, lineWidth: 1)
+        )
+        .shadow(
+          color: Color.black.opacity(colorScheme == .dark ? 0.22 : 0.06),
+          radius: 1,
+          y: 0.5
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 7))
+    }
+    .buttonStyle(.plain)
+    .onHover { hovered = $0 }
   }
 }

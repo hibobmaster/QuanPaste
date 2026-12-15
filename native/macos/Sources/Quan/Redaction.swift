@@ -18,7 +18,22 @@ enum SensitiveCategory: String, CaseIterable {
   static func enabled(_ prefs: UserDefaults = defaults) -> Set<Self> {
     Set(allCases.filter { !prefs.bool(forKey: "skipMask." + $0.rawValue) })
   }
-  @MainActor static func settings() {
+  static func redactionSubtitle(enabledCount: Int) -> String {
+    if enabledCount > 0 {
+      return tr(
+        "截图或归档时自动打码密钥、令牌与密码（已启用 \(enabledCount) 类规则）",
+        "截圖或歸檔時自動遮蔽金鑰、權杖與密碼（已啟用 \(enabledCount) 類規則）",
+        "Automatically redact keys, tokens, and passwords on capture (\(enabledCount) "
+          + (enabledCount == 1 ? "category" : "categories") + " enabled)"
+      )
+    }
+    return tr(
+      "截图或归档时自动打码密钥、令牌与密码（当前未启用）",
+      "截圖或歸檔時自動遮蔽金鑰、權杖與密碼（目前未啟用）",
+      "Automatically redact keys, tokens, and passwords on capture (currently disabled)"
+    )
+  }
+  @MainActor static func settings(_ prefs: UserDefaults = defaults) {
     let alert = NSAlert()
     alert.messageText = tr("一键遮挡", "一鍵遮蔽", "Automatic redaction")
     alert.informativeText = tr(
@@ -27,7 +42,7 @@ enum SensitiveCategory: String, CaseIterable {
       "Detection is local and may miss information. Review before sharing.")
     let boxes = allCases.map { kind in
       let box = NSButton(checkboxWithTitle: kind.title, target: nil, action: nil)
-      box.state = enabled().contains(kind) ? .on : .off
+      box.state = enabled(prefs).contains(kind) ? .on : .off
       return box
     }
     let stack = NSStackView(views: boxes)
@@ -40,7 +55,7 @@ enum SensitiveCategory: String, CaseIterable {
     alert.addButton(withTitle: tr("取消", "取消", "Cancel"))
     if alert.runModal() == .alertFirstButtonReturn {
       for (kind, box) in zip(allCases, boxes) {
-        defaults.set(box.state != .on, forKey: "skipMask." + kind.rawValue)
+        prefs.set(box.state != .on, forKey: "skipMask." + kind.rawValue)
       }
     }
   }
