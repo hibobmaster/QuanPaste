@@ -114,12 +114,25 @@ extension WorkflowCheck {
   }
 
   static func checkAXHierarchy(_ editor: Editor, rect: CGRect, scale: CGFloat) async throws {
+    // AppKit can deliver the panel's initial mouseEntered after edge detection
+    // completes. Keep the scripted hit point fixed while the AX reply is in flight.
+    let areas = editor.trackingAreas
+    let window = editor.window
+    let moved = window?.acceptsMouseMovedEvents ?? false
+    window?.acceptsMouseMovedEvents = false
+    areas.forEach { editor.removeTrackingArea($0) }
+    defer {
+      areas.forEach { editor.addTrackingArea($0) }
+      window?.acceptsMouseMovedEvents = moved
+    }
     try await wait("Initial edge analysis") { editor.edges != nil }
     editor.edges = nil  // Isolate the Accessibility candidates from image edges.
     editor.selection = nil
     editor.cursor = CGPoint(x: rect.minX + 552 * scale, y: rect.minY + 450 * scale)
     editor.detect()
+    let point = editor.cursor
     try await wait("Accessibility button and parent") {
+      try require(editor.cursor == point, "Scripted AX point changed")
       let r = editor.hover
       return r.width > 20 * scale && r.width < 120 * scale && r.height < 55 * scale
         && r.contains(editor.cursor) && editor.choices.contains(rect)
