@@ -48,12 +48,35 @@ final class ScrollTests: XCTestCase {
     XCTAssertFalse(auto.automatic)
     XCTAssertEqual(auto.consume(.duplicate), .wait)
     XCTAssertEqual(auto.consume(.accepted(56)), .preview)
+    for _ in 0..<2 { XCTAssertEqual(auto.consume(.uncertain), .wait) }
     XCTAssertEqual(auto.consume(.uncertain), .pause)
     auto = ScrollRun(automatic: true)
     XCTAssertEqual(auto.consume(.accepted(60)), .preview)
     for _ in 0..<2 { _ = auto.consume(.duplicate) }
     XCTAssertEqual(auto.consume(.duplicate), .finish)
     XCTAssertEqual(auto.consume(.limit), .limit)
+  }
+  func testManualRetriesAreBoundedAndNeverAdvanceTheAutomaticDriver() {
+    var manual = ScrollRun(automatic: false)
+    XCTAssertEqual(manual.consume(.uncertain), .wait)
+    XCTAssertEqual(manual.consume(.accepted(99)), .preview)
+    XCTAssertEqual(manual.consume(.uncertain), .wait)
+    XCTAssertEqual(manual.consume(.duplicate), .wait)
+    for _ in 0..<2 { XCTAssertEqual(manual.consume(.uncertain), .wait) }
+    XCTAssertEqual(manual.consume(.uncertain), .pause)
+    XCTAssertEqual(manual.accepted, 1)
+    var auto = ScrollRun(automatic: true)
+    XCTAssertEqual(auto.consume(.uncertain), .pause)
+    XCTAssertFalse(auto.automatic)
+  }
+  func testWindowOnlyCaptureUsesLogicalCoordinatesAndKeepsPartialRegions() {
+    let bounds = CGRect(x: -500, y: 190, width: 620, height: 472)
+    let target = ScrollTarget(pid: 231, window: 987, bounds: bounds)
+    XCTAssertEqual(target.containedWindow(at: bounds.center, size: bounds.size), 987)
+    let small = CGSize(width: 100, height: 60)
+    XCTAssertEqual(target.containedWindow(at: bounds.center, size: small), 987)
+    XCTAssertNil(target.containedWindow(at: bounds.origin, size: small))
+    XCTAssertNil(target.containedWindow(at: bounds.center, size: CGSize(width: 621, height: 472)))
   }
   func testCanvasIsIndependentOfLongImage() {
     onMain {

@@ -191,6 +191,7 @@ extension WorkflowCheck {
       try pipe.fileHandleForWriting.write(contentsOf: Data([1]))
       try await Task.sleep(for: .milliseconds(200))
       model.start()
+      try require(!model.paused && model.hint == model.manualHint, "Resume must clear stale hints")
       try await move(2)
       try await move(3)
       model.finish()

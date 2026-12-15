@@ -24,6 +24,12 @@ struct ScrollTarget: Equatable {
   static func at(_ point: CGPoint) -> Self? {
     ordered().first { $0.bounds.contains(point) }
   }
+  func containedWindow(at point: CGPoint, size: CGSize) -> CGWindowID? {
+    let area = CGRect(
+      x: point.x - size.width / 2, y: point.y - size.height / 2,
+      width: size.width, height: size.height)
+    return bounds.contains(area) ? window : nil
+  }
   func isFocused(_ point: CGPoint, front: pid_t?, windows: [Self]) -> Bool {
     front == pid && windows.first(where: { $0.pid == pid }) == self
       && windows.first(where: { $0.bounds.contains(point) }) == self
@@ -78,9 +84,11 @@ struct ScrollRun {
   var automatic: Bool
   var repeats = 0
   var accepted = 0
+  private(set) var missed = 0
   mutating func consume(_ outcome: VerticalStitcher.Outcome) -> Step {
     switch outcome {
     case .duplicate:
+      missed = 0
       guard automatic else { return .wait }
       repeats += 1
       if repeats < 3 { return .wait }
@@ -88,10 +96,15 @@ struct ScrollRun {
       automatic = false
       return .manual
     case .accepted:
+      missed = 0
       repeats = 0
       accepted += 1
       return .preview
     case .uncertain:
+      // A manual gesture or its temporary indicator may still be settling.
+      // Retry against the last accepted frame without issuing more events.
+      missed += 1
+      if !automatic && missed < 3 { return .wait }
       automatic = false
       return .pause
     case .limit: return .limit
@@ -127,6 +140,7 @@ actor FrameAssembler {
   var panel: Panel?
   var task: Task<Void, Never>?
   var run: ScrollRun
+  private var frameCount = 0
   @Published var preview: NSImage?
   @Published var info = ""
   @Published var hint = ""
@@ -157,22 +171,25 @@ actor FrameAssembler {
     p.contentView = NSHostingView(rootView: ScrollControls(model: self))
     p.orderFrontRegardless()
     panel = p
-    hint =
-      automatic
-      ? tr("准备自动滚动", "Preparing to scroll")
-      : tr("请在选区内缓慢向下滚动", "Scroll down slowly in the selected area")
     start()
+  }
+  var manualHint: String {
+    tr("请在选区内缓慢向下滚动", "Scroll down slowly in the selected area")
   }
   func snapshot(_ content: SCShareableContent) async throws -> CGImage {
     guard display.backingScaleFactor == scale, NSScreen.screens.contains(display),
       let target, ScrollTarget.at(point) == target
     else { throw CocoaError(.userCancelled) }
-    return try await CaptureSession.image(display, content: content, cursor: false, rect: rect)
+    let size = CGSize(width: rect.width / scale, height: rect.height / scale)
+    return try await CaptureSession.image(
+      display, content: content, cursor: false, rect: rect,
+      windowID: target.containedWindow(at: point, size: size))
   }
   func start() {
     task?.cancel()
     paused = false
-    run = ScrollRun(automatic: automatic, accepted: canUndo ? 1 : 0)
+    hint = automatic ? tr("准备自动滚动", "Preparing to scroll") : manualHint
+    run = ScrollRun(automatic: automatic, accepted: max(0, frameCount - 1))
     task = Task { @MainActor in
       do {
         let content = try await SCShareableContent.excludingDesktopWindows(
@@ -211,7 +228,9 @@ actor FrameAssembler {
           let outcome = await assembler.append(frame)
           try Task.checkCancellation()
           switch run.consume(outcome) {
-          case .preview: await update()
+          case .preview:
+            if !automatic { hint = manualHint }
+            await update()
           case .wait: break
           case .manual:
             automatic = false
@@ -254,6 +273,7 @@ actor FrameAssembler {
     let (thumb, h, n, undo) = await assembler.preview()
     preview = thumb.map { NSImage(cgImage: $0, size: .zero) }
     info = "\(Int(rect.width)) × \(h) · \(n)"
+    frameCount = n
     canUndo = undo
   }
   func pause(_ message: String) {
@@ -316,8 +336,6 @@ struct ScrollControls: View {
         }
         Button(model.automatic ? tr("手动", "Manual") : tr("自动", "Auto")) {
           model.automatic.toggle()
-          model.hint =
-            model.automatic ? tr("自动滚动", "Auto-scroll") : tr("请手动向下滚动", "Scroll down manually")
           model.start()
         }
         Button {

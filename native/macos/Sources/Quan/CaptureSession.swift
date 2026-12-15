@@ -92,13 +92,21 @@ final class CaptureSession {
 
   @MainActor private(set) static var samples = 0
   @MainActor static func image(
-    _ screen: NSScreen, content: SCShareableContent, cursor: Bool, rect: CGRect? = nil
+    _ screen: NSScreen, content: SCShareableContent, cursor: Bool, rect: CGRect? = nil,
+    windowID: CGWindowID? = nil
   ) async throws -> CGImage {
     guard let display = content.displays.first(where: { $0.displayID == screen.displayID }) else {
       throw CocoaError(.fileReadUnknown)
     }
     let filter: SCContentFilter
-    if rect != nil {
+    if let windowID {
+      // For a region inside one window, exclude transient layers such as
+      // pointer indicators. Never fall back to other apps if it disappears.
+      guard let window = content.windows.first(where: { $0.windowID == windowID }) else {
+        throw CocoaError(.userCancelled)
+      }
+      filter = SCContentFilter(display: display, including: [window])
+    } else if rect != nil {
       // Scroll controls are visible at session start. Filter their process's
       // windows by ID so another process with the same bundle remains visible.
       filter = SCContentFilter(
