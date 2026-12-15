@@ -60,11 +60,11 @@ enum CommandFailure: Int32, Error, LocalizedError {
   case busy = 5
   var errorDescription: String? {
     switch self {
-    case .failed: return tr("操作失败", "Operation failed")
+    case .failed: return tr("操作失败", "操作失敗", "Operation failed")
     case .usage: return CommandRequest.usage
-    case .cancelled: return tr("已取消", "Cancelled")
-    case .permission: return tr("需要屏幕录制权限", "Screen recording permission required")
-    case .busy: return tr("已有截图任务", "Another capture is active")
+    case .cancelled: return tr("已取消", "已取消", "Cancelled")
+    case .permission: return tr("需要屏幕录制权限", "需要螢幕錄製權限", "Screen recording permission required")
+    case .busy: return tr("已有截图任务", "已有進行中的截圖任務", "Another capture is active")
     }
   }
 }

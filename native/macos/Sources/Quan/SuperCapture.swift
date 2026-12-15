@@ -139,26 +139,28 @@ struct SuperCaptureOptions: View {
     ready = app.superCapture.installed
   }
   var body: some View {
-    Toggle(tr("超级截屏", "Super capture"), isOn: $enabled)
+    Toggle(tr("超级截屏", "超級截圖", "Super capture"), isOn: $enabled)
       .onChange(of: enabled) { apply() }
-    Picker(tr("按住并拖动左键", "Hold and drag"), selection: $modifier) {
+    Picker(tr("按住并拖动左键", "按住並拖曳左鍵", "Hold and drag"), selection: $modifier) {
       ForEach(SuperCapture.options, id: \.0) { Text($0.0).tag($0.0) }
     }.pickerStyle(.segmented).disabled(!enabled)
     Text(
       tr(
         "按住修饰键直接拖选，松开鼠标进入编辑。该组合会占用左键单击与拖动。忽略列表中的应用除外。",
+        "按住變更鍵直接拖曳選取，放開滑鼠進入編輯。該組合會佔用左鍵點按與拖曳，忽略列表中的 App 除外。",
         "Hold the modifier and drag to select. Release to edit. This reserves modified clicks and drags except in excluded apps."
       )
     ).settingsNote()
     if enabled && !ready {
       Text(
         tr(
-          "未启用，请允许录屏与辅助功能后重试。", "Not active. Allow screen recording and Accessibility, then retry.")
+          "未启用，请允许录屏与辅助功能后重试。", "尚未啟用，請允許螢幕錄製與輔助使用後重試。",
+          "Not active. Allow screen recording and Accessibility, then retry.")
       ).settingsNote()
       HStack {
-        Button(tr("录屏", "Screen Recording")) { PrivacyPane.screen.open() }
-        Button(tr("辅助功能", "Accessibility")) { PrivacyPane.accessibility.open() }
-        Button(tr("重试", "Retry")) { apply() }
+        Button(tr("录屏", "螢幕錄製", "Screen Recording")) { PrivacyPane.screen.open() }
+        Button(tr("辅助功能", "輔助使用", "Accessibility")) { PrivacyPane.accessibility.open() }
+        Button(tr("重试", "重試", "Retry")) { apply() }
       }
     }
   }

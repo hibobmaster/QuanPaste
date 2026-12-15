@@ -7,9 +7,9 @@ enum BoardMode: CaseIterable {
   case original, white, clear
   var label: String {
     switch self {
-    case .original: return tr("原图", "Original")
-    case .white: return tr("白板", "Whiteboard")
-    case .clear: return tr("透明白板", "Transparent board")
+    case .original: return tr("原图", "原圖", "Original")
+    case .white: return tr("白板", "白板", "Whiteboard")
+    case .clear: return tr("透明白板", "透明白板", "Transparent board")
     }
   }
 }
@@ -67,14 +67,14 @@ struct FrameSettings: View {
   @AppStorage("border") var border = 0
   @AppStorage("shadow") var shadow = false
   var body: some View {
-    SettingsControl(tr("复制或贴图时自动保存", "Auto-save on copy or pin")) {
+    SettingsControl(tr("复制或贴图时自动保存", "複製或貼圖時自動儲存", "Auto-save on copy or pin")) {
       Toggle("", isOn: $auto).labelsHidden().toggleStyle(.switch).controlSize(.small)
     }
     Divider()
-    SettingsControl(tr("截图外观", "Frame")) {
-      menu(tr("圆角", "Radius"), $radius, [0, 4, 8, 12, 16, 24, 32, 48, 64])
-      menu(tr("白边", "Border"), $border, [0, 1, 2, 4, 8, 12, 16, 24, 32])
-      Toggle(tr("阴影", "Shadow"), isOn: $shadow)
+    SettingsControl(tr("截图外观", "截圖外觀", "Frame")) {
+      menu(tr("圆角", "圓角", "Radius"), $radius, [0, 4, 8, 12, 16, 24, 32, 48, 64])
+      menu(tr("白边", "白邊", "Border"), $border, [0, 1, 2, 4, 8, 12, 16, 24, 32])
+      Toggle(tr("阴影", "陰影", "Shadow"), isOn: $shadow)
     }
   }
   func menu(_ title: String, _ value: Binding<Int>, _ choices: [Int]) -> some View {
@@ -128,7 +128,7 @@ extension Editor {
     // mask visible to both the replacement policy and editable snapshot.
     if draft?.tool == .polyline { finishPolyline() } else if draft != nil { commit() }
     guard let cropped = crop(), let initialImg = frameStyle.render(cropped) else {
-      alert(tr("无法合成图片，请缩小选区后重试。", "Could not render the image. Try a smaller area."))
+      alert(tr("无法合成图片，请缩小选区后重试。", "無法合成圖片，請縮小選取範圍後重試。", "Could not render the image. Try a smaller area."))
       return
     }
     guard approveReplacement(prompt) else { return }

@@ -127,7 +127,9 @@ final class HotKeyManager: ObservableObject {
     }
     if register == nil { menu() }
   }
-  private var failed: String { tr("注册失败，请尝试其他组合", "Registration failed. Try another shortcut.") }
+  private var failed: String {
+    tr("注册失败，请尝试其他组合", "註冊失敗，請嘗試其他組合", "Registration failed. Try another shortcut.")
+  }
   private func add(_ k: String) -> Bool {
     next += 1
     if let register {
@@ -187,7 +189,7 @@ final class HotKeyManager: ObservableObject {
       guard let k = validKeys(key + ",OFF,OFF,OFF,OFF")?.first else { return }
       if k != "OFF", let j = new.firstIndex(of: k) {
         let conflict = only == j ? i : j
-        errors[only ?? i] = tr("已用于", "Already assigned to") + " · " + rows[conflict].name
+        errors[only ?? i] = tr("已用于", "已用於", "Already assigned to") + " · " + rows[conflict].name
         return
       }
       new.append(k)
@@ -220,7 +222,7 @@ final class HotKeyManager: ObservableObject {
       let k = values[a.rawValue]
       let label =
         k == "OFF"
-        ? tr("已停用", "Off")
+        ? tr("已停用", "已停用", "Off")
         : (active[k] == nil && !blocked(rows[a.rawValue]) ? "⚠ " : "")
           + Shortcut(value: k).caps.joined()
       app.statusMenu?.item(withTag: a.rawValue)?.title = a.name + "    " + label
@@ -269,7 +271,7 @@ struct ShortcutSettings: View {
       } else if let k = Shortcut.recorded(e.keyCode, e.modifierFlags) {
         manager.recording?(k)
       } else {
-        manager.errors[i] = tr("请使用组合键或 F1–F12", "Use a combination or F1–F12")
+        manager.errors[i] = tr("请使用组合键或 F1–F12", "請使用組合鍵或 F1–F12", "Use a combination or F1–F12")
       }
       return nil
     }
@@ -297,11 +299,11 @@ struct ShortcutSettings: View {
                   } label: {
                     HStack(spacing: 4) {
                       if index == i {
-                        Text(flags.isEmpty ? tr("请按下快捷键", "Press shortcut…") : flags)
+                        Text(flags.isEmpty ? tr("请按下快捷键", "請按下快速鍵", "Press shortcut…") : flags)
                           .foregroundStyle(
                             Color.accentColor)
                       } else if k == "OFF" {
-                        Text(tr("已停用", "Off")).foregroundStyle(.secondary)
+                        Text(tr("已停用", "已停用", "Off")).foregroundStyle(.secondary)
                       } else {
                         ForEach(Shortcut(value: k).caps, id: \.self) { cap in
                           Text(cap).fontWeight(.medium)
@@ -323,16 +325,16 @@ struct ShortcutSettings: View {
                     if inside { hovered = i } else if hovered == i { hovered = nil }
                   }.accessibilityLabel(a.name + " " + k)
                   Menu {
-                    Button(tr("清除", "Clear")) { manager.set("OFF", at: i) }
-                    Button(tr("忽略应用或路径…", "Exclude apps or paths…")) { filtering = a }
+                    Button(tr("清除", "清除", "Clear")) { manager.set("OFF", at: i) }
+                    Button(tr("忽略应用或路径…", "忽略 App 或路徑…", "Exclude apps or paths…")) { filtering = a }
                     if let action = ShortcutAction(rawValue: i) {
-                      Button(tr("恢复默认", "Restore default")) {
+                      Button(tr("恢复默认", "恢復預設", "Restore default")) {
                         manager.set(ActionRegistry.baseline[action.rawValue], at: i)
                       }
                     } else if let recipe = manager.recipes.first(where: { $0.id.uuidString == a.id }
                     ) {
-                      Button(tr("编辑动作…", "Edit action…")) { editing = recipe }
-                      Button(tr("删除动作", "Delete action"), role: .destructive) {
+                      Button(tr("编辑动作…", "編輯動作…", "Edit action…")) { editing = recipe }
+                      Button(tr("删除动作", "刪除動作", "Delete action"), role: .destructive) {
                         manager.deleteRecipe(recipe.id)
                       }
                     }
@@ -348,8 +350,8 @@ struct ShortcutSettings: View {
                     .onHover { inside in
                       if inside { menuHover = i } else if menuHover == i { menuHover = nil }
                     }.help(
-                      tr("快捷键选项与应用排除规则", "Shortcut options and exclusions")
-                    ).accessibilityLabel(a.name + tr("选项", " options"))
+                      tr("快捷键选项与应用排除规则", "快速鍵選項與 App 排除規則", "Shortcut options and exclusions")
+                    ).accessibilityLabel(a.name + tr("选项", "選項", " options"))
                 }
                 if let error = manager.errors[i] {
                   Text(error).font(.caption).foregroundStyle(.red).padding(.leading, 28)
@@ -361,6 +363,7 @@ struct ShortcutSettings: View {
         Text(
           tr(
             "点击快捷键开始录制，Esc 取消。字母或数字需配合 ⌘、⌥ 或 ⌃，可加 ⇧。F1–F12 可单独使用。",
+            "點按快速鍵開始錄製，Esc 取消。字母或數字需搭配 ⌘、⌥ 或 ⌃，可加上 ⇧。F1–F12 可單獨使用。",
             "Click a shortcut to record it. Esc cancels. Use ⌘, ⌥ or ⌃ with letters or digits, optionally adding ⇧. F1–F12 work alone."
           )
         ).settingsNote(indent: 42)
@@ -371,20 +374,20 @@ struct ShortcutSettings: View {
         stop()
       }
       HStack {
-        SettingsMenu(title: tr("快捷键预设", "Presets")) {
+        SettingsMenu(title: tr("快捷键预设", "快速鍵預設組", "Presets")) {
           Button("F1 / F3") { manager.apply(["F1", "F3", "H", "C", "R"]) }
         }
-        Button(tr("新增动作…", "Add action…")) { editing = CaptureRecipe() }
+        Button(tr("新增动作…", "新增動作…", "Add action…")) { editing = CaptureRecipe() }
           .sheet(item: $editing) { value in RecipeForm(recipe: value, save: manager.saveRecipe) }
           .sheet(item: $filtering) { row in
             ShortcutRuleForm(row: row, rules: (manager.rules[row.id] ?? []).joined(separator: "\n"))
             { manager.setRules($0, for: row.id) }
           }
         Spacer()
-        Button(tr("高级设置…", "Advanced…")) { more = true }.sheet(isPresented: $more) {
+        Button(tr("高级设置…", "進階設定…", "Advanced…")) { more = true }.sheet(isPresented: $more) {
           InputOptions()
         }
-        Button(tr("恢复默认", "Restore defaults")) { manager.apply(ActionRegistry.baseline) }
+        Button(tr("恢复默认", "恢復預設", "Restore defaults")) { manager.apply(ActionRegistry.baseline) }
       }
     }
   }

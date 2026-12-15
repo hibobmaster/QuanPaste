@@ -46,7 +46,7 @@ class Pin: NSView {
     return "   " + action.value().label
   }
   override func mouseEntered(with event: NSEvent) {
-    controls.arrangedSubviews.first?.toolTip = tr("复制", "Copy") + Self.shortcut("copy")
+    controls.arrangedSubviews.first?.toolTip = tr("复制", "複製", "Copy") + Self.shortcut("copy")
     // Keep very small pins draggable. The context menu remains available at every size.
     controls.isHidden = bounds.width < 64 || bounds.height < 36
   }
@@ -105,8 +105,8 @@ class Pin: NSView {
     controls.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.75).cgColor
     controls.layer?.cornerRadius = 6
     for (name, title, action) in [
-      ("doc.on.doc", tr("复制", "Copy") + Self.shortcut("copy"), #selector(copyImage)),
-      ("xmark", tr("关闭", "Close") + "  Esc", #selector(closePin)),
+      ("doc.on.doc", tr("复制", "複製", "Copy") + Self.shortcut("copy"), #selector(copyImage)),
+      ("xmark", tr("关闭", "關閉", "Close") + "  Esc", #selector(closePin)),
     ] {
       let button = NSButton(
         image: NSImage(systemSymbolName: name, accessibilityDescription: title)!, target: self,
@@ -144,7 +144,7 @@ class Pin: NSView {
         c.setStrokeColor(NSColor.white.cgColor)
         c.stroke(cropBox, width: 1)
       } else {
-        (tr("拖动框选 · Esc 取消", "Drag to crop · Esc to cancel") as NSString).draw(
+        (tr("拖动框选 · Esc 取消", "拖曳框選 · Esc 取消", "Drag to crop · Esc to cancel") as NSString).draw(
           at: CGPoint(x: 4, y: 4),
           withAttributes: [.backgroundColor: NSColor.black, .foregroundColor: NSColor.white])
       }
@@ -200,11 +200,11 @@ class Pin: NSView {
   }
   override func menu(for event: NSEvent) -> NSMenu? {
     let m = NSMenu()
-    m.command(tr("复制", "Copy") + Self.shortcut("copy")) { [weak self] in self?.copyImage() }
-    m.command(tr("复制图片和文件", "Copy image and file")) { [weak self] in
+    m.command(tr("复制", "複製", "Copy") + Self.shortcut("copy")) { [weak self] in self?.copyImage() }
+    m.command(tr("复制图片和文件", "複製圖片與檔案", "Copy image and file")) { [weak self] in
       Task { await self?.copy(to: actionPasteboard, withFile: true) }
     }
-    m.command(tr("用外部应用打开", "Open in external app")) { [weak self] in
+    m.command(tr("用外部应用打开", "以外部 App 開啟", "Open in external app")) { [weak self] in
       guard let img = self?.pixels, let target = ImageTransfer.target() else { return }
       Task {
         do { try await ImageTransfer.open(img, with: target) } catch {
@@ -212,36 +212,36 @@ class Pin: NSView {
         }
       }
     }
-    m.command(tr("另存为…", "Save As…") + Self.shortcut("save")) { [weak self] in self?.savePin() }
-    m.command(tr("编辑标注", "Edit") + Self.shortcut("edit")) { [weak self] in self?.editPin() }
-    m.command(tr("裁剪", "Crop")) { [weak self] in self?.cropMode = .permanent }
+    m.command(tr("另存为…", "另存新檔…", "Save As…") + Self.shortcut("save")) { [weak self] in self?.savePin() }
+    m.command(tr("编辑标注", "編輯標註", "Edit") + Self.shortcut("edit")) { [weak self] in self?.editPin() }
+    m.command(tr("裁剪", "裁切", "Crop")) { [weak self] in self?.cropMode = .permanent }
     m.addItem(.separator())
-    m.command(tr("识别文字与条码", "Recognize text and codes")) { [weak self] in
+    m.command(tr("识别文字与条码", "辨識文字與條碼", "Recognize text and codes")) { [weak self] in
       if let img = self?.pixels { RecognitionPanel.shared.show(img) }
     }
     cardMenu(m)
     appearanceMenu(m)
     app.pinManager.addCommands(to: m, for: self)
     m.addItem(.separator())
-    m.command(tr("置顶", "Always on top"), checked: window?.level == .floating) { [weak self] in
+    m.command(tr("置顶", "置頂", "Always on top"), checked: window?.level == .floating) { [weak self] in
       guard let w = self?.window else { return }
       app.pinManager.changed()
       w.level = w.level == .floating ? .normal : .floating
     }
     m.command(
-      tr("所有桌面", "All Spaces"),
+      tr("所有桌面", "所有桌面", "All Spaces"),
       checked: window?.collectionBehavior.contains(.canJoinAllSpaces) == true
     ) { [weak self] in
       app.pinManager.changed()
       self?.window?.collectionBehavior.formSymmetricDifference(.canJoinAllSpaces)
     }
-    m.command(tr("锁定", "Lock"), checked: locked) { [weak self] in self?.locked.toggle() }
-    m.command(tr("鼠标穿透", "Click through")) { [weak self] in
+    m.command(tr("锁定", "鎖定", "Lock"), checked: locked) { [weak self] in self?.locked.toggle() }
+    m.command(tr("鼠标穿透", "滑鼠穿透", "Click through")) { [weak self] in
       self?.window?.ignoresMouseEvents = true
       app.pinManager.changed()
     }
     m.addItem(.separator())
-    m.command(tr("关闭", "Close") + Self.shortcut("close") + " / Esc") { [weak self] in
+    m.command(tr("关闭", "關閉", "Close") + Self.shortcut("close") + " / Esc") { [weak self] in
       self?.closePin()
     }
     return m

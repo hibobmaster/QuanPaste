@@ -67,7 +67,7 @@ struct ImageTransfer {
     let panel = NSOpenPanel()
     panel.directoryURL = URL(fileURLWithPath: "/Applications")
     panel.allowedContentTypes = [.applicationBundle]
-    panel.prompt = tr("选择", "Choose")
+    panel.prompt = tr("选择", "選擇", "Choose")
     NSApp.activate(ignoringOtherApps: true)
     guard panel.runModal() == .OK else { return nil }
     return panel.url
@@ -97,10 +97,10 @@ enum StatusGesture: String, CaseIterable {
   var key: String { "status." + rawValue }
   var title: String {
     switch self {
-    case .left: return tr("左键", "Left click")
-    case .right: return tr("右键", "Right click")
-    case .middle: return tr("中键", "Middle click")
-    case .option: return tr("⌥ 左键", "⌥ Left click")
+    case .left: return tr("左键", "左鍵", "Left click")
+    case .right: return tr("右键", "右鍵", "Right click")
+    case .middle: return tr("中键", "中鍵", "Middle click")
+    case .option: return tr("⌥ 左键", "⌥ 左鍵", "⌥ Left click")
     }
   }
   static func action(button: Int, modifiers: NSEvent.ModifierFlags, prefs: UserDefaults = defaults)
@@ -146,33 +146,38 @@ struct IntegrationSettings: View {
   @AppStorage("externalApp") var path = ""
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      Text(tr("剪贴板与外部应用", "Clipboard and external app")).font(.headline)
-      Toggle(tr("复制图片时同时复制 PNG 文件", "Include a PNG file when copying images"), isOn: $files)
+      Text(tr("剪贴板与外部应用", "剪貼簿與外部 App", "Clipboard and external app")).font(.headline)
+      Toggle(
+        tr("复制图片时同时复制 PNG 文件", "複製圖片時同時複製 PNG 檔案", "Include a PNG file when copying images"),
+        isOn: $files)
       HStack {
-        Text(tr("外部应用", "Open with"))
+        Text(tr("外部应用", "外部 App", "Open with"))
         Spacer()
         Text(
-          path.isEmpty ? tr("每次询问", "Ask each time") : URL(fileURLWithPath: path).lastPathComponent
+          path.isEmpty
+            ? tr("每次询问", "每次詢問", "Ask each time") : URL(fileURLWithPath: path).lastPathComponent
         )
         .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).help(path)
-        if !path.isEmpty { Button(tr("清除", "Clear")) { path = "" } }
-        Button(tr("选择…", "Choose…")) { if let url = ImageTransfer.chooseApp() { path = url.path } }
+        if !path.isEmpty { Button(tr("清除", "清除", "Clear")) { path = "" } }
+        Button(tr("选择…", "選擇…", "Choose…")) { if let url = ImageTransfer.chooseApp() { path = url.path } }
       }
       Text(
         tr(
           "文件复制和外部处理会生成临时 PNG，启动时清理超过 24 小时的副本。",
+          "檔案複製與外部處理會產生暫存 PNG，啟動時會清理超過 24 小時的副本。",
           "File copies and external edits use temporary PNGs. Files older than 24 hours are removed at launch."
         )
       )
       .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       Divider()
-      Text(tr("菜单栏鼠标动作", "Menu bar clicks")).font(.headline)
+      Text(tr("菜单栏鼠标动作", "選單列滑鼠動作", "Menu bar clicks")).font(.headline)
       ForEach(StatusGesture.allCases, id: \.self) { MouseActionRow(gesture: $0) }
       HStack {
-        Text(tr("按住 Control 点击始终打开菜单。", "Control-click always opens the menu.")).font(.caption)
+        Text(tr("按住 Control 点击始终打开菜单。", "按住 Control 點按始終開啟選單。", "Control-click always opens the menu."))
+          .font(.caption)
           .foregroundStyle(.secondary)
         Spacer()
-        Button(tr("完成", "Done")) { dismiss() }.keyboardShortcut(.defaultAction)
+        Button(tr("完成", "完成", "Done")) { dismiss() }.keyboardShortcut(.defaultAction)
       }
     }.padding(20).frame(width: 430)
   }
@@ -189,7 +194,7 @@ private struct MouseActionRow: View {
       Text(gesture.title)
       Spacer()
       Picker(gesture.title, selection: $identifier) {
-        Text(tr("显示菜单", "Show menu")).tag("")
+        Text(tr("显示菜单", "顯示選單", "Show menu")).tag("")
         ForEach(ShortcutAction.allCases, id: \.id) { Text($0.name).tag($0.id) }
       }.labelsHidden().frame(width: 220)
     }

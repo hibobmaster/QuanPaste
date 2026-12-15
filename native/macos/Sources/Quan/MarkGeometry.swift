@@ -4,10 +4,10 @@ enum MarkRegion: String, Codable, CaseIterable {
   case standard, rectangle, ellipse, circle
   func title(for tool: AnnotationTool) -> String {
     switch self {
-    case .standard: return tool == .eraser ? tr("整项", "Object") : tr("笔迹", "Stroke")
-    case .rectangle: return tr("矩形", "Rectangle")
-    case .ellipse: return tr("椭圆", "Ellipse")
-    case .circle: return tr("正圆", "Circle")
+    case .standard: return tool == .eraser ? tr("整项", "整項", "Object") : tr("笔迹", "筆跡", "Stroke")
+    case .rectangle: return tr("矩形", "矩形", "Rectangle")
+    case .ellipse: return tr("椭圆", "橢圓", "Ellipse")
+    case .circle: return tr("正圆", "正圓", "Circle")
     }
   }
 }

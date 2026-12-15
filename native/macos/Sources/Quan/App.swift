@@ -3,8 +3,6 @@ import Carbon
 import ScreenCaptureKit
 import ServiceManagement
 
-let zh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
-func tr(_ cn: String, _ en: String) -> String { zh ? cn : en }
 let defaults = VerificationScope.current?.preferences ?? UserDefaults.standard
 let app = Agent()
 func alert(_ message: String) {
@@ -57,21 +55,7 @@ class Agent: NSObject {
     NSApp.setActivationPolicy(.accessory)
     status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     status.button?.toolTip = "QuanPaste"
-    let m = NSMenu()
-    let names =
-      zh
-      ? ["截图", "贴图", "隐藏 / 显示", "取色", "历史记录", "设置", "恢复鼠标交互", "退出"]
-      : [
-        "Capture", "Pin clipboard", "Toggle pins", "Pick color", "History", "Settings",
-        "Restore mouse input", "Quit",
-      ]
-    for (i, n) in names.enumerated() {
-      if i == 4 { m.group(tr("贴图分组", "Pin groups")).delegate = pinManager }
-      if [4, 7].contains(i) { m.addItem(.separator()) }
-      m.addItem(item(n, self, #selector(run(_:)), i))
-    }
-    m.insertItem(captureMenu(), at: 1)
-    statusMenu = m
+    rebuildStatusMenu()
     status.button?.target = self
     status.button?.action = #selector(statusClick(_:))
     status.button?.sendAction(on: [.leftMouseUp, .rightMouseUp, .otherMouseUp])
@@ -98,6 +82,26 @@ class Agent: NSObject {
     hotkeys.start()
     corners.install()
     superCapture.install()
+  }
+  @MainActor func rebuildStatusMenu() {
+    let m = NSMenu()
+    let names = [
+      tr("截图", "截圖", "Capture"),
+      tr("贴图", "貼圖", "Pin clipboard"),
+      tr("隐藏 / 显示", "隱藏 / 顯示", "Toggle pins"),
+      tr("取色", "取色", "Pick color"),
+      tr("历史记录", "歷史記錄", "History"),
+      tr("设置", "設定", "Settings"),
+      tr("恢复鼠标交互", "恢復滑鼠互動", "Restore mouse input"),
+      tr("退出", "結束", "Quit"),
+    ]
+    for (i, n) in names.enumerated() {
+      if i == 4 { m.group(tr("贴图分组", "貼圖分組", "Pin groups")).delegate = pinManager }
+      if [4, 7].contains(i) { m.addItem(.separator()) }
+      m.addItem(item(n, self, #selector(run(_:)), i))
+    }
+    m.insertItem(captureMenu(), at: 1)
+    statusMenu = m
   }
   @objc func run(_ sender: NSMenuItem) { action(sender.tag) }
   func action(_ n: Int) {
@@ -270,7 +274,7 @@ class Agent: NSObject {
         // Offer manual selection if the display or requested window disappeared.
         for panel in panels {
           (panel.contentView as? Editor)?.maskInfo = tr(
-            "目标不可用，请手动框选", "Target unavailable. Select a region manually.")
+            "目标不可用，请手动框选", "目標無法使用，請手動框選", "Target unavailable. Select a region manually.")
         }
       }
       guard !panels.isEmpty else { throw CocoaError(.fileReadUnknown) }

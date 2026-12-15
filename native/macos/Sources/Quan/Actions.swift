@@ -6,17 +6,17 @@ enum ShortcutAction: Int, CaseIterable {
   var id: String { String(describing: self) }
   var name: String {
     switch self {
-    case .capture: return tr("截图", "Capture")
-    case .pin: return tr("贴图", "Pin clipboard")
-    case .toggle: return tr("隐藏 / 显示贴图", "Toggle pins")
-    case .color: return tr("取色", "Pick color")
-    case .history: return tr("历史记录", "History")
-    case .previous: return tr("重复上次选区", "Repeat last region")
-    case .active: return tr("活动窗口", "Active window")
-    case .delay: return tr("延时截图（3 秒）", "Capture after 3 seconds")
-    case .scroll: return tr("滚动长截图", "Scrolling capture")
-    case .ocr: return tr("框选识别文字", "Recognize region")
-    case .search: return tr("搜索历史", "Search history")
+    case .capture: return tr("截图", "截圖", "Capture")
+    case .pin: return tr("贴图", "貼圖", "Pin clipboard")
+    case .toggle: return tr("隐藏 / 显示贴图", "隱藏 / 顯示貼圖", "Toggle pins")
+    case .color: return tr("取色", "取色", "Pick color")
+    case .history: return tr("历史记录", "歷史記錄", "History")
+    case .previous: return tr("重复上次选区", "重複上次選取範圍", "Repeat last region")
+    case .active: return tr("活动窗口", "使用中視窗", "Active window")
+    case .delay: return tr("延时截图（3 秒）", "延時截圖（3 秒）", "Capture after 3 seconds")
+    case .scroll: return tr("滚动长截图", "捲動長截圖", "Scrolling capture")
+    case .ocr: return tr("框选识别文字", "框選辨識文字", "Recognize region")
+    case .search: return tr("搜索历史", "搜尋歷史", "Search history")
     }
   }
   var icon: String {

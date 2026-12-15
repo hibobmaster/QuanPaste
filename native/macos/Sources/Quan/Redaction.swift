@@ -5,14 +5,14 @@ enum SensitiveCategory: String, CaseIterable {
   case phone, email, identity, card, ip, secret, qr, code
   var title: String {
     switch self {
-    case .phone: return tr("手机号码", "Phone numbers")
-    case .email: return tr("电子邮箱", "Email addresses")
-    case .identity: return tr("中国居民身份证号", "Chinese resident ID numbers")
-    case .card: return tr("银行卡号", "Payment card numbers")
-    case .ip: return tr("IP 地址", "IP addresses")
-    case .secret: return tr("常见密钥格式", "Common secret formats")
-    case .qr: return tr("二维码", "QR codes")
-    case .code: return tr("条形码", "Barcodes")
+    case .phone: return tr("手机号码", "手機號碼", "Phone numbers")
+    case .email: return tr("电子邮箱", "電子郵件地址", "Email addresses")
+    case .identity: return tr("中国居民身份证号", "中國居民身分證字號", "Chinese resident ID numbers")
+    case .card: return tr("银行卡号", "銀行卡號", "Payment card numbers")
+    case .ip: return tr("IP 地址", "IP 位址", "IP addresses")
+    case .secret: return tr("常见密钥格式", "常見金鑰格式", "Common secret formats")
+    case .qr: return tr("二维码", "行動條碼", "QR codes")
+    case .code: return tr("条形码", "條碼", "Barcodes")
     }
   }
   static func enabled(_ prefs: UserDefaults = defaults) -> Set<Self> {
@@ -20,9 +20,10 @@ enum SensitiveCategory: String, CaseIterable {
   }
   @MainActor static func settings() {
     let alert = NSAlert()
-    alert.messageText = tr("一键遮挡", "Automatic redaction")
+    alert.messageText = tr("一键遮挡", "一鍵遮蔽", "Automatic redaction")
     alert.informativeText = tr(
       "识别完全在本机完成，可能漏报。请检查后再分享。",
+      "辨識完全在本機完成，可能會有遺漏。分享前請先檢查。",
       "Detection is local and may miss information. Review before sharing.")
     let boxes = allCases.map { kind in
       let box = NSButton(checkboxWithTitle: kind.title, target: nil, action: nil)
@@ -35,8 +36,8 @@ enum SensitiveCategory: String, CaseIterable {
     stack.spacing = 7
     stack.setFrameSize(CGSize(width: 320, height: 236))
     alert.accessoryView = stack
-    alert.addButton(withTitle: tr("完成", "Done"))
-    alert.addButton(withTitle: tr("取消", "Cancel"))
+    alert.addButton(withTitle: tr("完成", "完成", "Done"))
+    alert.addButton(withTitle: tr("取消", "取消", "Cancel"))
     if alert.runModal() == .alertFirstButtonReturn {
       for (kind, box) in zip(allCases, boxes) {
         defaults.set(box.state != .on, forKey: "skipMask." + kind.rawValue)
@@ -206,7 +207,7 @@ extension Editor {
     }
     let detector = SensitiveDetector()
     RecognitionPanel.shared.close()
-    maskInfo = tr("正在检测…  Esc 取消", "Scanning…  Esc cancels")
+    maskInfo = tr("正在检测…  Esc 取消", "正在偵測…  Esc 取消", "Scanning…  Esc cancels")
     needsDisplay = true
     maskTask = Task { @MainActor [weak self] in
       do {
@@ -221,13 +222,14 @@ extension Editor {
         }
         maskInfo =
           masks.isEmpty
-          ? tr("未找到新匹配，请检查是否有遗漏", "No new matches. Check for missed areas.") : reviewLabel()
+          ? tr("未找到新匹配，请检查是否有遗漏", "未找到新符合項目，請檢查是否有遺漏", "No new matches. Check for missed areas.")
+          : reviewLabel()
         maskTask = nil
         needsDisplay = true
       } catch {
         guard let self, !Task.isCancelled else { return }
         maskTask = nil
-        maskInfo = tr("检测失败，请手动检查", "Scan failed. Check manually.")
+        maskInfo = tr("检测失败，请手动检查", "偵測失敗，請手動檢查", "Scan failed. Check manually.")
         needsDisplay = true
       }
     }
@@ -240,14 +242,18 @@ extension Editor {
   }
   func reviewLabel() -> String {
     let masks = masksInSelection
-    if masks.isEmpty { return tr("已无实心遮挡，请检查后再输出", "No masks remain. Review before sharing.") }
+    if masks.isEmpty {
+      return tr("已无实心遮挡，请检查后再输出", "已無實心遮蔽，請檢查後再輸出", "No masks remain. Review before sharing.")
+    }
     if let index = masks.firstIndex(where: { session.selected.contains($0.id) }) {
       return tr(
         "遮挡 \(index+1) / \(masks.count) · Tab 下一处 · 拖动边缘调整",
+        "遮蔽 \(index+1) / \(masks.count) · Tab 下一處 · 拖曳邊緣調整",
         "Mask \(index+1) / \(masks.count) · Tab for next · Drag edges to adjust")
     }
     return tr(
       "已遮挡 \(masks.count) 处 · Tab 逐项检查，请补充遗漏",
+      "已遮蔽 \(masks.count) 處 · Tab 逐項檢查，請補充遺漏",
       "\(masks.count) masked · Tab to review · Check for missed areas")
   }
   func reviewMask(backwards: Bool) -> Bool {
@@ -273,6 +279,7 @@ extension Editor {
     if maskTask == nil && (styleTool == .blur || styleTool == .mosaic) {
       message = tr(
         "敏感信息请使用黑色遮挡。模糊和马赛克仅改变外观。",
+        "敏感資訊請使用黑色遮蔽。模糊和馬賽克僅為視覺效果。",
         "Use solid black for sensitive data. Blur and mosaic are visual effects.")
     }
     return message
@@ -294,12 +301,13 @@ extension Editor {
   func approveReplacement(_ prompt: @MainActor (String, String, String) -> Bool) -> Bool {
     guard masked, sourcePin != nil || sourceID != nil else { return true }
     return prompt(
-      tr("永久替换原记录？", "Permanently replace the source?"),
+      tr("永久替换原记录？", "永久取代原記錄？", "Permanently replace the source?"),
       tr(
         "原记录和关联贴图将替换为已遮挡的成图。其他应用或已导出的副本不会改变。",
+        "原記錄與關聯貼圖將取代為已遮蔽的成圖。其他 App 或已匯出的副本不會變更。",
         "The source and linked pins will be replaced with the masked image. Copies already exported or in other apps stay unchanged."
       ),
-      tr("替换", "Replace"))
+      tr("替换", "取代", "Replace"))
   }
 }
 

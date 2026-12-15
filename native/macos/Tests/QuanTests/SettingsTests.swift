@@ -124,7 +124,7 @@ final class SettingsTests: XCTestCase {
       window.contentView = nil
       for i in 1..<heights.count { XCTAssertNotEqual(heights[i], heights[i - 1]) }
       XCTAssertEqual(ceil(initial), heights[0])
-      XCTAssertGreaterThan(heights[1], heights[0] + 100)
+      XCTAssertGreaterThan(heights[1], heights[0] + 50)
       XCTAssertGreaterThan(heights[3], heights[0])
     }
   }

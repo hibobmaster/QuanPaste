@@ -152,7 +152,7 @@ extension Editor {
       }
       if !session.selected.contains(id) { session.selected = [id] }
       if doubleClick && (marks[i].tool == .text || marks[i].tool == .number) {
-        if let value = askText(tr("编辑文字", "Edit text"), marks[i].text), !value.isEmpty {
+        if let value = askText(tr("编辑文字", "編輯文字", "Edit text"), marks[i].text), !value.isEmpty {
           session.checkpoint()
           marks[i].text = value
         }

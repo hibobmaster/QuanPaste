@@ -403,7 +403,7 @@ class Editor: NSView {
         }
         draft = Annotation(tool: tool, points: [start], style: style)
         if tool == .text {
-          if let text = askText(tr("文字", "Text")), !text.isEmpty {
+          if let text = askText(tr("文字", "文字", "Text")), !text.isEmpty {
             draft?.text = text
             commit()
           }
@@ -619,7 +619,7 @@ class Editor: NSView {
     app.afterSelection = nil
     if app.interactive?.request.verb == .ocr {
       app.busy = true
-      maskInfo = tr("正在识别文字…  Esc 取消", "Recognizing text…  Esc cancels")
+      maskInfo = tr("正在识别文字…  Esc 取消", "正在辨識文字…  Esc 取消", "Recognizing text…  Esc cancels")
       needsDisplay = true
       app.ocrTask = Task { @MainActor in
         do { try await app.returnImage(image) } catch {
@@ -885,13 +885,13 @@ class Editor: NSView {
     swatch.fill()
     NSColor.white.setStroke()
     NSBezierPath(rect: swatch).stroke()
-    (copied ? tr("已复制", "Copied") : coord).draw(
+    (copied ? tr("已复制", "已複製", "Copied") : coord).draw(
       at: CGPoint(x: rect.minX + 10, y: rect.minY + 47), withAttributes: attrs)
     value.draw(at: CGPoint(x: rect.minX + 30, y: rect.minY + 28), withAttributes: attrs)
     let hint =
       picker
-      ? tr("C 复制 HEX    Shift+C 复制 RGB", "C Copy HEX    Shift+C Copy RGB")
-      : tr("C 复制颜色    Shift 切换格式", "C Copy    Shift HEX / RGB")
+      ? tr("C 复制 HEX    Shift+C 复制 RGB", "C 複製 HEX    Shift+C 複製 RGB", "C Copy HEX    Shift+C Copy RGB")
+      : tr("C 复制颜色    Shift 切换格式", "C 複製顏色    Shift 切換格式", "C Copy    Shift HEX / RGB")
     let style: [NSAttributedString.Key: Any] = [
       .font: NSFont.systemFont(ofSize: 11, weight: .medium),
       .foregroundColor: NSColor(white: 0.85, alpha: 1),
@@ -908,7 +908,7 @@ class Editor: NSView {
     guard let source = session.preview(visible) else {
       NSColor.black.setFill()
       bounds.fill()
-      tr("无法渲染，请缩小图片或退出。", "Unable to render. Reduce image size or exit.").draw(
+      tr("无法渲染，请缩小图片或退出。", "無法算繪，請縮小圖片或結束。", "Unable to render. Reduce image size or exit.").draw(
         at: bounds.center, withAttributes: [.foregroundColor: NSColor.white])
       if barVisible { drawToolbar() }
       return
@@ -1017,7 +1017,7 @@ class Editor: NSView {
       tagText = hoverChoice.kind.label
       if detectedChoices.count > 1 {
         hintText =
-          "\(candidate + 1)/\(detectedChoices.count) " + tr("滚轮/Tab", "Scroll/Tab")
+          "\(candidate + 1)/\(detectedChoices.count) " + tr("滚轮/Tab", "滾輪/Tab", "Scroll/Tab")
       }
     }
 

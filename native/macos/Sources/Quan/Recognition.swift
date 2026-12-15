@@ -162,7 +162,7 @@ actor RecognitionService {
       contentRect: CGRect(x: 0, y: 0, width: 500, height: 350),
       styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
     panel.isReleasedWhenClosed = false
-    panel.title = tr("本地文字与条码识别", "Local text and barcode recognition")
+    panel.title = tr("本地文字与条码识别", "本機文字與條碼辨識", "Local text and barcode recognition")
     panel.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
     panel.delegate = self
     panel.hidesOnDeactivate = false
@@ -172,13 +172,14 @@ actor RecognitionService {
     text.isSelectable = true
     text.textContainerInset = NSSize(width: 12, height: 12)
     text.font = .systemFont(ofSize: 15)
-    text.string = tr("正在本机识别…", "Recognizing on this Mac…")
-    let copy = NSButton(title: tr("复制全部", "Copy all"), target: self, action: #selector(copyAll))
+    text.string = tr("正在本机识别…", "正在本機辨識…", "Recognizing on this Mac…")
+    let copy = NSButton(
+      title: tr("复制全部", "複製全部", "Copy all"), target: self, action: #selector(copyAll))
     copy.isEnabled = false
     let selected = NSButton(
-      title: tr("复制所选", "Copy selection"), target: self, action: #selector(copySelected))
+      title: tr("复制所选", "複製所選", "Copy selection"), target: self, action: #selector(copySelected))
     let codes = NSButton(
-      title: tr("复制条码与二维码", "Copy codes"), target: self, action: #selector(copyCodes))
+      title: tr("复制条码与二维码", "複製條碼與行動條碼", "Copy codes"), target: self, action: #selector(copyCodes))
     selected.isEnabled = false
     codes.isEnabled = false
     let buttons = NSStackView(views: [selected, codes, copy])
@@ -202,7 +203,7 @@ actor RecognitionService {
         let value = recognized.text
         codes.isEnabled = !recognized.codes.isEmpty
         selected.isEnabled = !value.isEmpty
-        text.string = value.isEmpty ? tr("未识别到内容", "No text or codes found") : value
+        text.string = value.isEmpty ? tr("未识别到内容", "未辨識到內容", "No text or codes found") : value
         copy.isEnabled = !value.isEmpty
       } catch { if !Task.isCancelled { text.string = error.localizedDescription } }
     }

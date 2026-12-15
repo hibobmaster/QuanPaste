@@ -49,6 +49,7 @@ struct Gallery: View {
   @State private var monitor: Any?
   @State private var columns = 3
   @AppStorage("history") var enabled = true
+  @AppStorage(AppLanguage.preferenceKey) var language = AppLanguage.system.rawValue
   var groups: [[Shot]] {
     var list = [[Shot]]()
     for s in shots {
@@ -58,21 +59,23 @@ struct Gallery: View {
     return list
   }
   func heading(_ date: Date?) -> String {
-    guard let date else { return tr("更早", "Earlier") }
-    if Calendar.current.isDateInToday(date) { return tr("今天", "Today") }
-    if Calendar.current.isDateInYesterday(date) { return tr("昨天", "Yesterday") }
-    return date.formatted(date: .long, time: .omitted)
+    guard let date else { return tr("更早", "更早", "Earlier") }
+    if Calendar.current.isDateInToday(date) { return tr("今天", "今天", "Today") }
+    if Calendar.current.isDateInYesterday(date) { return tr("昨天", "昨天", "Yesterday") }
+    return date.formatted(
+      Date.FormatStyle(date: .long, time: .omitted).locale(currentLanguage.locale))
   }
   var body: some View {
+    let _ = language
     VStack(spacing: 0) {
       HStack(spacing: 14) {
-        Text(tr("截图历史", "History")).font(.title2.bold())
+        Text(tr("截图历史", "截圖歷史", "History")).font(.title2.bold())
         Text(loading ? "…" : quantity(shots.count)).foregroundStyle(.secondary)
         Spacer()
         if !preview && !disableIndex {
           HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField(tr("搜索截图文字", "Search screenshot text"), text: $query)
+            TextField(tr("搜索截图文字", "搜尋截圖文字", "Search screenshot text"), text: $query)
               .textFieldStyle(.plain).focused($searchFocused)
               .onSubmit { searchFocused = false }
             if !query.isEmpty {
@@ -88,16 +91,16 @@ struct Gallery: View {
         }
         if busy { ProgressView().controlSize(.small) }
         if preview {
-          Button(tr("返回图库", "Back to grid")) { preview = false }
+          Button(tr("返回图库", "返回圖庫", "Back to grid")) { preview = false }
         } else {
           Image(systemName: "minus")
           Slider(value: $size, in: 170...400).frame(width: 125).accessibilityLabel(
-            tr("缩略图大小", "Thumbnail size"))
+            tr("缩略图大小", "縮圖大小", "Thumbnail size"))
           Image(systemName: "plus")
         }
         Menu {
-          Button(tr("刷新", "Refresh")) { revision += 1 }
-          Button(tr("清空历史记录", "Clear history"), role: .destructive) {
+          Button(tr("刷新", "重新整理", "Refresh")) { revision += 1 }
+          Button(tr("清空历史记录", "清除歷史記錄", "Clear history"), role: .destructive) {
             pending = Removal(ids: shots.map(\.id))
           }.disabled(loading || shots.isEmpty || !query.isEmpty)
         } label: {
@@ -107,8 +110,11 @@ struct Gallery: View {
       Divider()
       if !enabled {
         HStack {
-          Text(tr("已暂停记录，已有截图仍保留", "History is paused. Existing screenshots are kept."))
-          Button(tr("开启记录", "Enable history")) { enabled = true }
+          Text(
+            tr(
+              "已暂停记录，已有截图仍保留", "已暫停記錄，現有截圖仍保留",
+              "History is paused. Existing screenshots are kept."))
+          Button(tr("开启记录", "開啟記錄", "Enable history")) { enabled = true }
         }.padding(8)
       }
       if loading {
@@ -117,23 +123,28 @@ struct Gallery: View {
         ContentUnavailableView {
           Label(error, systemImage: "exclamationmark.triangle")
         } actions: {
-          Button(tr("重试", "Retry")) { revision += 1 }
+          Button(tr("重试", "重試", "Retry")) { revision += 1 }
         }
       } else if shots.isEmpty {
         ContentUnavailableView(
-          query.isEmpty ? tr("暂无截图", "No screenshots") : tr("无匹配截图", "No matches"),
+          query.isEmpty
+            ? tr("暂无截图", "尚無截圖", "No screenshots") : tr("无匹配截图", "無符合截圖", "No matches"),
           systemImage: "photo.on.rectangle",
           description: Text(
             query.isEmpty
-              ? tr("完成截图后可在这里快速复用", "Your finished captures will appear here.")
-              : tr("尝试其他关键词或检查索引进度。", "Try another term or check indexing progress.")))
+              ? tr("完成截图后可在这里快速复用", "完成截圖後可在此快速重複使用", "Your finished captures will appear here.")
+              : tr(
+                "尝试其他关键词或检查索引进度。", "請嘗試其他關鍵字或檢查索引進度。",
+                "Try another term or check indexing progress.")))
       } else if preview, let selection {
         ShotPreview(store: store, id: selection, action: { act($0, selection) }, move: move).id(
           selection)
       } else {
         grid
       }
-    }.background(Color(nsColor: .windowBackgroundColor)).confirmRemoval($pending, store: store)
+    }.background(Color(nsColor: .windowBackgroundColor))
+      .environment(\.locale, AppLanguage.resolve(selection: AppLanguage(rawValue: language) ?? .system).locale)
+      .confirmRemoval($pending, store: store)
       .task(id: query) {
         if !query.isEmpty { try? await Task.sleep(for: .milliseconds(200)) }
         if !Task.isCancelled { settledQuery = query }
@@ -350,18 +361,18 @@ struct Gallery: View {
 struct ShotActions: View {
   let action: (ShotCommand) -> Void
   var body: some View {
-    Button(tr("继续编辑", "Edit")) { action(.edit) }
-    Button(tr("识别文字与条码", "Recognize text and codes")) { action(.recognize) }
-    Button(tr("预览", "Preview")) { action(.preview) }
-    Button(tr("复制", "Copy")) { action(.copy) }
-    Button(tr("贴图", "Pin")) { action(.pin) }
+    Button(tr("继续编辑", "繼續編輯", "Edit")) { action(.edit) }
+    Button(tr("识别文字与条码", "辨識文字與條碼", "Recognize text and codes")) { action(.recognize) }
+    Button(tr("预览", "預覽", "Preview")) { action(.preview) }
+    Button(tr("复制", "複製", "Copy")) { action(.copy) }
+    Button(tr("贴图", "貼圖", "Pin")) { action(.pin) }
     Divider()
-    Button(tr("复制图片和文件", "Copy image and file")) { action(.copyFile) }
-    Button(tr("用外部应用打开", "Open in external app")) { action(.external) }
-    Button(tr("保存为默认格式", "Save in default format")) { action(.save) }
-    Button(tr("保存为 WebP", "Save as WebP")) { action(.webp) }
+    Button(tr("复制图片和文件", "複製圖片與檔案", "Copy image and file")) { action(.copyFile) }
+    Button(tr("用外部应用打开", "以外部 App 開啟", "Open in external app")) { action(.external) }
+    Button(tr("保存为默认格式", "儲存為預設格式", "Save in default format")) { action(.save) }
+    Button(tr("保存为 WebP", "儲存為 WebP", "Save as WebP")) { action(.webp) }
     Divider()
-    Button(tr("删除", "Delete"), role: .destructive) { action(.delete) }
+    Button(tr("删除", "刪除", "Delete"), role: .destructive) { action(.delete) }
   }
 }
 struct ShotTile: View {
@@ -389,7 +400,7 @@ struct ShotTile: View {
           if let image {
             Image(nsImage: image).resizable().scaledToFit()
           } else if missing {
-            Text(tr("缩略图不可用", "Preview unavailable"))
+            Text(tr("缩略图不可用", "縮圖無法使用", "Preview unavailable"))
           } else {
             ProgressView().controlSize(.small)
           }
@@ -409,12 +420,12 @@ struct ShotTile: View {
                 action(.copy)
               } label: {
                 Image(systemName: "doc.on.doc")
-              }.help(tr("复制", "Copy"))
+              }.help(tr("复制", "複製", "Copy"))
               Button {
                 action(.pin)
               } label: {
                 Image(systemName: "pin")
-              }.help(tr("贴图", "Pin"))
+              }.help(tr("贴图", "貼圖", "Pin"))
               Menu {
                 ShotActions(action: action)
               } label: {
@@ -464,7 +475,8 @@ struct ShotPreview: View {
             .onTapGesture(count: 2) { action(.preview) }
           }
         } else if failed {
-          ContentUnavailableView(tr("原图不可用", "Original unavailable"), systemImage: "photo")
+          ContentUnavailableView(
+            tr("原图不可用", "原圖無法使用", "Original unavailable"), systemImage: "photo")
         } else {
           ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -481,15 +493,15 @@ struct ShotPreview: View {
           Image(systemName: "chevron.right")
         }
         Spacer()
-        Button(fitWidth ? tr("适合窗口", "Fit image") : tr("适合宽度", "Fit width")) {
+        Button(fitWidth ? tr("适合窗口", "符合視窗", "Fit image") : tr("适合宽度", "符合寬度", "Fit width")) {
           fitWidth.toggle()
           zoom = 1
         }
         Image(systemName: "magnifyingglass")
         Slider(value: $zoom, in: 1...6).frame(width: 140)
         Spacer()
-        Button(tr("复制", "Copy")) { action(.copy) }
-        Button(tr("贴图", "Pin")) { action(.pin) }
+        Button(tr("复制", "複製", "Copy")) { action(.copy) }
+        Button(tr("贴图", "貼圖", "Pin")) { action(.pin) }
         Menu {
           ShotActions(action: action)
         } label: {

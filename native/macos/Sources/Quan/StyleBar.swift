@@ -92,8 +92,8 @@ struct StylePalette {
   dialog.informativeText = hint
   dialog.accessoryView = field
   dialog.window.initialFirstResponder = field
-  dialog.addButton(withTitle: tr("确定", "OK"))
-  dialog.addButton(withTitle: tr("取消", "Cancel")).keyEquivalent = "\u{1b}"
+  dialog.addButton(withTitle: tr("确定", "確定", "OK"))
+  dialog.addButton(withTitle: tr("取消", "取消", "Cancel")).keyEquivalent = "\u{1b}"
   dialog.window.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
   NSApp.activate(ignoringOtherApps: true)
   return dialog.runModal() == .alertFirstButtonReturn ? field.stringValue : nil
@@ -180,11 +180,11 @@ extension Editor {
       if tool == .eraser { return items }
     }
     if tool == .loupe {
-      option(tr("倍率", "Zoom"), \.magnification, [2, 3, 4, 6, 8])
+      option(tr("倍率", "倍率", "Zoom"), \.magnification, [2, 3, 4, 6, 8])
       return items
     }
     if tool.filtered {
-      option(tr("强度", "Strength"), \.strength, [2, 4, 6, 8, 12, 16, 24, 32, 48, 64])
+      option(tr("强度", "強度", "Strength"), \.strength, [2, 4, 6, 8, 12, 16, 24, 32, 48, 64])
       return items
     }
     for rgb in palette.favorites {
@@ -197,10 +197,11 @@ extension Editor {
       StyleCell(title: "+") { [weak self] menu in
         guard let self else { return }
         menu.addItem(
-          MenuCommand(tr("自定义颜色…", "Custom color…")) { [weak self] in
+          MenuCommand(tr("自定义颜色…", "自訂顏色…", "Custom color…")) { [weak self] in
             guard
               let value = askText(
-                tr("输入颜色", "Enter color"), String(format: "#%06X", current.rgb), hint: "#RRGGBB")
+                tr("输入颜色", "輸入顏色", "Enter color"), String(format: "#%06X", current.rgb),
+                hint: "#RRGGBB")
             else { return }
             let hex = value.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
             guard hex.count == 6, hex.allSatisfy(\.isHexDigit), let rgb = Int(hex, radix: 16) else {
@@ -210,32 +211,36 @@ extension Editor {
             self?.setRGB(rgb)
           })
         menu.addItem(
-          MenuCommand(tr("将当前颜色加入常用", "Add to favorites")) { [weak self] in
+          MenuCommand(tr("将当前颜色加入常用", "將目前顏色加入常用", "Add to favorites")) { [weak self] in
             self?.palette.add(current.rgb)
             self?.needsDisplay = true
           })
         menu.addItem(
-          MenuCommand(tr("重置常用颜色", "Reset favorites")) { [weak self] in
+          MenuCommand(tr("重置常用颜色", "重設常用顏色", "Reset favorites")) { [weak self] in
             self?.palette.prefs.removeObject(forKey: "palette")
             self?.needsDisplay = true
           })
         menu.addItem(
-          MenuCommand(tr("复制调色板", "Copy palette")) { [weak self] in
+          MenuCommand(tr("复制调色板", "複製調色盤", "Copy palette")) { [weak self] in
             guard let code = self?.palette.shareCode else { return }
             actionPasteboard.clearContents()
             actionPasteboard.setString(code, forType: .string)
           })
         menu.addItem(
-          MenuCommand(tr("导入调色板…", "Import palette…")) { [weak self] in
+          MenuCommand(tr("导入调色板…", "匯入調色盤…", "Import palette…")) { [weak self] in
             guard let self,
               let code = askText(
-                tr("替换常用颜色", "Replace favorites"),
+                tr("替换常用颜色", "取代常用顏色", "Replace favorites"),
                 hint: tr(
                   "粘贴 8 个不同的 #RRGGBB 色值，用空格分隔。",
+                  "貼上 8 個不同的 #RRGGBB 色碼，以空格分隔。",
                   "Paste eight unique #RRGGBB values separated by spaces."))
             else { return }
             guard self.palette.importCode(code) else {
-              alert(tr("需要 8 个不同的 #RRGGBB 色值。", "Expected eight unique #RRGGBB values."))
+              alert(
+                tr(
+                  "需要 8 个不同的 #RRGGBB 色值。", "需要 8 個不同的 #RRGGBB 色碼。",
+                  "Expected eight unique #RRGGBB values."))
               return
             }
             self.needsDisplay = true
@@ -255,38 +260,41 @@ extension Editor {
       })
     if tool == .text || tool == .number {
       option(
-        tr("字号", "Size"), \.fontSize, [10, 12, 14, 16, 18, 20, 24, 28, 32, 40, 48, 64, 80, 96])
+        tr("字号", "字級", "Size"), \.fontSize, [10, 12, 14, 16, 18, 20, 24, 28, 32, 40, 48, 64, 80, 96])
     } else if current.region(for: tool) == .standard {
       items += tipCells()
-      option(tr("粗细", "Width"), \.width, [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 24, 32])
+      option(tr("粗细", "粗細", "Width"), \.width, [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 24, 32])
     }
-    option(tr("不透明度", "Opacity %"), \.opacity, Array(stride(from: 10, through: 100, by: 10)), 100)
+    option(
+      tr("不透明度", "不透明度", "Opacity %"), \.opacity, Array(stride(from: 10, through: 100, by: 10)),
+      100)
     if tool.shape {
       items.append(
-        StyleCell(title: current.filled ? tr("实心", "Solid") : tr("空心", "Outline")) {
+        StyleCell(title: current.filled ? tr("实心", "實心", "Solid") : tr("空心", "空心", "Outline")) {
           [weak self] _ in self?.updateStyle { $0.filled.toggle() }
         })
     }
-    if tool == .rounded { option(tr("圆角", "Radius"), \.radius, [2, 4, 8, 10, 16, 24, 32, 64]) }
+    if tool == .rounded { option(tr("圆角", "圓角", "Radius"), \.radius, [2, 4, 8, 10, 16, 24, 32, 64]) }
     if tool == .text {
       items.append(
-        StyleCell(title: tr("文字样式 ▾", "Text style ▾")) { [weak self] menu in
+        StyleCell(title: tr("文字样式 ▾", "文字樣式 ▾", "Text style ▾")) { [weak self] menu in
           for name in ["", "Helvetica", "Menlo", "Georgia", "PingFangSC-Regular", "STSong"] {
             menu.addItem(
               MenuCommand(
-                name.isEmpty ? tr("系统粗体", "System bold") : name, checked: current.fontName == name
+                name.isEmpty ? tr("系统粗体", "系統粗體", "System bold") : name,
+                checked: current.fontName == name
               ) {
                 self?.updateStyle { $0.fontName = name }
               })
           }
           menu.addItem(.separator())
           menu.addItem(
-            MenuCommand(tr("背景填充", "Fill background"), checked: current.background) {
+            MenuCommand(tr("背景填充", "背景填滿", "Fill background"), checked: current.background) {
               self?.updateStyle { $0.background.toggle() }
             })
           for (title, key) in [
-            (tr("背景色", "Background"), \AnnotationStyle.backgroundRGB),
-            (tr("描边色", "Outline"), \AnnotationStyle.outlineRGB),
+            (tr("背景色", "背景色", "Background"), \AnnotationStyle.backgroundRGB),
+            (tr("描边色", "外框色", "Outline"), \AnnotationStyle.outlineRGB),
           ] {
             menu.addItem(
               MenuCommand(title + "…") {
@@ -304,11 +312,12 @@ extension Editor {
               })
           }
         })
-      option(tr("描边", "Stroke"), \.outline, [0, 1, 2, 3, 4, 6, 8])
+      option(tr("描边", "外框", "Stroke"), \.outline, [0, 1, 2, 3, 4, 6, 8])
     } else if tool == .number {
       items.append(
-        StyleCell(title: tr("起始序号", "Start") + " \(nextNumber)") { [weak self] _ in
-          guard let self, let input = askText(tr("起始序号", "First number"), String(nextNumber)),
+        StyleCell(title: tr("起始序号", "起始序號", "Start") + " \(nextNumber)") { [weak self] _ in
+          guard let self,
+            let input = askText(tr("起始序号", "起始序號", "First number"), String(nextNumber)),
             let n = Int(input), (0...9999).contains(n)
           else { return }
           nextNumber = n
@@ -495,7 +504,7 @@ extension Editor {
       }
     }
     cells.append(
-      StyleCell(title: tr("笔尖 ▾", "Tips ▾")) { [weak self] menu in
+      StyleCell(title: tr("笔尖 ▾", "筆尖 ▾", "Tips ▾")) { [weak self] menu in
         for n in 1...5 {
           menu.addItem(
             MenuCommand(String(n), checked: n == tips.widths.count) {

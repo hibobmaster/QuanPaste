@@ -86,7 +86,7 @@ struct IndexProgress: Equatable {
   var done = 0
   var failed = 0
   var label: String {
-    let suffix = failed == 0 ? "" : tr(" · 失败 \(failed)", " · \(failed) failed")
+    let suffix = failed == 0 ? "" : tr(" · 失败 \(failed)", " · 失敗 \(failed)", " · \(failed) failed")
     return "OCR  \(done)/\(total)" + suffix
   }
 }
@@ -262,12 +262,16 @@ struct IndexSettings: View {
   @AppStorage("disableIndex") var disabled = false
   var body: some View {
     VStack(spacing: 5) {
-      SettingsControl(tr("本地全文搜索", "Local text search")) {
+      SettingsControl(tr("本地全文搜索", "本機全文搜尋", "Local text search")) {
         if !disabled {
           Text(index.progress.label).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
           Menu {
-            Button(tr("重试失败项", "Retry failed")) { index.configure(enabled: true, retry: true) }
-            Button(tr("重建索引", "Rebuild index")) { index.configure(enabled: true, rebuild: true) }
+            Button(tr("重试失败项", "重試失敗項目", "Retry failed")) {
+              index.configure(enabled: true, retry: true)
+            }
+            Button(tr("重建索引", "重建索引", "Rebuild index")) {
+              index.configure(enabled: true, rebuild: true)
+            }
           } label: {
             Image(systemName: "ellipsis.circle")
           }.fixedSize().menuStyle(.borderlessButton)
@@ -286,6 +290,7 @@ struct IndexSettings: View {
         index.error
           ?? tr(
             "OCR 文字在本机未加密保存。关闭搜索将清除索引。",
+            "OCR 文字在本機未加密儲存。關閉搜尋將清除索引。",
             "OCR text is stored locally without encryption. Turning search off clears the index.")
       ).settingsNote()
     }

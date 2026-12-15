@@ -96,9 +96,10 @@ extension Pin {
   }
   func cardMenu(_ parent: NSMenu) {
     guard let card else { return }
-    let menu = parent.group(tr("颜色卡片", "Color card"))
-    menu.command(tr("修改颜色…", "Edit color…")) { [weak self] in
-      guard let self, let value = askText(tr("颜色", "Color"), String(format: "#%06X", card)) else {
+    let menu = parent.group(tr("颜色卡片", "色票", "Color card"))
+    menu.command(tr("修改颜色…", "修改顏色…", "Edit color…")) { [weak self] in
+      guard let self, let value = askText(tr("颜色", "顏色", "Color"), String(format: "#%06X", card))
+      else {
         return
       }
       let hex = value.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
@@ -111,7 +112,7 @@ extension Pin {
     }
     for mode: Int32 in [0, 1, 2] {
       let text = Rules.shared.color(rgb: Int32(card), mode: mode)
-      menu.command(tr("显示并复制 ", "Show and copy ") + text) { [weak self] in
+      menu.command(tr("显示并复制 ", "顯示並複製 ", "Show and copy ") + text) { [weak self] in
         self?.image = Pin.swatch(card, format: mode)
         actionPasteboard.clearContents()
         actionPasteboard.setString(text, forType: .string)

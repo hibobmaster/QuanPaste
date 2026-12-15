@@ -57,7 +57,7 @@ extension Editor {
     let size = title.size(withAttributes: attrs)
     title.draw(
       at: CGPoint(x: area.minX, y: floor(area.midY - size.height / 2)), withAttributes: attrs)
-    let hint = maskMessage ?? tr("滚动查看 · ⌘ 滚轮缩放", "Scroll to pan · ⌘ Scroll to zoom")
+    let hint = maskMessage ?? tr("滚动查看 · ⌘ 滚轮缩放", "捲動檢視 · ⌘ 滾輪縮放", "Scroll to pan · ⌘ Scroll to zoom")
     let paragraph = NSMutableParagraphStyle()
     paragraph.alignment = .right
     paragraph.lineBreakMode = .byTruncatingTail

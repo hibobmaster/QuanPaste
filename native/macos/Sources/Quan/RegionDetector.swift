@@ -135,16 +135,16 @@ struct DetectedChoice: Equatable {
 
     var label: String {
       switch self {
-      case .window: return tr("窗口", "Window")
-      case .floating: return tr("浮窗", "Panel")
-      case .menuBar: return tr("菜单栏", "Menu Bar")
-      case .widget: return tr("小组件", "Widget")
-      case .scrollArea: return tr("滚动区域", "Scroll Area")
-      case .region: return tr("区域", "Region")
-      case .element: return tr("元素", "Element")
-      case .visual: return tr("识别框", "Box")
-      case .behindWindow: return tr("下层窗口", "Behind")
-      case .screen: return tr("全屏", "Screen")
+      case .window: return tr("窗口", "視窗", "Window")
+      case .floating: return tr("浮窗", "浮動視窗", "Panel")
+      case .menuBar: return tr("菜单栏", "選單列", "Menu Bar")
+      case .widget: return tr("小组件", "小工具", "Widget")
+      case .scrollArea: return tr("滚动区域", "捲動區域", "Scroll Area")
+      case .region: return tr("区域", "區域", "Region")
+      case .element: return tr("元素", "元素", "Element")
+      case .visual: return tr("识别框", "辨識框", "Box")
+      case .behindWindow: return tr("下层窗口", "下層視窗", "Behind")
+      case .screen: return tr("全屏", "全螢幕", "Screen")
       }
     }
   }

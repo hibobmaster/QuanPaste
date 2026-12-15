@@ -348,19 +348,22 @@ extension Agent {
   }
   @MainActor func captureMenu() -> NSMenuItem {
     let root = NSMenuItem()
-    root.title = tr("更多截图", "More capture modes")
+    root.title = tr("更多截图", "更多截圖", "More capture modes")
     let m = NSMenu()
     m.addItem(
-      MenuCommand(tr("重复上次选区", "Repeat last region")) { [weak self] in self?.begin(.previous) })
+      MenuCommand(tr("重复上次选区", "重複上次選取範圍", "Repeat last region")) { [weak self] in
+        self?.begin(.previous)
+      })
     m.addItem(
-      MenuCommand(tr("活动窗口", "Active window")) { [weak self] in
+      MenuCommand(tr("活动窗口", "使用中視窗", "Active window")) { [weak self] in
         if let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier {
           self?.begin(.active(pid))
         }
       })
     m.addItem(
-      MenuCommand(tr("自定义尺寸…", "Custom dimensions…")) { [weak self] in
-        guard let value = askText(tr("截图宽高（像素）", "Capture size in pixels"), "800 × 600") else {
+      MenuCommand(tr("自定义尺寸…", "自訂尺寸…", "Custom dimensions…")) { [weak self] in
+        guard let value = askText(tr("截图宽高（像素）", "截圖寬高（像素）", "Capture size in pixels"), "800 × 600")
+        else {
           return
         }
         guard let size = CaptureRegion.size(value) else {
@@ -370,27 +373,28 @@ extension Agent {
         self?.begin(.sized(size))
       })
     let delayed = NSMenuItem()
-    delayed.title = tr("延时截图", "Delayed capture")
+    delayed.title = tr("延时截图", "延時截圖", "Delayed capture")
     let delay = NSMenu()
     for seconds in [3, 5, 10, 0] {
       delay.addItem(
-        MenuCommand(seconds == 0 ? tr("自定义…", "Custom…") : "\(seconds) s") { [weak self] in
+        MenuCommand(seconds == 0 ? tr("自定义…", "自訂…", "Custom…") : "\(seconds) s") { [weak self] in
           guard let self, !busy, panels.isEmpty else { return }
           let n =
             seconds > 0
-            ? seconds : (Int(askText(tr("延时秒数（1–300）", "Seconds (1–300)"), "5") ?? "") ?? 0)
+            ? seconds
+            : (Int(askText(tr("延时秒数（1–300）", "延時秒數（1–300）", "Seconds (1–300)"), "5") ?? "") ?? 0)
           guard (1...300).contains(n) else { return }
           captureSession.schedule(n, status: status) { [weak self] in self?.begin() }
         })
     }
     delay.addItem(
-      MenuCommand(tr("取消倒计时", "Cancel countdown")) { [weak self] in
+      MenuCommand(tr("取消倒计时", "取消倒數計時", "Cancel countdown")) { [weak self] in
         self?.captureSession.cancel(self?.status)
       })
     delayed.submenu = delay
     m.addItem(delayed)
     let cursor = MenuCommand(
-      tr("包含鼠标指针", "Include pointer"), checked: defaults.bool(forKey: "includeCursor")
+      tr("包含鼠标指针", "包含滑鼠游標", "Include pointer"), checked: defaults.bool(forKey: "includeCursor")
     ) {}
     cursor.target = self
     cursor.action = #selector(toggleCursor(_:))
@@ -419,7 +423,7 @@ extension Editor {
   func regionMenu() {
     let menu = NSMenu()
     menu.addItem(
-      MenuCommand(tr("输入宽高…", "Dimensions…")) { [weak self] in
+      MenuCommand(tr("输入宽高…", "輸入寬高…", "Dimensions…")) { [weak self] in
         guard let self, let r = selection,
           let value = askText(
             logicalUnits ? "W × H  (pt)" : "W × H  (px)",
@@ -438,13 +442,15 @@ extension Editor {
         needsDisplay = true
       })
     menu.addItem(
-      MenuCommand(tr("使用逻辑点 (pt)", "Use points (pt)"), checked: logicalUnits) { [weak self] in
+      MenuCommand(tr("使用逻辑点 (pt)", "使用邏輯點 (pt)", "Use points (pt)"), checked: logicalUnits) {
+        [weak self] in
         self?.logicalUnits.toggle()
         self?.needsDisplay = true
       })
     menu.addItem(.separator())
     let options: [(String, CGFloat?)] = [
-      (tr("自由比例", "Free"), nil), (tr("原图比例", "Original"), full.width / full.height), ("1:1", 1),
+      (tr("自由比例", "自由比例", "Free"), nil),
+      (tr("原图比例", "原圖比例", "Original"), full.width / full.height), ("1:1", 1),
       ("4:3", 4.0 / 3), ("16:9", 16.0 / 9),
     ]
     for (name, ratio) in options {
@@ -452,8 +458,8 @@ extension Editor {
         MenuCommand(name, checked: ratio == aspect) { [weak self] in self?.chooseRatio(ratio) })
     }
     menu.addItem(
-      MenuCommand(tr("自定义比例…", "Custom ratio…")) { [weak self] in
-        guard let value = askText(tr("比例", "Aspect ratio"), "3:2"),
+      MenuCommand(tr("自定义比例…", "自訂比例…", "Custom ratio…")) { [weak self] in
+        guard let value = askText(tr("比例", "比例", "Aspect ratio"), "3:2"),
           let size = CaptureRegion.size(value)
         else { return }
         self?.chooseRatio(size.width / size.height)
@@ -465,10 +471,11 @@ extension Editor {
     }
     menu.addItem(.separator())
     menu.addItem(
-      MenuCommand(tr("圆角与白边（像素）…", "Corner radius and white border (pixels)…")) { [weak self] in
+      MenuCommand(tr("圆角与白边（像素）…", "圓角與白邊（像素）…", "Corner radius and white border (pixels)…")) {
+        [weak self] in
         guard let self,
           let input = askText(
-            tr("圆角，白边", "Radius, border"), "\(frameStyle.radius), \(frameStyle.border)")
+            tr("圆角，白边", "圓角，白邊", "Radius, border"), "\(frameStyle.radius), \(frameStyle.border)")
         else { return }
         let parts = input.split(separator: ",").compactMap {
           Int($0.trimmingCharacters(in: .whitespaces))
@@ -481,13 +488,14 @@ extension Editor {
         frameStyle.border = parts[1]
       })
     menu.addItem(
-      MenuCommand(tr("阴影", "Shadow"), checked: frameStyle.shadow) { [weak self] in
+      MenuCommand(tr("阴影", "陰影", "Shadow"), checked: frameStyle.shadow) { [weak self] in
         self?.frameStyle.shadow.toggle()
       })
     if displayID != nil {
       menu.addItem(.separator())
       menu.addItem(
-        MenuCommand(tr("刷新画面  F5（按住连续刷新）", "Refresh  F5 (hold to repeat)")) { [weak self] in
+        MenuCommand(tr("刷新画面  F5（按住连续刷新）", "重新整理畫面  F5（按住連續更新）", "Refresh  F5 (hold to repeat)")) {
+          [weak self] in
           self?.refreshScreen()
         })
     }

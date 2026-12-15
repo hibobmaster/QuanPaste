@@ -16,9 +16,11 @@ for path in "$@"; do
     for intent in CaptureIntent ColorIntent PinImageIntent TextIntent; do
       grep -q "$intent" "$path/Contents/Resources/Metadata.appintents/extract.actionsdata"
     done
-    strings="$path/Contents/Resources/zh-Hans.lproj/Localizable.strings"
-    for key in "Capture with QuanPaste" "Pin an image with QuanPaste" "Pick a color with QuanPaste" "Recognize text with QuanPaste" "Image"; do
-      [[ -n $(plutil -extract "$key" raw "$strings") ]]
+    for lang in zh-Hans zh-Hant; do
+      strings="$path/Contents/Resources/$lang.lproj/Localizable.strings"
+      for key in "Capture with QuanPaste" "Pin an image with QuanPaste" "Pick a color with QuanPaste" "Recognize text with QuanPaste" "Image"; do
+        [[ -n $(plutil -extract "$key" raw "$strings") ]]
+      done
     done
     [[ $(lipo -archs "$bin") == arm64 ]]
     [[ $(xcrun vtool -show-build "$bin" | awk '/minos/ {print $2}') == 14.0 ]]

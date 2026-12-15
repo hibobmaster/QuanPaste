@@ -31,16 +31,18 @@ cat >"$app/Contents/Info.plist" <<PLIST
 <key>CFBundleVersion</key><string>$QUANPASTE_BUILD</string>
 <key>CFBundleShortVersionString</key><string>$QUANPASTE_VERSION</string>
 <key>CFBundleDevelopmentRegion</key><string>en</string>
-<key>CFBundleLocalizations</key><array><string>en</string><string>zh-Hans</string></array>
+<key>CFBundleLocalizations</key><array><string>en</string><string>zh-Hans</string><string>zh-Hant</string></array>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
 bash packaging/macos/intents.sh "$app/Contents/Resources" "$bin"
-mkdir -p "$app/Contents/Resources/zh-Hans.lproj"
-plutil -convert binary1 -o "$app/Contents/Resources/zh-Hans.lproj/Localizable.strings" \
-  packaging/macos/zh-Hans.lproj/Localizable.strings
+for lang in zh-Hans zh-Hant; do
+  mkdir -p "$app/Contents/Resources/$lang.lproj"
+  plutil -convert binary1 -o "$app/Contents/Resources/$lang.lproj/Localizable.strings" \
+    "packaging/macos/$lang.lproj/Localizable.strings"
+done
 bash packaging/macos/icons.sh "$app"
 bash packaging/macos/check.sh "$app"
 if [[ "$mode" == development ]]; then

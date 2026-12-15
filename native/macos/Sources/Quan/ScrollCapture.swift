@@ -553,7 +553,7 @@ private final class NonKeyPanel: Panel {
   }
 
   var manualHint: String {
-    tr("请在选区内向下滚动，支持连续滚动", "Scroll down smoothly in the selected area")
+    tr("请在选区内向下滚动，支持连续滚动", "請在選取範圍內向下捲動，支援連續捲動", "Scroll down smoothly in the selected area")
   }
 
   var heightRatioLabel: String? {
@@ -603,7 +603,7 @@ private final class NonKeyPanel: Panel {
     if paused {
       start()
     } else {
-      pause(tr("已暂停，按空格或点击继续", "Paused. Press Space or click Resume."))
+      pause(tr("已暂停，按空格或点击继续", "已暫停，按空白鍵或點按繼續", "Paused. Press Space or click Resume."))
     }
   }
 
@@ -626,7 +626,7 @@ private final class NonKeyPanel: Panel {
     run.automatic = false
     updateBorderColor()
     start()
-    hint = tr("检测到手动滚动，已切换为手动模式", "Manual scroll detected. Switched to manual.")
+    hint = tr("检测到手动滚动，已切换为手动模式", "偵測到手動捲動，已切換為手動模式", "Manual scroll detected. Switched to manual.")
   }
 
   private func logFocusDiagnostic(_ reason: String) {
@@ -717,13 +717,13 @@ private final class NonKeyPanel: Panel {
     paused = false
     warning = false
     updateBorderColor()
-    hint = automatic ? tr("准备自动滚动", "Preparing to scroll") : manualHint
+    hint = automatic ? tr("准备自动滚动", "準備自動捲動", "Preparing to scroll") : manualHint
     run = ScrollRun(automatic: automatic, accepted: max(0, frameCount - 1))
     task = Task { @MainActor in
       do {
         await activateTargetIfRequested()
         try Task.checkCancellation()
-        hint = automatic ? tr("准备自动滚动", "Preparing to scroll") : manualHint
+        hint = automatic ? tr("准备自动滚动", "準備自動捲動", "Preparing to scroll") : manualHint
         let content = try await SCShareableContent.excludingDesktopWindows(
           false, onScreenWindowsOnly: true)
         if !ready {
@@ -741,16 +741,16 @@ private final class NonKeyPanel: Panel {
             guard try await sendStep(step) else {
               automatic = false
               run.automatic = false
-              hint = tr("请切换到目标窗口并手动滚动", "Focus the target and scroll manually")
+              hint = tr("请切换到目标窗口并手动滚动", "請切換至目標視窗並手動捲動", "Focus the target and scroll manually")
               continue
             }
-            hint = tr("自动向下滚动中…", "Scrolling down…")
+            hint = tr("自动向下滚动中…", "自動向下捲動中…", "Scrolling down…")
             try await Task.sleep(for: .milliseconds(220))
             let frame = try await settledFrame(content)
             try Task.checkCancellation()
             if !(try await isTargetAvailable()) {
               automatic = false
-              pause(tr("目标已失去焦点，请恢复窗口后继续", "Target lost focus. Refocus it to resume."))
+              pause(tr("目标已失去焦点，请恢复窗口后继续", "目標已失去焦點，請恢復視窗後繼續", "Target lost focus. Refocus it to resume."))
               return
             }
             let expectedPixels = Int((CGFloat(step) * scale).rounded())
@@ -765,7 +765,7 @@ private final class NonKeyPanel: Panel {
               try Task.checkCancellation()
               if !(try await isTargetAvailable()) {
                 automatic = false
-                pause(tr("目标已失去焦点，请恢复窗口后继续", "Target lost focus. Refocus it to resume."))
+                pause(tr("目标已失去焦点，请恢复窗口后继续", "目標已失去焦點，請恢復視窗後繼續", "Target lost focus. Refocus it to resume."))
                 return
               }
               outcome = await assembler.append(retryFrame, hintShift: expectedPixels)
@@ -780,13 +780,13 @@ private final class NonKeyPanel: Panel {
             {
               recoveredThisStep = true
               settleRetries = 0
-              hint = tr("步长偏大，正在自动微调…", "Step too large, auto-adjusting…")
+              hint = tr("步长偏大，正在自动微调…", "步幅偏大，正在自動微調…", "Step too large, auto-adjusting…")
               try await Task.sleep(for: .milliseconds(240))
               let recoveredFrame = try await settledFrame(content)
               try Task.checkCancellation()
               if !(try await isTargetAvailable()) {
                 automatic = false
-                pause(tr("目标已失去焦点，请恢复窗口后继续", "Target lost focus. Refocus it to resume."))
+                pause(tr("目标已失去焦点，请恢复窗口后继续", "目標已失去焦點，請恢復視窗後繼續", "Target lost focus. Refocus it to resume."))
                 return
               }
               outcome = await assembler.append(
@@ -817,11 +817,11 @@ private final class NonKeyPanel: Panel {
             case .wait: break
             case .manual:
               automatic = false
-              hint = tr("没有位移，请手动滚动", "No movement. Scroll manually.")
+              hint = tr("没有位移，请手动滚动", "沒有位移，請手動捲動", "No movement. Scroll manually.")
             case .pause:
               scrollLog.notice("auto_pause_no_overlap step=\(step) accepted=\(self.run.accepted) rect=\(String(describing: self.rect), privacy: .public)")
               automatic = false
-              pause(tr("未能对齐，请向回滚动一些再继续", "No overlap. Scroll back slightly, then resume."))
+              pause(tr("未能对齐，请向回滚动一些再继续", "未能對齊，請往回捲動一點再繼續", "No overlap. Scroll back slightly, then resume."))
               return
             case .limit:
               finish(limit: true)
@@ -850,13 +850,14 @@ private final class NonKeyPanel: Panel {
             case .backward:
               _ = run.consume(.backward)
               if !warning {
-                hint = tr("检测到向上滚动，请继续向下滚动", "Scrolled up. Continue scrolling down.")
+                hint = tr("检测到向上滚动，请继续向下滚动", "偵測到向上捲動，請繼續向下捲動", "Scrolled up. Continue scrolling down.")
               }
             case .uncertain:
               warning = true
               updateBorderColor()
               hint = tr(
                 "滚动过快未能对齐，缓慢回滚一点即可自动衔接",
+                "捲動過快未能對齊，緩慢回捲一點即可自動銜接",
                 "No overlap. Scroll back slightly to reconnect.")
             case .limit:
               finish(limit: true)
@@ -868,7 +869,7 @@ private final class NonKeyPanel: Panel {
         guard !Task.isCancelled else { return }
         scrollLog.notice("scroll_loop_error: \(error.localizedDescription, privacy: .public)")
         logFocusDiagnostic("scroll_loop_error")
-        pause(tr("目标窗口已改变或采集失败，请恢复后重试", "Restore the target window and retry."))
+        pause(tr("目标窗口已改变或采集失败，请恢复后重试", "目標視窗已變更或擷取失敗，請恢復後重試", "Restore the target window and retry."))
       }
     }
   }
@@ -916,7 +917,7 @@ private final class NonKeyPanel: Panel {
   }
 
   func undo() {
-    pause(tr("已暂停，回滚页面后继续", "Paused. Scroll back before resuming."))
+    pause(tr("已暂停，回滚页面后继续", "已暫停，回捲頁面後繼續", "Paused. Scroll back before resuming."))
     task = Task {
       await assembler.undo()
       await update()
@@ -948,10 +949,12 @@ private final class NonKeyPanel: Panel {
       close(preserveRequest: true)
       guard let result else {
         app.complete(CommandReply(error: CommandFailure.failed))
-        alert(tr("拼接失败", "Stitching failed"))
+        alert(tr("拼接失败", "拼接失敗", "Stitching failed"))
         return
       }
-      if limit { alert(tr("达到尺寸上限，保留已拼接部分。", "Size limit reached. Keeping accepted frames.")) }
+      if limit {
+        alert(tr("达到尺寸上限，保留已拼接部分。", "已達尺寸上限，保留已拼接部分。", "Size limit reached. Keeping accepted frames."))
+      }
       if quickCopy {
         let cropped: CGImage
         if let sel = contentSelection,
@@ -1007,9 +1010,10 @@ struct ScrollControls: View {
   }
 
   private var statusTitle: String {
-    if model.paused { return tr("已暂停", "Paused") }
-    if model.warning { return tr("请回滚对齐", "Scroll back") }
-    return model.automatic ? tr("自动滚动中", "Auto-scrolling") : tr("手动滚动中", "Manual scroll")
+    if model.paused { return tr("已暂停", "已暫停", "Paused") }
+    if model.warning { return tr("请回滚对齐", "請回捲對齊", "Scroll back") }
+    return model.automatic
+      ? tr("自动滚动中", "自動捲動中", "Auto-scrolling") : tr("手动滚动中", "手動捲動中", "Manual scroll")
   }
 
   var body: some View {
@@ -1026,7 +1030,7 @@ struct ScrollControls: View {
               .font(.system(size: 13, weight: .semibold))
               .lineLimit(1)
           }
-          Text(model.info.isEmpty ? tr("准备中…", "Preparing…") : model.info)
+          Text(model.info.isEmpty ? tr("准备中…", "準備中…", "Preparing…") : model.info)
             .font(.system(size: 10.5).monospacedDigit())
             .foregroundStyle(.secondary)
             .lineLimit(1)
@@ -1042,7 +1046,9 @@ struct ScrollControls: View {
             .background(Color.primary.opacity(0.06), in: Circle())
         }
         .buttonStyle(.plain)
-        .help(model.collapsed ? tr("展开实时预览", "Show preview") : tr("收起预览", "Hide preview"))
+        .help(
+          model.collapsed
+            ? tr("展开实时预览", "展開即時預覽", "Show preview") : tr("收起预览", "收合預覽", "Hide preview"))
       }
 
       // Collapsible live tail preview with height ratio badge
@@ -1060,7 +1066,7 @@ struct ScrollControls: View {
           } else {
             VStack(spacing: 6) {
               ProgressView().controlSize(.small)
-              Text(tr("正在采集首帧…", "Capturing…"))
+              Text(tr("正在采集首帧…", "正在擷取首幀…", "Capturing…"))
                 .font(.caption2)
                 .foregroundStyle(.secondary)
             }
@@ -1096,10 +1102,10 @@ struct ScrollControls: View {
       // Mode switcher ([ Auto | Manual ]) + Pause/Resume + Undo
       HStack(spacing: 6) {
         HStack(spacing: 2) {
-          modePill(tr("自动", "Auto"), active: model.automatic) {
+          modePill(tr("自动", "自動", "Auto"), active: model.automatic) {
             model.setAutomatic(true)
           }
-          modePill(tr("手动", "Manual"), active: !model.automatic) {
+          modePill(tr("手动", "手動", "Manual"), active: !model.automatic) {
             model.setAutomatic(false)
           }
         }
@@ -1111,7 +1117,8 @@ struct ScrollControls: View {
         iconActionButton(
           systemName: model.paused ? "play.fill" : "pause.fill",
           help: model.paused
-            ? tr("继续（空格）", "Resume (Space)") : tr("暂停（空格）", "Pause (Space)")
+            ? tr("继续（空格）", "繼續（空白鍵）", "Resume (Space)")
+            : tr("暂停（空格）", "暫停（空白鍵）", "Pause (Space)")
         ) {
           model.togglePause()
         }
@@ -1133,19 +1140,19 @@ struct ScrollControls: View {
         .buttonStyle(.plain)
         .opacity(model.canUndo ? 1 : 0.38)
         .disabled(!model.canUndo)
-        .help(tr("撤销上一帧（⌘Z，最多 8 步）", "Undo last frame (⌘Z, up to 8)"))
+        .help(tr("撤销上一帧（⌘Z，最多 8 步）", "復原上一幀（⌘Z，最多 8 步）", "Undo last frame (⌘Z, up to 8)"))
       }
 
       Divider().opacity(0.5)
 
       // Primary actions: Cancel, Quick Copy, Finish
       HStack(spacing: 6) {
-        Button(tr("取消", "Cancel")) {
+        Button(tr("取消", "取消", "Cancel")) {
           model.close()
         }
         .buttonStyle(.bordered)
         .controlSize(.regular)
-        .help(tr("取消滚动截图（Esc）", "Cancel (Esc)"))
+        .help(tr("取消滚动截图（Esc）", "取消捲動截圖（Esc）", "Cancel (Esc)"))
 
         Button {
           model.finish(quickCopy: true)
@@ -1157,21 +1164,21 @@ struct ScrollControls: View {
         .buttonStyle(.bordered)
         .controlSize(.regular)
         .disabled(!model.ready)
-        .help(tr("直接复制到剪贴板", "Copy directly to clipboard"))
+        .help(tr("直接复制到剪贴板", "直接複製至剪貼簿", "Copy directly to clipboard"))
 
         Button {
           model.finish()
         } label: {
-          Text(tr("完成", "Done"))
+          Text(tr("完成", "完成", "Done"))
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderedProminent)
         .controlSize(.regular)
         .disabled(!model.ready)
-        .help(tr("完成并进入编辑（回车）", "Finish and edit (Return)"))
+        .help(tr("完成并进入编辑（回车）", "完成並進入編輯（Return）", "Finish and edit (Return)"))
       }
 
-      Text(tr("空格 暂停 · ⏎ 完成 · Esc 取消", "Space Pause · ⏎ Done · Esc Cancel"))
+      Text(tr("空格 暂停 · ⏎ 完成 · Esc 取消", "空白鍵 暫停 · ⏎ 完成 · Esc 取消", "Space Pause · ⏎ Done · Esc Cancel"))
         .font(.system(size: 10))
         .foregroundStyle(.tertiary)
         .lineLimit(1)
@@ -1227,16 +1234,22 @@ extension Editor {
     guard let id = displayID, let display = NSScreen.screens.first(where: { $0.displayID == id }),
       let rect = selection?.integral.intersection(full), rect.width >= 64, rect.height >= 80
     else {
-      alert(tr("请先在屏幕上选择至少 64 × 80 像素的窗口内容。", "Select at least 64 × 80 pixels of window content."))
+      alert(
+        tr(
+          "请先在屏幕上选择至少 64 × 80 像素的窗口内容。", "請先在螢幕上選取至少 64 × 80 像素的視窗內容。",
+          "Select at least 64 × 80 pixels of window content."))
       return
     }
     guard marks.isEmpty, board == .original else {
-      alert(tr("请在添加标注前启动滚动截图。", "Start scrolling before adding annotations."))
+      alert(tr("请在添加标注前启动滚动截图。", "請在加入標註前啟動捲動截圖。", "Start scrolling before adding annotations."))
       return
     }
     let model = ScrollController(display: display, rect: rect)
     guard model.target != nil else {
-      alert(tr("未找到可滚动窗口，请框选目标窗口内部的内容。", "No target window found. Select content inside a window."))
+      alert(
+        tr(
+          "未找到可滚动窗口，请框选目标窗口内部的内容。", "找不到可捲動的視窗，請框選目標視窗內部的內容。",
+          "No target window found. Select content inside a window."))
       return
     }
     // If QuanPaste was activated (e.g. via mouse-clicking the menu bar or overflow menu)

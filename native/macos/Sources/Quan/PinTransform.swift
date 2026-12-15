@@ -6,9 +6,9 @@ struct PinTransform: Codable, Equatable {
     case normal, gray, invert
     var label: String {
       switch self {
-      case .normal: return tr("原色", "Original")
-      case .gray: return tr("灰度", "Grayscale")
-      case .invert: return tr("反色", "Invert")
+      case .normal: return tr("原色", "原色", "Original")
+      case .gray: return tr("灰度", "灰階", "Grayscale")
+      case .invert: return tr("反色", "反相", "Invert")
       }
     }
   }
@@ -16,10 +16,10 @@ struct PinTransform: Codable, Equatable {
     case transparent, checker, dark, light
     var label: String {
       switch self {
-      case .transparent: return tr("透明", "Transparent")
-      case .checker: return tr("棋盘格", "Checkerboard")
-      case .dark: return tr("深色", "Dark")
-      case .light: return tr("浅色", "Light")
+      case .transparent: return tr("透明", "透明", "Transparent")
+      case .checker: return tr("棋盘格", "棋盤格", "Checkerboard")
+      case .dark: return tr("深色", "深色", "Dark")
+      case .light: return tr("浅色", "淺色", "Light")
       }
     }
     func fill(_ rect: CGRect) {
@@ -195,11 +195,12 @@ extension Pin {
     }
   }
   func appearanceMenu(_ m: NSMenu) {
-    let size = m.group(tr("尺寸与缩略图", "Size and thumbnail"))
-    size.command(tr("恢复原始大小", "Restore size")) { [weak self] in self?.restoreSize() }
-    size.command(tr("设置尺寸或缩放…", "Set size or scale…")) { [weak self] in
+    let size = m.group(tr("尺寸与缩略图", "尺寸與縮圖", "Size and thumbnail"))
+    size.command(tr("恢复原始大小", "恢復原始大小", "Restore size")) { [weak self] in self?.restoreSize() }
+    size.command(tr("设置尺寸或缩放…", "設定尺寸或縮放…", "Set size or scale…")) { [weak self] in
       guard let self,
-        let input = askText(tr("输入尺寸或百分比", "Size or percentage"), "100%", hint: "800 × 600  /  50%")
+        let input = askText(
+          tr("输入尺寸或百分比", "輸入尺寸或百分比", "Size or percentage"), "100%", hint: "800 × 600  /  50%")
       else { return }
       guard let result = PinTransform.size(input, relativeTo: originalSize) else {
         NSSound.beep()
@@ -207,27 +208,29 @@ extension Pin {
       }
       resize(result)
     }
-    size.command(tr("缩略图（160 pt）", "Thumbnail (160 pt)")) { [weak self] in self?.thumbnail() }
-    size.command(tr("框选缩略图", "Select thumbnail region")) { [weak self] in
+    size.command(tr("缩略图（160 pt）", "縮圖（160 pt）", "Thumbnail (160 pt)")) { [weak self] in
+      self?.thumbnail()
+    }
+    size.command(tr("框选缩略图", "框選縮圖", "Select thumbnail region")) { [weak self] in
       self?.cropMode = .thumbnail
     }
-    m.command(tr("旋转", "Rotate")) { [weak self] in
+    m.command(tr("旋转", "旋轉", "Rotate")) { [weak self] in
       guard let self else { return }
       if thumbnailFrame != nil { restoreSize() }
       transform.turn = (transform.turn + 1) % 4
       resize(CGSize(width: bounds.height, height: bounds.width))
     }
-    m.command(tr("翻转", "Flip"), checked: transform.flip) { [weak self] in
+    m.command(tr("翻转", "翻轉", "Flip"), checked: transform.flip) { [weak self] in
       if self?.thumbnailFrame != nil { self?.restoreSize() }
       self?.transform.flip.toggle()
     }
-    let effects = m.group(tr("图像效果", "Image effects"))
+    let effects = m.group(tr("图像效果", "影像效果", "Image effects"))
     for effect in PinTransform.Effect.allCases {
       effects.command(effect.label, checked: transform.effect == effect) { [weak self] in
         self?.transform.effect = effect
       }
     }
-    let backdrop = m.group(tr("背景", "Background"))
+    let backdrop = m.group(tr("背景", "背景", "Background"))
     for bg in PinTransform.Backdrop.allCases {
       backdrop.command(bg.label, checked: transform.background == bg) { [weak self] in
         self?.transform.background = bg

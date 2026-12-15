@@ -7,7 +7,7 @@ import XCTest
 @MainActor func checkViewSnapshot(_ view: NSView, _ name: String) throws {
   let languages = ProcessInfo.processInfo.environment
   if let expected = languages["QUANPASTE_EXPECT_LANGUAGE"] {
-    XCTAssertEqual(zh ? "zh" : "en", expected)
+    XCTAssertEqual(currentLanguage.rawValue, expected)
   }
   guard let folder = languages["QUANPASTE_TEST_SNAPSHOTS"] else { return }
   let dir = URL(fileURLWithPath: folder)
@@ -15,7 +15,7 @@ import XCTest
   let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
   view.cacheDisplay(in: view.bounds, to: rep)
   let data = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
-  let file = dir.appendingPathComponent((zh ? "zh-" : "en-") + name + ".png")
+  let file = dir.appendingPathComponent(currentLanguage.rawValue + "-" + name + ".png")
   try data.write(to: file, options: .atomic)
 }
 

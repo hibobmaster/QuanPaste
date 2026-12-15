@@ -55,11 +55,11 @@ struct CaptureRecipe: Codable, Identifiable, Equatable {
     case region, previous, active, sized, display
     var title: String {
       switch self {
-      case .region: return tr("手动框选", "Select region")
+      case .region: return tr("手动框选", "手動框選", "Select region")
       case .previous: return ShortcutAction.previous.name
       case .active: return ShortcutAction.active.name
-      case .sized: return tr("居中固定尺寸", "Centered size")
-      case .display: return tr("指针所在屏幕", "Screen under pointer")
+      case .sized: return tr("居中固定尺寸", "置中固定尺寸", "Centered size")
+      case .display: return tr("指针所在屏幕", "游標所在螢幕", "Screen under pointer")
       }
     }
   }
@@ -141,36 +141,38 @@ struct RecipeForm: View {
   @Environment(\.dismiss) private var dismiss
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
-      Text(tr("自定义截图动作", "Custom capture action")).font(.headline)
+      Text(tr("自定义截图动作", "自訂截圖動作", "Custom capture action")).font(.headline)
       Form {
-        TextField(tr("动作名称", "Action name"), text: $recipe.name)
-        Picker(tr("截图范围", "Capture"), selection: $recipe.source) {
+        TextField(tr("动作名称", "動作名稱", "Action name"), text: $recipe.name)
+        Picker(tr("截图范围", "截圖範圍", "Capture"), selection: $recipe.source) {
           ForEach(CaptureRecipe.Source.allCases, id: \.self) { Text($0.title).tag($0) }
         }
         if recipe.source == .sized {
           HStack {
-            TextField(tr("宽", "Width"), value: $recipe.width, format: .number.grouping(.never))
-            TextField(tr("高", "Height"), value: $recipe.height, format: .number.grouping(.never))
+            TextField(tr("宽", "寬", "Width"), value: $recipe.width, format: .number.grouping(.never))
+            TextField(tr("高", "高", "Height"), value: $recipe.height, format: .number.grouping(.never))
             Text("px")
           }
         }
-        TextField(tr("延时（秒）", "Delay (seconds)"), value: $recipe.delay, format: .number)
-        Picker(tr("选区确定后", "Then"), selection: $recipe.command) {
+        TextField(tr("延时（秒）", "延時（秒）", "Delay (seconds)"), value: $recipe.delay, format: .number)
+        Picker(tr("选区确定后", "選取範圍確定後", "Then"), selection: $recipe.command) {
           ForEach(CaptureRecipe.commands, id: \.binding.id) { item in
-            Text(item.tool == .move ? tr("进入编辑器", "Open editor") : item.title).tag(item.binding.id)
+            Text(item.tool == .move ? tr("进入编辑器", "進入編輯器", "Open editor") : item.title).tag(
+              item.binding.id)
           }
         }
       }
       Text(
         tr(
           "延时 0–600 秒。选择输出动作后，确定范围即执行。新动作保存后可录制热键。",
+          "延時 0–600 秒。選擇輸出動作後，確定範圍即執行。新動作儲存後可錄製快速鍵。",
           "Delay 0–600 seconds. Output runs as soon as the region is set. Record a hotkey after saving."
         )
       ).settingsNote()
       HStack {
         Spacer()
-        Button(tr("取消", "Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
-        Button(tr("保存", "Save")) {
+        Button(tr("取消", "取消", "Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+        Button(tr("保存", "儲存", "Save")) {
           save(recipe)
           dismiss()
         }.disabled(!recipe.valid).keyboardShortcut(.defaultAction)
@@ -193,17 +195,18 @@ struct ShortcutRuleForm: View {
   @Environment(\.dismiss) private var dismiss
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      Text(tr("忽略应用", "Exclude applications") + " · " + row.name).font(.headline)
+      Text(tr("忽略应用", "忽略 App", "Exclude applications") + " · " + row.name).font(.headline)
       Text(
         tr(
           "每行一条。按名称、路径或应用 ID 片段匹配，忽略大小写。* 匹配任意长度，? 匹配一个字符。留空清除。",
+          "每行一條。依名稱、路徑或 App ID 片段比對，忽略大小寫。* 比對任意長度，? 比對單一字元。留空即清除。",
           "One per line. Match part of a name, path or bundle ID, ignoring case. * matches any text and ? one character. Leave empty to clear."
         )
       ).settingsNote()
       TextEditor(text: $rules).font(.body.monospaced()).frame(height: 115).border(
         .secondary.opacity(0.4))
       HStack {
-        Button(tr("选择应用…", "Choose app…")) {
+        Button(tr("选择应用…", "選擇 App…", "Choose app…")) {
           let panel = NSOpenPanel()
           panel.allowedContentTypes = [.applicationBundle]
           if panel.runModal() == .OK, let path = panel.url?.path {
@@ -211,8 +214,8 @@ struct ShortcutRuleForm: View {
           }
         }
         Spacer()
-        Button(tr("取消", "Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
-        Button(tr("保存", "Save")) {
+        Button(tr("取消", "取消", "Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+        Button(tr("保存", "儲存", "Save")) {
           save(
             rules.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
               .filter { !$0.isEmpty })

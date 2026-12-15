@@ -11,7 +11,10 @@ struct CaptureTool {
     if case .draw(let t) = action { return t }
     return nil
   }
-  let title: String
+  let hans: String
+  let hant: String
+  let en: String
+  var title: String { tr(hans, hant, en) }
   let icon: String
   let symbol: NSImage?
   let initial: KeyChord
@@ -22,13 +25,15 @@ struct CaptureTool {
   var key: String { binding.value().key }
   var flags: NSEvent.ModifierFlags { binding.value().flags }
   init(
-    _ action: Action, _ cn: String, _ en: String, _ icon: String, _ key: String,
+    _ action: Action, _ hans: String, _ hant: String, _ en: String, _ icon: String, _ key: String,
     _ flags: NSEvent.ModifierFlags = []
   ) {
     self.action = action
-    title = tr(cn, en)
+    self.hans = hans
+    self.hant = hant
+    self.en = en
     self.icon = icon
-    symbol = NSImage(systemSymbolName: icon, accessibilityDescription: title)?
+    symbol = NSImage(systemSymbolName: icon, accessibilityDescription: en)?
       .withSymbolConfiguration(.init(paletteColors: [.white]))
     initial = KeyChord(key, flags)
   }
@@ -36,44 +41,46 @@ struct CaptureTool {
     let prefix = Shortcut.mods.filter { flags.contains($0.0) }.map { $0.2 }.joined()
     let suffix =
       action == .draw(.move)
-      ? tr(" · ⌥ 拖动套索", " · ⌥ drag to lasso") : (action == .copy ? " / Enter" : "")
+      ? tr(" · ⌥ 拖动套索", " · ⌥ 拖曳套索", " · ⌥ drag to lasso") : (action == .copy ? " / Enter" : "")
     return title + "  " + prefix + key + suffix
   }
   var code: UInt16 { binding.value().code }
   static let all = [
-    CaptureTool(.draw(.move), "移动", "Move", "arrow.up.and.down.and.arrow.left.and.right", "V"),
-    CaptureTool(.draw(.rectangle), "矩形", "Rectangle", "rectangle", "R"),
-    CaptureTool(.draw(.ellipse), "椭圆", "Ellipse", "oval", "O"),
-    CaptureTool(.draw(.arrow), "箭头", "Arrow", "arrow.up.right", "A"),
-    CaptureTool(.draw(.line), "直线", "Line", "line.diagonal", "L"),
-    CaptureTool(.draw(.brush), "画笔", "Brush", "paintbrush", "B"),
-    CaptureTool(.draw(.text), "文字", "Text", "textformat", "T"),
-    CaptureTool(.draw(.mosaic), "马赛克", "Mosaic", "square.grid.3x3.fill", "M"),
-    CaptureTool(.draw(.blur), "模糊", "Blur", "drop.halffull", "F"),
-    CaptureTool(.draw(.redact), "黑色遮挡", "Redact", "rectangle.fill", "X"),
-    CaptureTool(.draw(.highlighter), "荧光笔", "Highlighter", "highlighter", "H"),
-    CaptureTool(.draw(.eraser), "擦除标注", "Erase annotations", "eraser", "E"),
-    CaptureTool(.draw(.number), "序号", "Number", "1.circle", "N"),
+    CaptureTool(.draw(.move), "移动", "移動", "Move", "arrow.up.and.down.and.arrow.left.and.right", "V"),
+    CaptureTool(.draw(.rectangle), "矩形", "矩形", "Rectangle", "rectangle", "R"),
+    CaptureTool(.draw(.ellipse), "椭圆", "橢圓", "Ellipse", "oval", "O"),
+    CaptureTool(.draw(.arrow), "箭头", "箭頭", "Arrow", "arrow.up.right", "A"),
+    CaptureTool(.draw(.line), "直线", "直線", "Line", "line.diagonal", "L"),
+    CaptureTool(.draw(.brush), "画笔", "畫筆", "Brush", "paintbrush", "B"),
+    CaptureTool(.draw(.text), "文字", "文字", "Text", "textformat", "T"),
+    CaptureTool(.draw(.mosaic), "马赛克", "馬賽克", "Mosaic", "square.grid.3x3.fill", "M"),
+    CaptureTool(.draw(.blur), "模糊", "模糊", "Blur", "drop.halffull", "F"),
+    CaptureTool(.draw(.redact), "黑色遮挡", "黑色遮蔽", "Redact", "rectangle.fill", "X"),
+    CaptureTool(.draw(.highlighter), "荧光笔", "螢光筆", "Highlighter", "highlighter", "H"),
+    CaptureTool(.draw(.eraser), "擦除标注", "清除標註", "Erase annotations", "eraser", "E"),
+    CaptureTool(.draw(.number), "序号", "序號", "Number", "1.circle", "N"),
     CaptureTool(
-      .draw(.polyline), "折线 · 双击结束", "Polyline · Double-click to finish",
+      .draw(.polyline), "折线 · 双击结束", "折線 · 連按兩下結束", "Polyline · Double-click to finish",
       "point.topleft.down.to.point.bottomright.curvepath", "D"),
-    CaptureTool(.draw(.rounded), "圆角矩形", "Rounded rectangle", "rectangle.roundedtop", "U"),
-    CaptureTool(.draw(.loupe), "放大标注", "Magnify", "plus.magnifyingglass", "G"),
-    CaptureTool(.mask, "自动遮挡敏感信息", "Mask sensitive data", "shield.lefthalf.filled", "Y"),
-    CaptureTool(.recognize, "识别文字与条码", "Recognize text and codes", "text.viewfinder", "K"),
-    CaptureTool(.scroll, "滚动长截图", "Scrolling capture", "scroll", "J"),
-    CaptureTool(.region, "选区尺寸与比例", "Dimensions and aspect ratio", "aspectratio", "I"),
-    CaptureTool(.quick, "快速保存", "Quick save", "bolt", "S", [.shift, .command]),
+    CaptureTool(.draw(.rounded), "圆角矩形", "圓角矩形", "Rounded rectangle", "rectangle.roundedtop", "U"),
+    CaptureTool(.draw(.loupe), "放大标注", "放大標註", "Magnify", "plus.magnifyingglass", "G"),
+    CaptureTool(.mask, "自动遮挡敏感信息", "自動遮蔽敏感資訊", "Mask sensitive data", "shield.lefthalf.filled", "Y"),
+    CaptureTool(.recognize, "识别文字与条码", "辨識文字與條碼", "Recognize text and codes", "text.viewfinder", "K"),
+    CaptureTool(.scroll, "滚动长截图", "捲動長截圖", "Scrolling capture", "scroll", "J"),
+    CaptureTool(.region, "选区尺寸与比例", "選取範圍尺寸與比例", "Dimensions and aspect ratio", "aspectratio", "I"),
+    CaptureTool(.quick, "快速保存", "快速儲存", "Quick save", "bolt", "S", [.shift, .command]),
     CaptureTool(
-      .copyFile, "复制图片和文件", "Copy image and file", "doc.on.clipboard", "C", [.option, .command]),
+      .copyFile, "复制图片和文件", "複製圖片與檔案", "Copy image and file", "doc.on.clipboard", "C",
+      [.option, .command]),
     CaptureTool(
-      .external, "用外部应用打开", "Open in external app", "arrow.up.right.square", "E", .command),
-    CaptureTool(.undo, "撤销", "Undo", "arrow.uturn.backward", "Z", .command),
-    CaptureTool(.redo, "重做", "Redo", "arrow.uturn.forward", "Z", [.command, .shift]),
-    CaptureTool(.pin, "贴图", "Pin", "pin", "P"),
-    CaptureTool(.save, "保存", "Save", "square.and.arrow.down", "S", .command),
-    CaptureTool(.copy, "复制截图", "Copy screenshot", "doc.on.doc", "C", .command),
-    CaptureTool(.cancel, "取消", "Cancel", "xmark", "Esc"),
+      .external, "用外部应用打开", "以外部 App 開啟", "Open in external app", "arrow.up.right.square", "E",
+      .command),
+    CaptureTool(.undo, "撤销", "復原", "Undo", "arrow.uturn.backward", "Z", .command),
+    CaptureTool(.redo, "重做", "重做", "Redo", "arrow.uturn.forward", "Z", [.command, .shift]),
+    CaptureTool(.pin, "贴图", "貼圖", "Pin", "pin", "P"),
+    CaptureTool(.save, "保存", "儲存", "Save", "square.and.arrow.down", "S", .command),
+    CaptureTool(.copy, "复制截图", "複製截圖", "Copy screenshot", "doc.on.doc", "C", .command),
+    CaptureTool(.cancel, "取消", "取消", "Cancel", "xmark", "Esc"),
   ]
   static func index(_ code: UInt16, _ flags: NSEvent.ModifierFlags) -> Int? {
     all.firstIndex { $0.code == code && $0.flags == flags }
