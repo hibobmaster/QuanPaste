@@ -76,9 +76,16 @@ final class EditorSession {
   }
   func commit() {
     guard let draft else { return }
-    checkpoint()
-    document.annotations.append(draft)
     self.draft = nil
+    if draft.tool == .eraser {
+      let updated = document.annotations.map { $0.erased(by: draft, scale: document.scale) }
+      guard updated != document.annotations else { return }
+      checkpoint()
+      document.annotations = updated
+    } else {
+      checkpoint()
+      document.annotations.append(draft)
+    }
   }
   func back(_ forward: Bool) {
     selected = []
@@ -134,7 +141,13 @@ final class RenderPipeline {
     let r = region.integral.intersection(document.full)
     guard !r.isEmpty else { return nil }
     var marks = document.annotations
-    if let draft { marks.append(draft) }
+    if let draft {
+      if draft.tool == .eraser {
+        marks = marks.map { $0.erased(by: draft, scale: document.scale) }
+      } else {
+        marks.append(draft)
+      }
+    }
     // Walk backwards through dependent filters. A magnifier or blur crossing
     // the viewport needs its sample area, but not the entire long document.
     var work = r

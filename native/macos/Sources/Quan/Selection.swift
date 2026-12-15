@@ -21,7 +21,8 @@ extension Annotation {
       x: -c.x, y: -c.y)
   }
   func visualBox(_ scale: CGFloat) -> CGRect {
-    bounds(scale).applying(rotation(scale)).insetBy(dx: -3 * scale, dy: -3 * scale)
+    (tool == .arrow ? path(scale).boundingBoxOfPath : bounds(scale)).applying(rotation(scale))
+      .insetBy(dx: -3 * scale, dy: -3 * scale)
   }
 }
 struct SelectionGesture {
@@ -57,6 +58,11 @@ struct SelectionGesture {
         }
         result.points = source.points.map {
           CGPoint(x: pivot.x + ($0.x - pivot.x) * factor, y: pivot.y + ($0.y - pivot.y) * factor)
+        }
+        result.cutouts = source.cutouts?.map {
+          Cutout(
+            rect: $0.rect.applying(CGAffineTransform(scaleX: factor, y: factor)),
+            ellipse: $0.ellipse, angle: $0.angle)
         }
         if source.tool == .text || source.tool == .number {
           result.style.fontSize = min(512, max(4, source.style.fontSize * factor))

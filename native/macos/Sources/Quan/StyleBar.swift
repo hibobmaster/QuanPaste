@@ -10,6 +10,8 @@ struct AnnotationStyle: Codable, Equatable {
   enum Arrow: String, Codable, CaseIterable { case forward, reverse, both }
   var dash = Stroke.solid
   var arrow = Arrow.forward
+  var head: ArrowHead?
+  var region: MarkRegion?
   var radius: CGFloat = 10
   var magnification: CGFloat = 2
   var fontSize: CGFloat = 20
@@ -98,6 +100,7 @@ final class MenuCommand: NSMenuItem {
 struct StyleCell {
   let title: String
   var rgb: Int?
+  var tip: Int?
   var width: CGFloat {
     rgb != nil
       ? 24
@@ -114,7 +117,13 @@ extension Editor {
   var style: AnnotationStyle { selectedMarks.last?.style ?? palette.load(styleTool) }
   func updateStyle(_ edit: (inout AnnotationStyle) -> Void) {
     var value = style
+    let oldWidth = value.width
     edit(&value)
+    if value.width != oldWidth {
+      var tips = palette.tips(styleTool)
+      tips.widths[tips.active] = value.width
+      palette.saveTips(tips, for: styleTool)
+    }
     session.applyStyle(value, for: styleTool)
     palette.save(value, for: styleTool)
     needsDisplay = true
@@ -125,7 +134,7 @@ extension Editor {
   }
   func styleCells() -> [StyleCell] {
     let tool = styleTool
-    guard barVisible, tool != .move, tool != .redact, tool != .eraser else { return [] }
+    guard barVisible, tool != .move, tool != .redact else { return [] }
     let current = style
     var items = [StyleCell]()
     func option(
@@ -142,6 +151,19 @@ extension Editor {
               })
           }
         })
+    }
+    if !tool.regions.isEmpty {
+      let region = current.region(for: tool)
+      items.append(
+        StyleCell(title: region.title(for: tool) + " ▾") { [weak self] menu in
+          for shape in tool.regions {
+            menu.addItem(
+              MenuCommand(shape.title(for: tool), checked: shape == region) {
+                self?.updateStyle { $0.region = shape }
+              })
+          }
+        })
+      if tool == .eraser { return items }
     }
     if tool == .loupe {
       option(tr("倍率", "Zoom"), \.magnification, [2, 3, 4, 6, 8])
@@ -199,7 +221,8 @@ extension Editor {
     if tool == .text || tool == .number {
       option(
         tr("字号", "Size"), \.fontSize, [10, 12, 14, 16, 18, 20, 24, 28, 32, 40, 48, 64, 80, 96])
-    } else {
+    } else if current.region(for: tool) == .standard {
+      items += tipCells()
       option(tr("粗细", "Width"), \.width, [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 24, 32])
     }
     option(tr("不透明度", "Opacity %"), \.opacity, Array(stride(from: 10, through: 100, by: 10)), 100)
@@ -260,7 +283,7 @@ extension Editor {
         StyleCell(title: current.square ? "■" : "●") { [weak self] _ in
           self?.updateStyle { $0.square.toggle() }
         })
-    } else if !(tool.shape && current.filled) {
+    } else if !(tool.shape && current.filled) && current.region(for: tool) == .standard {
       let lines = ["━━", "┅┅", "···"]
       items.append(
         StyleCell(
@@ -274,6 +297,16 @@ extension Editor {
           }
         })
       if tool == .arrow {
+        let head = current.head ?? .open
+        items.append(
+          StyleCell(title: head.label + " ▾") { [weak self] menu in
+            for shape in ArrowHead.allCases {
+              menu.addItem(
+                MenuCommand(shape.label, checked: head == shape) {
+                  self?.updateStyle { $0.head = shape }
+                })
+            }
+          })
         items.append(
           StyleCell(title: "↔ ▾") { [weak self] menu in
             for (label, dir) in zip(["→", "←", "↔"], AnnotationStyle.Arrow.allCases) {
@@ -371,7 +404,74 @@ extension Editor {
     guard let j = cells.firstIndex(where: { $0.1.contains(point) }), cells[j].0.rgb != nil else {
       return
     }
-    if i == j { cells[j].0.run(NSMenu()) } else { palette.move(i, j) }
+    if i == j {
+      cells[j].0.run(NSMenu())
+    } else {
+      let swatches = cells.indices.filter { cells[$0].0.rgb != nil }
+      if let from = swatches.firstIndex(of: i), let to = swatches.firstIndex(of: j) {
+        palette.move(from, to)
+      }
+    }
     needsDisplay = true
+  }
+}
+
+struct PenTips: Codable, Equatable {
+  var widths: [CGFloat]
+  var active = 0
+  mutating func resize(_ count: Int) {
+    let count = min(5, max(1, count))
+    widths = Array(widths.prefix(count))
+    for w in [1, 3, 6, 12, 24, 32] where widths.count < count && !widths.contains(CGFloat(w)) {
+      widths.append(CGFloat(w))
+    }
+    active = min(active, count - 1)
+  }
+}
+extension StylePalette {
+  func tips(_ tool: AnnotationTool) -> PenTips {
+    if let data = prefs.data(forKey: "tips." + tool.rawValue),
+      let tips = try? JSONDecoder().decode(PenTips.self, from: data),
+      (1...5).contains(tips.widths.count), tips.widths.indices.contains(tips.active),
+      tips.widths.allSatisfy({ (1...64).contains($0) })
+    {
+      return tips
+    }
+    return PenTips(widths: [load(tool).width])
+  }
+  func saveTips(_ tips: PenTips, for tool: AnnotationTool) {
+    prefs.set(try? JSONEncoder().encode(tips), forKey: "tips." + tool.rawValue)
+  }
+}
+extension Editor {
+  func chooseTip(_ index: Int, delta: CGFloat = 0) {
+    var tips = palette.tips(styleTool)
+    guard tips.widths.indices.contains(index) else { return }
+    tips.active = index
+    tips.widths[index] = min(64, max(1, tips.widths[index] + delta))
+    palette.saveTips(tips, for: styleTool)
+    updateStyle { $0.width = tips.widths[index] }
+  }
+  func tipCells() -> [StyleCell] {
+    let tips = palette.tips(styleTool)
+    var cells = tips.widths.enumerated().map { i, w in
+      StyleCell(title: (i == tips.active ? "● " : "○ ") + String(Int(w)), tip: i) { [weak self] _ in
+        self?.chooseTip(i)
+      }
+    }
+    cells.append(
+      StyleCell(title: tr("笔尖 ▾", "Tips ▾")) { [weak self] menu in
+        for n in 1...5 {
+          menu.addItem(
+            MenuCommand(String(n), checked: n == tips.widths.count) {
+              guard let self else { return }
+              var next = tips
+              next.resize(n)
+              self.palette.saveTips(next, for: self.styleTool)
+              self.chooseTip(next.active)
+            })
+        }
+      })
+    return cells
   }
 }

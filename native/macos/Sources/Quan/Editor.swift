@@ -247,7 +247,7 @@ class Editor: NSView {
         return
       }
       if tool != .move && r.contains(start) {
-        if tool == .eraser {
+        if tool == .eraser && style.region(for: tool) == .standard {
           erasing = true
           session.checkpoint()
           erase(at: start)
@@ -311,6 +311,12 @@ class Editor: NSView {
     }
   }
   override func scrollWheel(with e: NSEvent) {
+    if let i = styleLayout().first(where: { $0.1.contains(e.locationInWindow) })?.0.tip,
+      e.scrollingDeltaY != 0
+    {
+      chooseTip(i, delta: e.scrollingDeltaY > 0 ? 1 : -1)
+      return
+    }
     if var canvas, e.locationInWindow.y >= canvas.viewport.minY {
       if e.modifierFlags.contains(.command) {
         canvas.zoom(
@@ -331,7 +337,7 @@ class Editor: NSView {
       return
     }
     if let (_, rect) = styleLayout().first(where: { $0.1.contains(e.locationInWindow) }),
-      !rect.isEmpty, !styleTool.filtered
+      !rect.isEmpty, !styleTool.filtered, styleTool != .eraser
     {
       updateStyle { $0.opacity = min(1, max(0.05, $0.opacity + e.scrollingDeltaY * 0.01)) }
     }
@@ -347,7 +353,7 @@ class Editor: NSView {
       return
     }
     if let current = draft {
-      if current.tool.freehand {
+      if current.stroke {
         draft?.points.append(cursor)
       } else if current.tool != .polyline {
         draft?.points = [start, cursor]

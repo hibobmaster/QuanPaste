@@ -16,10 +16,17 @@ struct Annotation: Identifiable, Equatable, Codable {
   var angle: CGFloat = 0
   var text = ""
   var style = AnnotationStyle()
+  var cutouts: [Cutout]?
   var first: CGPoint { points.first ?? .zero }
   var last: CGPoint { points.last ?? first }
   var box: CGRect {
-    if tool.freehand || tool == .polyline { return path(1).boundingBoxOfPath }
+    if stroke || tool == .polyline { return path(1).boundingBoxOfPath }
+    if region == .circle {
+      let d = min(abs(last.x - first.x), abs(last.y - first.y))
+      return CGRect(
+        x: last.x < first.x ? first.x - d : first.x, y: last.y < first.y ? first.y - d : first.y,
+        width: d, height: d)
+    }
     return CGRect(
       x: min(first.x, last.x), y: min(first.y, last.y), width: abs(first.x - last.x),
       height: abs(first.y - last.y))
@@ -50,6 +57,14 @@ struct Annotation: Identifiable, Equatable, Codable {
   }
   func path(_ scale: CGFloat) -> CGPath {
     let path = CGMutablePath()
+    if oval {
+      path.addEllipse(in: box)
+      return path
+    }
+    if region == .rectangle {
+      path.addRect(box)
+      return path
+    }
     switch tool {
     case .brush, .highlighter, .polyline:
       if !points.isEmpty {
@@ -58,18 +73,7 @@ struct Annotation: Identifiable, Equatable, Codable {
       }
     case .line, .arrow:
       path.addLines(between: [first, last])
-      if tool == .arrow {
-        func head(_ from: CGPoint, _ end: CGPoint) {
-          let t = atan2(end.y - from.y, end.x - from.x)
-          let length = max(10, style.width * 3 + 5) * scale
-          for v in [t - 0.48, t + 0.48] {
-            path.move(to: end)
-            path.addLine(to: CGPoint(x: end.x - length * cos(v), y: end.y - length * sin(v)))
-          }
-        }
-        if style.arrow != .reverse { head(first, last) }
-        if style.arrow != .forward { head(last, first) }
-      }
+      if tool == .arrow { path.addPath(heads(scale)) }
     case .ellipse, .loupe: path.addEllipse(in: box)
     case .rounded:
       let radius = min(style.radius * scale, min(box.width, box.height) / 2)
@@ -80,9 +84,11 @@ struct Annotation: Identifiable, Equatable, Codable {
   }
   func hit(_ point: CGPoint, scale: CGFloat) -> Bool {
     let point = point.applying(rotation(scale).inverted())
+    if cutouts?.contains(where: { $0.path(from: first).contains(point) }) == true { return false }
     let outline = path(scale)
+    if solidHead && heads(scale).contains(point) { return true }
     if tool == .text || tool == .number || tool == .redact || tool.filtered
-      || (tool.shape && style.filled)
+      || region != .standard || (tool.shape && style.filled)
     {
       if outline.contains(point) { return true }
     }
@@ -97,6 +103,11 @@ struct Annotation: Identifiable, Equatable, Codable {
     c.saveGState()
     defer { c.restoreGState() }
     c.concatenate(rotation(scale))
+    for cut in cutouts ?? [] where tool != .redact {
+      c.addRect(c.boundingBoxOfClipPath.insetBy(dx: -1, dy: -1))
+      c.addPath(cut.path(from: first))
+      c.clip(using: .evenOdd)
+    }
     let r = bounds(scale)
     let ink = style.color
     c.setStrokeColor(ink.cgColor)
@@ -113,8 +124,22 @@ struct Annotation: Identifiable, Equatable, Codable {
     }
     switch tool {
     case .rectangle, .ellipse, .rounded, .arrow, .line, .brush, .polyline, .highlighter:
-      c.addPath(path(scale))
-      if tool.shape && style.filled { c.fillPath() } else { c.strokePath() }
+      if solidHead {
+        c.beginTransparencyLayer(auxiliaryInfo: nil)
+        c.move(to: first)
+        c.addLine(to: last)
+        c.strokePath()
+        c.addPath(heads(scale))
+        c.fillPath()
+        c.endTransparencyLayer()
+      } else {
+        c.addPath(path(scale))
+        if tool.shape && style.filled || region != .standard {
+          c.fillPath()
+        } else {
+          c.strokePath()
+        }
+      }
     case .text, .number:
       NSGraphicsContext.saveGraphicsState()
       NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false)
@@ -154,6 +179,8 @@ struct Annotation: Identifiable, Equatable, Codable {
         c.strokeEllipse(in: r)
         return
       }
+      c.addPath(path(scale))
+      c.clip()
       let im = CIImage(cgImage: src)
       let out = im.clampedToExtent().applyingFilter(
         tool == .mosaic ? "CIPixellate" : "CIGaussianBlur",
