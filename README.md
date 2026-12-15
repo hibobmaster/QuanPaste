@@ -4,7 +4,7 @@
 
 QuanPaste 是常驻菜单栏的原生截图与贴图工具。可以截取选区、滚动页面或窗口，添加标注，遮挡敏感信息，识别文字和条码，并用画面里的文字找回历史截图。无需账号、遥测或云端识别，运行时无需安装 Java。
 
-[更新日志](CHANGELOG.md) · [验证与性能报告](SIZE_REPORT.md) · [与 Snipaste 2 专业版对照](SNIPASTE_COMPARISON.md)
+[更新日志](CHANGELOG.md) · [验证与性能报告](SIZE_REPORT.md)
 
 ## 开始使用
 
