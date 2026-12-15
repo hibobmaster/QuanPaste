@@ -50,7 +50,7 @@ class Agent: NSObject {
   let captureSession = CaptureSession()
   var busy = false
   let windowsUI = Windows()
-  var windows = [(CGRect, pid_t)]()
+  var windows = [ScrollTarget]()
   @MainActor func start() {
     NSApp.setActivationPolicy(.accessory)
     status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -167,14 +167,6 @@ class Agent: NSObject {
     panels = []
     busy = false
   }
-  @MainActor func updateWindows(_ content: SCShareableContent) {
-    windows = content.windows.compactMap { w in
-      guard w.windowLayer == 0, let pid = w.owningApplication?.processID, pid != getpid() else {
-        return nil
-      }
-      return (w.frame, pid)
-    }
-  }
   @MainActor func capture(
     _ color: Bool, measuring: Bool = false, start: CaptureSession.Start = .normal
   ) async {
@@ -194,14 +186,16 @@ class Agent: NSObject {
     do {
       let content = try await SCShareableContent.excludingDesktopWindows(
         false, onScreenWindowsOnly: true)
-      updateWindows(content)
+      // SCShareableContent.windows is not reliably ordered front to back.
+      // Freeze WindowServer's ordering for AX hit tests on this screenshot.
+      windows = ScrollTarget.ordered()
       let mode = Editor.ColorMode()
       var target: Panel?
       let previous = CaptureRegion.load()
       let mainTop = NSScreen.screens.first?.frame.maxY ?? 0
       var activeRect: CGRect?
       if case .active(let pid) = start,
-        let r = foreground ?? windows.first(where: { $0.1 == pid })?.0
+        let r = foreground ?? windows.first(where: { $0.pid == pid })?.bounds
       {
         activeRect = CGRect(x: r.minX, y: mainTop - r.maxY, width: r.width, height: r.height)
       }

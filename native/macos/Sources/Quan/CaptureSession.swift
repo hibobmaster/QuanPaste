@@ -310,7 +310,7 @@ extension Editor {
           display, content: content, cursor: defaults.bool(forKey: "includeCursor"))
         guard refreshed.pixelBounds == full else { throw CocoaError(.fileReadUnknown) }
         if board == .original { session.document.source = refreshed } else { original = refreshed }
-        app.updateWindows(content)
+        app.windows = ScrollTarget.ordered()
         rebuildEdges(refreshed)
         needsDisplay = true
       } catch { alert(error.localizedDescription) }

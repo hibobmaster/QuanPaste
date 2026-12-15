@@ -4,6 +4,17 @@ import XCTest
 @testable import Quan
 
 final class EditorTests: XCTestCase {
+  func testSelectionUsesTopWindowFromCapturedOrder() {
+    let backing = ScrollTarget(
+      pid: 10, window: 1, bounds: CGRect(x: 0, y: 0, width: 800, height: 500))
+    let front = ScrollTarget(
+      pid: 20, window: 2, bounds: CGRect(x: 80, y: 50, width: 360, height: 200))
+    let snapshot = [front, backing]
+    XCTAssertEqual(ScrollTarget.at(front.bounds.center, in: snapshot), front)
+    XCTAssertEqual(ScrollTarget.at(CGPoint(x: 50, y: 50), in: snapshot), backing)
+    XCTAssertNil(ScrollTarget.at(CGPoint(x: -1, y: 40), in: snapshot))
+  }
+
   func testEndingCaptureReleasesEditorWhilePanelIsStillAlive() {
     onMain {
       _ = NSApplication.shared
@@ -20,7 +31,7 @@ final class EditorTests: XCTestCase {
         editor = view
         panel.contentView = view
         agent.panels = [panel]
-        agent.windows = [(frame, 1)]
+        agent.windows = [ScrollTarget(pid: 1, window: 2, bounds: frame)]
         agent.end()
       }
       XCTAssertTrue(agent.windows.isEmpty)

@@ -21,8 +21,8 @@ struct ScrollTarget: Equatable {
       return Self(pid: pid, window: id, bounds: rect)
     }
   }
-  static func at(_ point: CGPoint) -> Self? {
-    ordered().first { $0.bounds.contains(point) }
+  static func at(_ point: CGPoint, in windows: [Self] = ordered()) -> Self? {
+    windows.first { $0.bounds.contains(point) }
   }
   func containedWindow(at point: CGPoint, size: CGSize) -> CGWindowID? {
     let area = CGRect(

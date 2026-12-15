@@ -136,8 +136,9 @@ class Editor: NSView {
         width: r.width * scale, height: r.height * scale
       ).integral.intersection(full)
     }
-    if let (rect, pid) = app.windows.first(where: { $0.0.contains(pos) }) {
-      choices.append(local(rect))
+    if let window = ScrollTarget.at(pos, in: app.windows) {
+      let pid = window.pid
+      choices.append(local(window.bounds))
       if AXIsProcessTrusted() {
         let old = cursor
         DispatchQueue.global().async { [weak self] in
