@@ -34,14 +34,28 @@ struct ScrollTarget: Equatable {
         point, front: NSWorkspace.shared.frontmostApplication?.processIdentifier,
         windows: Self.ordered())
   }
-  @MainActor func send(_ distance: Int32, to point: CGPoint) -> Bool {
-    guard canScroll(point),
+  func wheelEvent(_ distance: Int32, to point: CGPoint, hitWindow: Int) -> CGEvent? {
+    guard distance > 0, bounds.contains(point), window != kCGNullWindowID,
+      hitWindow == Int(window),
       let event = CGEvent(
         scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -distance, wheel2: 0,
         wheel3: 0)
-    else { return false }
+    else { return nil }
     event.location = point
-    event.postToPid(pid)
+    event.flags = []
+    event.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(pid))
+    return event
+  }
+  @MainActor func send(_ distance: Int32, to point: CGPoint) -> Bool {
+    guard canScroll(point), let top = NSScreen.screens.first?.frame.maxY else { return false }
+    // Account for popovers, floating panels and our own controls, which are
+    // outside the normal-window list. Test the actual delivery point last.
+    let hit = NSWindow.windowNumber(
+      at: CGPoint(x: point.x, y: top - point.y), belowWindowWithWindowNumber: 0)
+    guard let event = wheelEvent(distance, to: point, hitWindow: hit) else { return false }
+    // postToPid bypasses WindowServer routing. AppKit then receives window 0
+    // and never forwards the event to the scroll view.
+    event.post(tap: .cgSessionEventTap)
     return true
   }
 }

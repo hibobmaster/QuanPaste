@@ -115,6 +115,11 @@ extension WorkflowCheck {
       return ScrollTarget.at(center)?.pid == child.processIdentifier
     }
     try await Task.sleep(for: .milliseconds(350))
+    if mode == .automatic {
+      try await wait("Foreground test window") {
+        NSWorkspace.shared.frontmostApplication?.processIdentifier == child.processIdentifier
+      }
+    }
     await app.capture(false, measuring: true, start: .active(child.processIdentifier))
     let target = app.panels.compactMap { $0.contentView as? Editor }.first {
       $0.displayID == display.displayID
@@ -177,9 +182,11 @@ extension WorkflowCheck {
       if model.paused || (automatic && !model.automatic) { throw Failure(model.hint) }
       return !app.panels.isEmpty
     }
-    if mode == .simulated {
+    if automatic {
       try require(
-        advances == 6 && model.run.accepted == 3, "Automatic frame count and bottom detection")
+        model.run.accepted == 3 && model.run.repeats == 3,
+        "Automatic frame count and bottom detection")
+      if mode == .simulated { try require(advances == 6, "Automatic request count") }
     }
     guard let editor = app.panels.first?.contentView as? Editor,
       let result = editor.crop(), result.width == layout.width, result.height == layout.total,

@@ -23,6 +23,23 @@ final class ScrollTests: XCTestCase {
     XCTAssertTrue(driver.send(window, to: center, distance: 30))
     XCTAssertEqual(events, 1)
   }
+  func testWindowRoutedPixelWheelRejectsOverlaysAndInvalidPoints() throws {
+    let target = ScrollTarget(
+      pid: 14, window: 37, bounds: CGRect(x: -780, y: 210, width: 300, height: 400))
+    let point = target.bounds.center
+    let event = try XCTUnwrap(target.wheelEvent(156, to: point, hitWindow: 37))
+    XCTAssertEqual(event.type, .scrollWheel)
+    XCTAssertEqual(event.location, point)
+    XCTAssertTrue(event.flags.isEmpty)
+    XCTAssertEqual(event.getIntegerValueField(.scrollWheelEventPointDeltaAxis1), -156)
+    XCTAssertEqual(event.getIntegerValueField(.scrollWheelEventIsContinuous), 1)
+    XCTAssertEqual(event.getIntegerValueField(.eventTargetUnixProcessID), 14)
+    XCTAssertNil(target.wheelEvent(156, to: point, hitWindow: 0))
+    XCTAssertNil(target.wheelEvent(156, to: point, hitWindow: 38))
+    XCTAssertNil(target.wheelEvent(156, to: .zero, hitWindow: 37))
+    XCTAssertNil(target.wheelEvent(0, to: point, hitWindow: 37))
+    XCTAssertNil(target.wheelEvent(-100, to: point, hitWindow: 37))
+  }
   func testModesAndEnd() {
     var auto = ScrollRun(automatic: true)
     XCTAssertEqual(auto.consume(.duplicate), .wait)
