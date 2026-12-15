@@ -138,9 +138,9 @@ final class SettingsTests: XCTestCase {
     defer { window.close() }
 
     let states: [(name: String, dark: Bool, granted: Bool, redactionCount: Int)] = [
-      ("privacy-all-granted-light", false, true, 8),
+      ("privacy-all-granted-light", false, true, 10),
       ("privacy-all-ungranted-light", false, false, 0),
-      ("privacy-all-granted-dark", true, true, 8),
+      ("privacy-all-granted-dark", true, true, 10),
       ("privacy-all-ungranted-dark", true, false, 0),
     ]
     for state in states {

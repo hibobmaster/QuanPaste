@@ -10,9 +10,21 @@ struct RecognizedItem {
   var candidate: VNRecognizedText?
   var tile: CGRect = .zero
   func bounds(of range: Range<String.Index>) -> CGRect {
-    guard let candidate, let box = try? candidate.boundingBox(for: range) else { return rect }
-    let result = RecognitionService.pixels(box.boundingBox, tile: tile)
-    return result.isEmpty ? rect : result
+    if let candidate, let box = try? candidate.boundingBox(for: range) {
+      let result = RecognitionService.pixels(box.boundingBox, tile: tile)
+      if !result.isEmpty { return result }
+    }
+    guard range != value.startIndex..<value.endIndex, !value.isEmpty, rect.width > 0 else {
+      return rect
+    }
+    let total = value.utf16.count
+    guard total > 0 else { return rect }
+    let start = value.utf16.distance(from: value.startIndex, to: range.lowerBound)
+    let end = value.utf16.distance(from: value.startIndex, to: range.upperBound)
+    let x0 = rect.minX + rect.width * CGFloat(start) / CGFloat(total)
+    let x1 = rect.minX + rect.width * CGFloat(end) / CGFloat(total)
+    let sub = CGRect(x: x0, y: rect.minY, width: max(1, x1 - x0), height: rect.height).integral
+    return sub.isEmpty ? rect : sub
   }
 }
 struct RecognitionResult {

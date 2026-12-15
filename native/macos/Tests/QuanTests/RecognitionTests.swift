@@ -51,9 +51,9 @@ final class RecognitionTests: XCTestCase {
       XCTAssertTrue(result.items.contains { $0.kind == .barcode && $0.value == "QP2026" }, name)
       XCTAssertEqual(result.codes, "QP2026")
       let isQR = name == "CIQRCodeGenerator"
-      let matches = SensitiveDetector(enabled: [isQR ? .qr : .code]).masks(
+      let matches = SensitiveDetector(enabled: [isQR ? .qrCode : .barcode]).masks(
         in: result, region: CGRect(x: 0, y: 0, width: c.width, height: c.height))
-      let excluded = SensitiveDetector(enabled: [isQR ? .code : .qr]).masks(
+      let excluded = SensitiveDetector(enabled: [isQR ? .barcode : .qrCode]).masks(
         in: result, region: CGRect(x: 0, y: 0, width: c.width, height: c.height))
       XCTAssertEqual(matches.count, 1)
       XCTAssertTrue(excluded.isEmpty)

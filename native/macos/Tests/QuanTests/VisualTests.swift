@@ -70,6 +70,10 @@ final class VisualTests: XCTestCase {
           VStack(spacing: 12) { SuperCaptureOptions() }.padding().frame(width: 460, height: 270))
       ),
       ("inputs", AnyView(InputOptions())), ("integration", AnyView(IntegrationSettings())),
+      (
+        "redaction-rules",
+        AnyView(RedactionRulesSheet(initialSelection: SensitiveCategory.defaultEnabledSet))
+      ),
     ] {
       for dark in [false, true] {
         let host = NSHostingView(
@@ -81,8 +85,8 @@ final class VisualTests: XCTestCase {
         window.setContentSize(ideal)
         try await Task.sleep(for: .milliseconds(90))
         host.layoutSubtreeIfNeeded()
-        XCTAssertLessThanOrEqual(host.frame.width, 500)
-        XCTAssertLessThanOrEqual(host.frame.height, 550)
+        XCTAssertLessThanOrEqual(host.frame.width, 520)
+        XCTAssertLessThanOrEqual(host.frame.height, 600)
         XCTAssertGreaterThan(host.frame.height, 200)
         try checkViewSnapshot(host, name + (dark ? "-dark" : "-light"))
       }

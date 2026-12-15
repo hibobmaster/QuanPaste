@@ -131,6 +131,7 @@ struct Preferences: View {
   @State var folderHovered = false
   @State var integrations = false
   @State var showLicense = false
+  @State var showRedactionRules = false
   @State var section = 0
   @State var screen = CGPreflightScreenCaptureAccess()
   @State var access = AXIsProcessTrusted()
@@ -450,10 +451,14 @@ struct Preferences: View {
             SecondaryBorderedButton(
               title: tr("配置规则...", "設定規則...", "Configure Rules...")
             ) {
-              SensitiveCategory.settings()
-              redactionCount = SensitiveCategory.enabled().count
+              showRedactionRules = true
             }
             .fixedSize()
+            .sheet(isPresented: $showRedactionRules) {
+              RedactionRulesSheet(prefs: defaults) { saved in
+                redactionCount = saved.count
+              }
+            }
           }
           .padding(.vertical, 13)
         }

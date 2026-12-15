@@ -7,12 +7,12 @@ final class RedactionTests: XCTestCase {
   func testPatternsAndOptOut() {
     let cases: [(SensitiveCategory, String, String)] = [
       (.email, "qa@example.test", "qa@example"),
-      (.phone, "+86 138 0013 8000", "123456"),
-      (.identity, "11010519491231002X", "110105194912310025"),
-      (.card, "4111 1111 1111 1111", "4111 1111 1111 1112"),
-      (.ip, "192.0.2.1", "256.0.2.1"),
-      (.ip, "2001:db8::1", "12:24:00"),
-      (.secret, "password: example-only", "version: 1.0"),
+      (.phoneInternational, "+86 138 0013 8000", "123456"),
+      (.cnHkMoTwId, "11010519491231002X", "110105194912310025"),
+      (.bankCreditCard, "4111 1111 1111 1111", "4111 1111 1111 1112"),
+      (.ipAddress, "192.0.2.1", "256.0.2.1"),
+      (.ipAddress, "2001:db8::1", "12:24:00"),
+      (.secretToken, "password: example-only", "version: 1.0"),
     ]
     for (kind, yes, no) in cases {
       let detector = SensitiveDetector(enabled: [kind])
@@ -25,12 +25,12 @@ final class RedactionTests: XCTestCase {
   func testAdjacentObservations() {
     let region = CGRect(x: 100, y: 300, width: 1200, height: 160)
     let cases: [(SensitiveCategory, [String])] = [
-      (.phone, ["+86", "138", "0013", "8000"]),
+      (.phoneInternational, ["+86", "138", "0013", "8000"]),
       (.email, ["qa@", "example", ".test"]),
-      (.identity, ["110105", "19491231", "002X"]),
-      (.card, ["4111", "1111", "1111", "1111"]),
-      (.ip, ["192.", "0.2.", "123"]),
-      (.secret, ["密码：", "sample-only"]),
+      (.cnHkMoTwId, ["110105", "19491231", "002X"]),
+      (.bankCreditCard, ["4111", "1111", "1111", "1111"]),
+      (.ipAddress, ["192.", "0.2.", "123"]),
+      (.secretToken, ["密码：", "sample-only"]),
     ]
     for (kind, parts) in cases {
       var x: CGFloat = 0
@@ -67,7 +67,7 @@ final class RedactionTests: XCTestCase {
     XCTAssertLessThan(masks.first?.box.width ?? .infinity, 120)
   }
   func testPunctuationAndFalsePositives() throws {
-    let detector = SensitiveDetector(enabled: [.ip, .secret])
+    let detector = SensitiveDetector(enabled: [.ipAddress, .secretToken])
     for s in ["::ffff:192.0.2.128", "192.0.2.128", "2001:db8:0:0:0:0:2:1"] {
       let text = "host [\(s)]"
       let match = try XCTUnwrap(detector.matches(text).first)
@@ -76,6 +76,7 @@ final class RedactionTests: XCTestCase {
     XCTAssertFalse(detector.matches("test 203.0.113.24.").isEmpty)
     XCTAssertTrue(detector.matches("tokenization techniques").isEmpty)
     XCTAssertTrue(detector.matches("203.0.113.24.5").isEmpty)
+    XCTAssertTrue(detector.matches("v1.2.3.4").isEmpty)
   }
   func testMaskAlwaysOpaqueAndLast() throws {
     let c = RenderPipeline.bitmap(160, 160)!
@@ -101,10 +102,191 @@ final class RedactionTests: XCTestCase {
       RecognizedItem(kind: .text, value: "qa@example.test", rect: box),
       RecognizedItem(kind: .barcode, value: "", rect: code),
     ])
-    let marks = SensitiveDetector(enabled: [.email, .code]).masks(in: result, region: region)
+    let marks = SensitiveDetector(enabled: [.email, .barcode]).masks(in: result, region: region)
     XCTAssertEqual(marks.count, 2)
     XCTAssertTrue(marks[0].box.contains(box.offsetBy(dx: 230, dy: 380)))
     XCTAssertTrue(region.contains(marks[1].box))
+  }
+
+  func testPassportMRZAndContextAnchoredNumbers() throws {
+    let detector = SensitiveDetector(enabled: [.passportTravel])
+
+    // Tier A: ICAO 9303 TD3 two-line MRZ block
+    let mrzLine1 = "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<"
+    let mrzLine2 = "L898902C36UTO7408122F1204159ZE184226B<<<<<10"
+    let m1 = try XCTUnwrap(detector.matches(mrzLine1).first)
+    XCTAssertEqual(String(mrzLine1[m1.1]), mrzLine1)
+    let m2 = try XCTUnwrap(detector.matches(mrzLine2).first)
+    XCTAssertEqual(String(mrzLine2[m2.1]), mrzLine2)
+
+    // Tier B: Inline context-anchored passport numbers (value only, never label)
+    let inlineCases: [(String, String)] = [
+      ("Passport No: E12345678", "E12345678"),
+      ("护照号：EJ1234567", "EJ1234567"),
+      ("Passport: 543219876", "543219876"),
+      ("Visa No. V9876543", "V9876543"),
+    ]
+    for (line, expectedValue) in inlineCases {
+      let hits = detector.matches(line)
+      XCTAssertEqual(hits.count, 1, line)
+      let matchedText = String(line[hits[0].1])
+      XCTAssertEqual(matchedText, expectedValue, line)
+      XCTAssertFalse(matchedText.contains("Passport"), line)
+      XCTAssertFalse(matchedText.contains("护照"), line)
+    }
+
+    // Inline sub-span mask must NOT cover the "Passport No:" prefix
+    let region = CGRect(x: 0, y: 0, width: 400, height: 100)
+    let inlineItem = RecognizedItem(
+      kind: .text, value: "Passport No: E12345678", rect: CGRect(x: 10, y: 20, width: 220, height: 20))
+    let inlineMasks = detector.masks(in: .init(items: [inlineItem]), region: region)
+    XCTAssertEqual(inlineMasks.count, 1)
+    XCTAssertGreaterThan(inlineMasks[0].box.minX, 100, "Label 'Passport No:' should not be masked")
+
+    // Tier B: Two-box spatial neighbor layout (Left -> Right)
+    let labelBox = RecognizedItem(
+      kind: .text, value: "Passport No.", rect: CGRect(x: 20, y: 40, width: 110, height: 20))
+    let valueBox = RecognizedItem(
+      kind: .text, value: "K87654321", rect: CGRect(x: 150, y: 40, width: 90, height: 20))
+    let spatialLeftMasks = detector.masks(
+      in: .init(items: [labelBox, valueBox]), region: region)
+    XCTAssertEqual(spatialLeftMasks.count, 1)
+    XCTAssertTrue(spatialLeftMasks[0].box.contains(valueBox.rect))
+    XCTAssertFalse(spatialLeftMasks[0].box.intersects(labelBox.rect))
+
+    // Tier B: Two-box spatial neighbor layout (Above -> Below in bottom-left coordinates)
+    let aboveLabel = RecognizedItem(
+      kind: .text, value: "Passport No.", rect: CGRect(x: 20, y: 68, width: 110, height: 18))
+    let belowValue = RecognizedItem(
+      kind: .text, value: "K87654321", rect: CGRect(x: 20, y: 40, width: 95, height: 20))
+    let spatialAboveMasks = detector.masks(
+      in: .init(items: [aboveLabel, belowValue]), region: region)
+    XCTAssertEqual(spatialAboveMasks.count, 1)
+    XCTAssertTrue(spatialAboveMasks[0].box.contains(belowValue.rect))
+    XCTAssertFalse(spatialAboveMasks[0].box.contains(aboveLabel.rect))
+  }
+
+  func testChinaHKMacauTaiwanIDs() throws {
+    let detector = SensitiveDetector(enabled: [.cnHkMoTwId])
+    let samples: [(String, String)] = [
+      ("ID 11010519491231002X end", "11010519491231002X"),
+      ("HKID: A123456(3)", "A123456(3)"),
+      ("Taiwan A123456789 ok", "A123456789"),
+      ("Permit H1234567890 ok", "H1234567890"),
+      ("回乡证：H12345678", "H12345678"),
+      ("台胞证：12345678", "12345678"),
+    ]
+    for (input, expected) in samples {
+      let hits = detector.matches(input)
+      XCTAssertEqual(hits.count, 1, input)
+      XCTAssertEqual(String(input[hits[0].1]), expected, input)
+    }
+  }
+
+  func testOverseasNationalAndTaxIDs() throws {
+    let detector = SensitiveDetector(enabled: [.overseasNationalId])
+    let samples: [(String, String)] = [
+      ("NRIC S1234567D", "S1234567D"),
+      ("FIN G1234567X", "G1234567X"),
+      ("NIN QQ 12 34 56 C", "QQ 12 34 56 C"),
+      ("SSN 123-45-6789", "123-45-6789"),
+      ("ITIN 912-75-4321", "912-75-4321"),
+      ("SSN: 123456789", "123456789"),
+      ("RRN 900101-1234568", "900101-1234568"),
+      ("SIN: 046 454 286", "046 454 286"),
+      ("マイナンバー：1234 5678 9018", "1234 5678 9018"),
+    ]
+    for (input, expected) in samples {
+      let hits = detector.matches(input)
+      XCTAssertEqual(hits.count, 1, input)
+      XCTAssertEqual(String(input[hits[0].1]), expected, input)
+    }
+  }
+
+  func testDriverLicenseAndResidencePermits() throws {
+    let detector = SensitiveDetector(enabled: [.driverLicenseResidence])
+    let samples: [(String, String)] = [
+      ("DL: D123-4567-8901", "D123-4567-8901"),
+      ("驾驶证号 310101199001011234", "310101199001011234"),
+      ("Residence Permit: RP9823412", "RP9823412"),
+    ]
+    for (input, expected) in samples {
+      let hits = detector.matches(input)
+      XCTAssertEqual(hits.count, 1, input)
+      XCTAssertEqual(String(input[hits[0].1]), expected, input)
+    }
+  }
+
+  func testInternationalPhonesAndGlobalCards() throws {
+    let phoneDetector = SensitiveDetector(enabled: [.phoneInternational])
+    let phones = [
+      "+1 (415) 555-2671",
+      "+65 9123 4567",
+      "+44 7911 123456",
+      "+852 9123 4567",
+      "+86 138 0013 8000",
+    ]
+    for phone in phones {
+      let hits = phoneDetector.matches("Call \(phone) now")
+      XCTAssertEqual(hits.count, 1, phone)
+      XCTAssertEqual(String("Call \(phone) now"[hits[0].1]), phone, phone)
+    }
+
+    let cardDetector = SensitiveDetector(enabled: [.bankCreditCard])
+    let cards = [
+      "4111 1111 1111 1111",       // Visa 16
+      "5500 0000 0000 0004",       // Mastercard 16
+      "3782 822463 10005",         // Amex 15
+      "6222 0202 0001 2345 670",   // UnionPay 19
+    ]
+    for card in cards {
+      let hits = cardDetector.matches("Card: \(card)")
+      XCTAssertEqual(hits.count, 1, card)
+      XCTAssertEqual(String("Card: \(card)"[hits[0].1]), card, card)
+    }
+
+    let secretDetector = SensitiveDetector(enabled: [.secretToken])
+    XCTAssertEqual(secretDetector.matches("-----BEGIN RSA PRIVATE KEY-----").count, 1)
+    XCTAssertEqual(secretDetector.matches("sk-proj-abcdefghijkl123456").count, 1)
+    XCTAssertEqual(secretDetector.matches("AKIAIOSFODNN7EXAMPLE").count, 1)
+  }
+
+  func testFalsePositiveGuards() {
+    let allEnabled = SensitiveDetector(enabled: Set(SensitiveCategory.allCases))
+
+    // Invalid check digits must NOT redact
+    let invalidChecksums = [
+      "110105194912310025",        // Invalid Mainland China ID check digit
+      "99010519491231002X",        // Invalid China province prefix
+      "A123456(4)",                // Invalid HKID check digit
+      "A123456788",                // Invalid Taiwan ID check digit
+      "S1234567A",                 // Invalid Singapore NRIC check letter
+      "G1234567Z",                 // Invalid Singapore FIN check letter
+      "900101-1234567",            // Invalid Korean RRN check digit
+      "4111 1111 1111 1112",       // Non-Luhn 16-digit number
+      "5500 0000 0000 0005",       // Non-Luhn Mastercard
+      "BG 12 34 56 C",             // Forbidden UK NIN prefix
+      "SIN: 046 454 287",          // Non-Luhn Canada SIN
+      "マイナンバー：1234 5678 9017", // Invalid Japan My Number check digit
+    ]
+    for sample in invalidChecksums {
+      XCTAssertTrue(allEnabled.matches(sample).isEmpty, "Unexpected match for \(sample)")
+    }
+
+    // Bare order numbers, dimensions, timestamps, semantic versions, invalid SSNs
+    let nonSensitiveSamples = [
+      "Order #2026121501",
+      "2560x1440",
+      "2026-12-15T20:31:51+08:00",
+      "v1.2.3.4",
+      "000-12-3456",
+      "666-12-3456",
+      "123-00-4567",
+      "Passport 20261215",
+    ]
+    for sample in nonSensitiveSamples {
+      XCTAssertTrue(allEnabled.matches(sample).isEmpty, "Unexpected match for \(sample)")
+    }
   }
   func testSourceAndThumbnailReplaced() async throws {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

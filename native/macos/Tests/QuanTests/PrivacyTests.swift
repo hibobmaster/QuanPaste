@@ -42,13 +42,15 @@ final class PrivacyTests: XCTestCase {
     let prefs = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { prefs.removePersistentDomain(forName: suite) }
 
-    XCTAssertEqual(SensitiveCategory.enabled(prefs).count, SensitiveCategory.allCases.count)
-    for category in SensitiveCategory.allCases {
-      prefs.set(true, forKey: "skipMask." + category.rawValue)
-    }
+    XCTAssertEqual(SensitiveCategory.allCases.count, 11)
+    XCTAssertEqual(SensitiveCategory.defaultEnabledSet.count, 10)
+    XCTAssertFalse(SensitiveCategory.defaultEnabledSet.contains(.driverLicenseResidence))
+    XCTAssertEqual(SensitiveCategory.enabled(prefs), SensitiveCategory.defaultEnabledSet)
+
+    SensitiveCategory.save([], to: prefs)
     XCTAssertEqual(SensitiveCategory.enabled(prefs).count, 0)
-    prefs.set(false, forKey: "skipMask." + SensitiveCategory.secret.rawValue)
-    XCTAssertEqual(SensitiveCategory.enabled(prefs).count, 1)
+    SensitiveCategory.save([.secretToken], to: prefs)
+    XCTAssertEqual(SensitiveCategory.enabled(prefs), [.secretToken])
 
     defaults.set(AppLanguage.zhHans.rawValue, forKey: AppLanguage.preferenceKey)
     XCTAssertEqual(
@@ -76,5 +78,87 @@ final class PrivacyTests: XCTestCase {
     XCTAssertEqual(
       SensitiveCategory.redactionSubtitle(enabledCount: 5),
       "Automatically redact keys, tokens, and passwords on capture (5 categories enabled)")
+  }
+
+  func testLegacyEightRuleMigrationToElevenRules() throws {
+    let suite = UUID().uuidString
+    let prefs = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { prefs.removePersistentDomain(forName: suite) }
+
+    // Simulate legacy v1 user preferences (8 legacy keys)
+    prefs.set(true, forKey: "skipMask.phone")     // disabled
+    prefs.set(false, forKey: "skipMask.email")    // enabled
+    prefs.set(true, forKey: "skipMask.identity")  // disabled
+    prefs.set(true, forKey: "skipMask.card")      // disabled
+    prefs.set(false, forKey: "skipMask.ip")       // enabled
+    prefs.set(true, forKey: "skipMask.secret")    // disabled
+    prefs.set(true, forKey: "skipMask.qr")        // disabled
+    prefs.set(false, forKey: "skipMask.code")     // enabled
+
+    let migrated = SensitiveCategory.enabled(prefs)
+    XCTAssertFalse(migrated.contains(.phoneInternational))
+    XCTAssertTrue(migrated.contains(.email))
+    XCTAssertFalse(migrated.contains(.cnHkMoTwId))
+    XCTAssertFalse(migrated.contains(.bankCreditCard))
+    XCTAssertTrue(migrated.contains(.ipAddress))
+    XCTAssertFalse(migrated.contains(.secretToken))
+    XCTAssertFalse(migrated.contains(.qrCode))
+    XCTAssertTrue(migrated.contains(.barcode))
+
+    // New categories use their defaults
+    XCTAssertTrue(migrated.contains(.passportTravel))
+    XCTAssertTrue(migrated.contains(.overseasNationalId))
+    XCTAssertFalse(migrated.contains(.driverLicenseResidence))
+    XCTAssertEqual(migrated.count, 5)
+    XCTAssertEqual(prefs.integer(forKey: SensitiveCategory.rulesVersionKey), SensitiveCategory.currentRulesVersion)
+  }
+
+  @MainActor func testRedactionRulesDraftStateAndRollback() throws {
+    let suite = UUID().uuidString
+    let prefs = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { prefs.removePersistentDomain(forName: suite) }
+
+    let previous = defaults.object(forKey: AppLanguage.preferenceKey)
+    defer {
+      if let previous {
+        defaults.set(previous, forKey: AppLanguage.preferenceKey)
+      } else {
+        defaults.removeObject(forKey: AppLanguage.preferenceKey)
+      }
+    }
+    defaults.set(AppLanguage.zhHans.rawValue, forKey: AppLanguage.preferenceKey)
+
+    var draft = RedactionRulesDraft(prefs: prefs)
+    XCTAssertEqual(draft.enabledCount, 10)
+    XCTAssertEqual(draft.totalCount, 11)
+    XCTAssertEqual(draft.counterLabel, "已启用 10 / 11 项")
+    XCTAssertEqual(draft.toggleAllLabel, "全选")
+
+    // Select All -> 11 / 11 -> label switches to 清空
+    draft.toggleSelectAll()
+    XCTAssertEqual(draft.enabledCount, 11)
+    XCTAssertEqual(draft.counterLabel, "已启用 11 / 11 项")
+    XCTAssertEqual(draft.toggleAllLabel, "清空")
+
+    // Clear -> 0 / 11 -> label switches back to 全选
+    draft.toggleSelectAll()
+    XCTAssertEqual(draft.enabledCount, 0)
+    XCTAssertEqual(draft.counterLabel, "已启用 0 / 11 项")
+    XCTAssertEqual(draft.toggleAllLabel, "全选")
+
+    // Without committing (Cancel), saved preferences remain unchanged at 10 / 11
+    XCTAssertEqual(SensitiveCategory.enabled(prefs).count, 10)
+
+    // Reset Defaults restores 10 / 11 (driverLicenseResidence OFF)
+    draft.resetToDefaults()
+    XCTAssertEqual(draft.enabledCount, 10)
+    XCTAssertFalse(draft.contains(.driverLicenseResidence))
+
+    // Toggle driverLicenseResidence ON and commit
+    draft.toggle(.driverLicenseResidence)
+    XCTAssertEqual(draft.enabledCount, 11)
+    draft.commit(to: prefs)
+    XCTAssertEqual(SensitiveCategory.enabled(prefs).count, 11)
+    XCTAssertTrue(SensitiveCategory.enabled(prefs).contains(.driverLicenseResidence))
   }
 }
