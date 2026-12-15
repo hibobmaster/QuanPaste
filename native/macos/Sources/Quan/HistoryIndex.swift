@@ -1,3 +1,4 @@
+import SQLite3
 import SwiftUI
 
 extension Notification.Name {
@@ -43,10 +44,18 @@ extension HistoryDatabase {
         """)
       // The SQLite secure_delete pragma covers ordinary tables. FTS5 has
       // its own deletion policy for old postings in index segments.
-      do {
-        try exec("INSERT INTO text_search(text_search,rank) VALUES('secure-delete',1)")
-      } catch {
-        compactAfterRemoval = true
+      // Repeating the FTS5 command commits a write even when the value hasn't
+      // changed. Only trust a persisted setting on engines that support it.
+      // If the config cannot be read, still try the command and keep the fallback.
+      let protected =
+        sqlite3_libversion_number() >= 3_042_000
+        && (try? rows("SELECT v FROM text_search_config WHERE k='secure-delete'")) == [["1"]]
+      if !protected {
+        do {
+          try exec("INSERT INTO text_search(text_search,rank) VALUES('secure-delete',1)")
+        } catch {
+          compactAfterRemoval = true
+        }
       }
       // Reconcile when switching back from a system lacking the tokenizer.
       // Avoid scanning OCR bodies at every startup.
@@ -124,8 +133,19 @@ extension Store {
     try Task.checkCancellation()
     let db = try database()
     try db.transaction {
-      try db.exec(failuresOnly ? "DELETE FROM ocr WHERE failed=1" : "DELETE FROM ocr")
-      if db.trigram && !failuresOnly {
+      if failuresOnly {
+        try db.exec("DELETE FROM ocr WHERE failed=1")
+        return
+      }
+      // A disabled index is checked on every launch. Leave empty tables alone.
+      let hasText = try !db.rows("SELECT 1 FROM ocr LIMIT 1").isEmpty
+      if hasText { try db.exec("DELETE FROM ocr") }
+      guard db.trigram else { return }
+      // Triggers only remove rows that still have a matching OCR record.
+      // Rebuilding FTS without deleting orphans would index them again.
+      let orphans = try !db.rows("SELECT 1 FROM text_search LIMIT 1").isEmpty
+      if orphans { try db.exec("DELETE FROM text_search") }
+      if hasText || orphans {
         try db.exec("INSERT INTO text_search(text_search) VALUES('rebuild')")
       }
     }

@@ -4,6 +4,53 @@ import XCTest
 @testable import Quan
 
 final class IndexTests: XCTestCase {
+  func testDisabledSearchCleansOrphanTextOnlyOnce() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let db = try HistoryDatabase(root)
+    guard db.trigram else { return }
+    // Simulate an inconsistent index with no matching OCR record.
+    try db.exec("INSERT INTO text_search(body) VALUES('orphan sample 8355')")
+    try await Store(root).clearIndex()
+    XCTAssertTrue(try db.rows("SELECT body FROM text_search").isEmpty)
+    XCTAssertTrue(
+      try db.rows("SELECT rowid FROM text_search WHERE text_search MATCH '8355'").isEmpty)
+    let bytes = try Data(contentsOf: root.appendingPathComponent("history.db"))
+    XCTAssertNil(bytes.range(of: Data("orphan sample 8355".utf8)))
+    if !db.compactAfterRemoval {
+      let version = try db.rows("PRAGMA data_version")
+      try await Store(root).clearIndex()
+      XCTAssertEqual(try db.rows("PRAGMA data_version"), version)
+    }
+  }
+
+  func testReopeningCurrentIndexDoesNotWriteAndRestoresDisabledProtection() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let db = try HistoryDatabase(root)
+    let id = UUID().uuidString.lowercased()
+    try db.rows("INSERT INTO shots VALUES(?)", [id])
+    try db.rows("INSERT INTO ocr VALUES(?, ?, 0)", [id, "synthetic 8355"])
+    // Observe commits by other connections without depending on filesystem timestamps.
+    let version = try db.rows("PRAGMA data_version")
+    let reopened = try HistoryDatabase(root)
+    XCTAssertEqual(reopened.trigram, db.trigram)
+    XCTAssertEqual(try reopened.rows("SELECT body FROM ocr"), [["synthetic 8355"]])
+    guard db.trigram, !db.compactAfterRemoval else { return }
+    XCTAssertEqual(try db.rows("PRAGMA data_version"), version)
+    let option = "SELECT v FROM text_search_config WHERE k='secure-delete'"
+    XCTAssertEqual(try db.rows(option), [["1"]])
+    try db.exec("INSERT INTO text_search(text_search,rank) VALUES('secure-delete',0)")
+    XCTAssertNotEqual(try db.rows(option), [["1"]])
+    let repaired = try HistoryDatabase(root)
+    XCTAssertTrue(repaired.trigram)
+    XCTAssertFalse(repaired.compactAfterRemoval)
+    XCTAssertEqual(try repaired.rows(option), [["1"]])
+    XCTAssertEqual(
+      try repaired.rows("SELECT body FROM text_search WHERE text_search MATCH '8355'"),
+      [["synthetic 8355"]])
+  }
+
   func testDebounceHidesOldResultsUntilCurrentSearchCompletes() {
     let waiting = HistorySearch(revision: 1, input: "截图", settled: "截")
     XCTAssertFalse(waiting.ready)
