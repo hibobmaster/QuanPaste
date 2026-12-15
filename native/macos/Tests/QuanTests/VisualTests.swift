@@ -47,7 +47,28 @@ final class VisualTests: XCTestCase {
     XCTAssertGreaterThanOrEqual(canvas.header.minY, canvas.viewport.maxY)
     XCTAssertLessThanOrEqual(e.bar.maxY, canvas.viewport.minY)
     try checkViewSnapshot(e, "canvas")
+    for tool in [AnnotationTool.highlighter, .mosaic, .blur, .eraser, .arrow] {
+      e.tool = tool
+      let cells = e.styleLayout()
+      XCTAssertFalse(cells.isEmpty)
+      XCTAssertTrue(cells.allSatisfy { e.bounds.contains($0.1) })
+      if tool != .arrow {
+        let options = NSMenu()
+        cells.first?.0.run(options)
+        XCTAssertEqual(options.items.count, tool.regions.count)
+      }
+    }
+    let recipe = CaptureRecipe(name: "Region", source: .sized, command: "editor.copy")
+    let row = ShortcutRow(
+      id: "capture", index: 0, name: ShortcutAction.capture.name, icon: "viewfinder")
     for (name, view) in [
+      ("recipe", AnyView(RecipeForm(recipe: recipe, save: { _ in }))),
+      ("rules", AnyView(ShortcutRuleForm(row: row, rules: "Example.app", save: { _ in }))),
+      (
+        "gesture",
+        AnyView(
+          VStack(spacing: 12) { SuperCaptureOptions() }.padding().frame(width: 460, height: 270))
+      ),
       ("inputs", AnyView(InputOptions())), ("integration", AnyView(IntegrationSettings())),
     ] {
       for dark in [false, true] {

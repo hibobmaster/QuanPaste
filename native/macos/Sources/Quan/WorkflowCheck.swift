@@ -41,6 +41,7 @@ import ScreenCaptureKit
       try await liveScroll(.manual)
       try await liveScroll(.simulated)
       if AXIsProcessTrusted() && CGPreflightPostEventAccess() {
+        try await verifySuperCapture()
         try await liveScroll(.automatic)
       } else {
         print("SKIP live automatic scroll: accessibility or event posting is unavailable")
@@ -77,7 +78,36 @@ import ScreenCaptureKit
     defaults.set(false, forKey: "includeCursor")
     await app.capture(false, measuring: true, start: .previous)
     try require(selected()?.selection == rect && selected()?.displayID == id, "Repeat region")
-    print("PASS custom size, cursor on/off, refresh, repeat region")
+    app.end()
+    let recipe = CaptureRecipe(
+      name: "Repeat with arrow", source: .previous, command: "editor.arrow")
+    recipe.run()
+    try await wait("Repeat with tool") { !app.busy && selected()?.tool == .arrow }
+    guard let active = selected(), active.selection == rect else { throw Failure("Recipe region") }
+    active.marks = [mark]
+    func key(_ type: NSEvent.EventType) throws -> NSEvent {
+      guard
+        let event = NSEvent.keyEvent(
+          with: type, location: .zero, modifierFlags: [],
+          timestamp: ProcessInfo.processInfo.systemUptime,
+          windowNumber: active.window?.windowNumber ?? 0, context: nil, characters: "",
+          charactersIgnoringModifiers: "", isARepeat: false, keyCode: 96)
+      else { throw Failure("F5") }
+      return event
+    }
+    let before = CaptureSession.samples
+    active.keyDown(with: try key(.keyDown))
+    try await wait("Held F5") { CaptureSession.samples >= before + 3 }
+    active.keyUp(with: try key(.keyUp))
+    try await wait("Release F5") { !app.busy }
+    let stopped = CaptureSession.samples
+    try await Task.sleep(for: .milliseconds(450))
+    try require(
+      stopped == CaptureSession.samples && active.selection == rect && active.marks == [mark],
+      "Refresh did not stop or lost edits")
+    print(
+      "PASS custom size, cursor on/off, refresh, repeat region, recipe and held F5",
+      stopped - before, "frames, idle after release")
   }
   static func verifyEdits() async throws {
     let store = Store.shared
@@ -226,5 +256,56 @@ import ScreenCaptureKit
     print(
       "PASS stitch", width, "x", total, "frames", count + 1, "align+previews ms",
       (merge - start) * 1000, "compose ms", (end - merge) * 1000)
+  }
+}
+
+extension WorkflowCheck {
+  static func verifySuperCapture() async throws {
+    guard VerificationScope.isIsolated, let display = NSScreen.screens.first else {
+      throw Failure("Isolation")
+    }
+    let center = CGPoint(x: display.visibleFrame.minX + 210, y: display.frame.midY)
+    let shield = Panel(CGRect(origin: center, size: .zero).insetBy(dx: -180, dy: -130))
+    shield.level = .screenSaver
+    shield.animationBehavior = .none
+    shield.contentView = NSTextField(labelWithString: "QuanPaste • Super capture test")
+    shield.orderFrontRegardless()
+    defaults.set(true, forKey: "superCapture")
+    app.superCapture.install()
+    defer {
+      defaults.removeObject(forKey: "superCapture")
+      app.superCapture.install()
+      app.end()
+      shield.close()
+    }
+    try require(app.superCapture.installed, "Modifier drag event tap")
+    let a = CGPoint(x: center.x - 90, y: center.y + 60)
+    let b = CGPoint(x: center.x + 90, y: center.y - 60)
+    try await wait("Modifier test panel") {
+      [a, b].allSatisfy {
+        NSWindow.windowNumber(at: $0, belowWindowWithWindowNumber: 0) == shield.windowNumber
+      }
+    }
+    // Only post inside the disposable panel. A missed tap cannot click a desktop app.
+    for (type, point) in [
+      (CGEventType.leftMouseDown, a), (.leftMouseDragged, b), (.leftMouseUp, b),
+    ] {
+      let location = CGPoint(x: point.x, y: display.frame.maxY - point.y)
+      guard
+        let event = CGEvent(
+          mouseEventSource: nil, mouseType: type, mouseCursorPosition: location, mouseButton: .left)
+      else { throw Failure("Mouse event") }
+      event.flags = [.maskAlternate, .maskShift]
+      event.post(tap: .cgSessionEventTap)
+    }
+    try await wait("Modifier drag capture") { !app.busy && !app.panels.isEmpty }
+    guard app.panels.count == 1, let editor = app.panels.first?.contentView as? Editor else {
+      throw Failure("Modifier display")
+    }
+    let rect = CGRect(
+      x: (a.x - display.frame.minX) * editor.scale, y: (b.y - display.frame.minY) * editor.scale,
+      width: 180 * editor.scale, height: 120 * editor.scale)
+    try require(editor.selection == rect && editor.initial == nil, "Modifier drag region")
+    print("PASS modifier drag via Quartz event tap, selection", rect.size)
   }
 }
