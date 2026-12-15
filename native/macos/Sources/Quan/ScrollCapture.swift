@@ -83,6 +83,8 @@ struct ScrollTarget: Equatable {
         point, front: NSWorkspace.shared.frontmostApplication?.processIdentifier,
         windows: Self.ordered(), focusedFrame: { AXUIElement.focusedFrame(for: pid) })
   }
+  static let syntheticWheelTag: Int64 = 0x5150_5343
+
   func wheelEvent(_ distance: Int32, to point: CGPoint, hitWindow: Int) -> CGEvent? {
     guard distance > 0 else { return nil }
     return signedWheelEvent(-distance, to: point, hitWindow: hitWindow)
@@ -97,6 +99,7 @@ struct ScrollTarget: Equatable {
     event.location = point
     event.flags = []
     event.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(pid))
+    event.setIntegerValueField(.eventSourceUserData, value: Self.syntheticWheelTag)
     return event
   }
   @MainActor func send(_ distance: Int32, to point: CGPoint) -> Bool {
@@ -270,12 +273,127 @@ private final class NonKeyPanel: Panel {
   override var canBecomeMain: Bool { false }
 }
 
+/// Active-session keyboard & manual-scroll monitor that works without stealing focus
+/// from the target window: swallows Esc / Return / Space / Cmd+Z cleanly and detects
+/// real user trackpad/wheel scrolling to hand over smoothly from Auto to Manual mode.
+@MainActor final class ScrollInputMonitor {
+  private var tap: CFMachPort?
+  private var source: CFRunLoopSource?
+  private var globalFallback: Any?
+  private var localFallback: Any?
+  private weak var owner: ScrollController?
+
+  func start(for controller: ScrollController) {
+    stop()
+    owner = controller
+    if AXIsProcessTrusted() {
+      let mask = (CGEventMask(1) << CGEventType.keyDown.rawValue)
+        | (CGEventMask(1) << CGEventType.scrollWheel.rawValue)
+      let unmanaged = Unmanaged.passUnretained(self).toOpaque()
+      if let port = CGEvent.tapCreate(
+        tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
+        eventsOfInterest: mask,
+        callback: { _, type, event, userInfo in
+          guard let userInfo else { return Unmanaged.passUnretained(event) }
+          let monitor = Unmanaged<ScrollInputMonitor>.fromOpaque(userInfo).takeUnretainedValue()
+          return MainActor.assumeIsolated {
+            monitor.handleTap(type: type, event: event)
+          }
+        }, userInfo: unmanaged),
+        let runLoopSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0)
+      {
+        tap = port
+        source = runLoopSource
+        CFRunLoopAddSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
+        CGEvent.tapEnable(tap: port, enable: true)
+        return
+      }
+    }
+    // Fallback when Accessibility is unavailable (manual mode only): observe global/local keys.
+    globalFallback = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+      Task { @MainActor in _ = self?.handleKey(keyCode: Int64(event.keyCode), flags: event.modifierFlags) }
+    }
+    localFallback = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+      let consumed = self?.handleKey(keyCode: Int64(event.keyCode), flags: event.modifierFlags) ?? false
+      return consumed ? nil : event
+    }
+  }
+
+  func stop() {
+    if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
+    source = nil
+    if let tap { CFMachPortInvalidate(tap) }
+    tap = nil
+    if let globalFallback { NSEvent.removeMonitor(globalFallback) }
+    globalFallback = nil
+    if let localFallback { NSEvent.removeMonitor(localFallback) }
+    localFallback = nil
+    owner = nil
+  }
+
+  private func handleTap(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+    if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+      if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+      return Unmanaged.passUnretained(event)
+    }
+    if type == .scrollWheel {
+      let tag = event.getIntegerValueField(.eventSourceUserData)
+      let dy = event.getIntegerValueField(.scrollWheelEventPointDeltaAxis1)
+      let lines = event.getIntegerValueField(.scrollWheelEventDeltaAxis1)
+      if tag != ScrollTarget.syntheticWheelTag, dy != 0 || lines != 0,
+        owner?.containsQuartzPoint(event.location) == true
+      {
+        owner?.handoverToManual()
+      }
+      return Unmanaged.passUnretained(event)
+    }
+    if type == .keyDown {
+      let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+      var mods: NSEvent.ModifierFlags = []
+      if event.flags.contains(.maskCommand) { mods.insert(.command) }
+      if event.flags.contains(.maskControl) { mods.insert(.control) }
+      if event.flags.contains(.maskAlternate) { mods.insert(.option) }
+      if event.flags.contains(.maskShift) { mods.insert(.shift) }
+      if handleKey(keyCode: keyCode, flags: mods) {
+        return nil
+      }
+    }
+    return Unmanaged.passUnretained(event)
+  }
+
+  private func handleKey(keyCode: Int64, flags: NSEvent.ModifierFlags) -> Bool {
+    guard let owner else { return false }
+    let mods = flags.intersection([.command, .control, .option, .shift])
+    if mods.isEmpty {
+      switch keyCode {
+      case 53:  // Esc
+        owner.close()
+        return true
+      case 36, 76:  // Return / Numpad Enter
+        if owner.ready { owner.finish() }
+        return true
+      case 49:  // Space
+        owner.togglePause()
+        return true
+      default:
+        return false
+      }
+    }
+    if mods == .command && keyCode == 6 {  // Cmd+Z
+      if owner.canUndo { owner.undo() }
+      return true
+    }
+    return false
+  }
+}
+
 /// Click-through 4-edge visual frame drawn strictly outside the selected capture region,
 /// so the user always sees the active scroll area while WindowServer hit-testing inside
 /// the region remains completely unobstructed.
 @MainActor final class ScrollRegionBorder {
   private var edges = [Panel]()
   private var color: NSColor = .systemBlue
+  private var pulseTask: Task<Void, Never>?
 
   init(display: NSScreen, rect: CGRect, scale: CGFloat) {
     let screenRect = CGRect(
@@ -283,7 +401,7 @@ private final class NonKeyPanel: Panel {
       y: display.frame.minY + rect.minY / scale,
       width: rect.width / scale,
       height: rect.height / scale)
-    let t: CGFloat = 2.5
+    let t: CGFloat = 2
     let gap: CGFloat = 1
     let frames = [
       CGRect(
@@ -308,7 +426,7 @@ private final class NonKeyPanel: Panel {
       p.animationBehavior = .none
       p.hasShadow = false
       p.isOpaque = false
-      p.backgroundColor = color.withAlphaComponent(0.9)
+      p.backgroundColor = color.withAlphaComponent(0.82)
       p.orderFrontRegardless()
       edges.append(p)
     }
@@ -317,16 +435,32 @@ private final class NonKeyPanel: Panel {
   func setColor(_ newColor: NSColor) {
     guard newColor != color else { return }
     color = newColor
-    for edge in edges { edge.backgroundColor = newColor.withAlphaComponent(0.9) }
+    for edge in edges { edge.backgroundColor = newColor.withAlphaComponent(0.82) }
+  }
+
+  func pulse() {
+    pulseTask?.cancel()
+    for edge in edges { edge.backgroundColor = color.withAlphaComponent(1.0) }
+    pulseTask = Task { @MainActor [weak self] in
+      try? await Task.sleep(for: .milliseconds(160))
+      guard let self, !Task.isCancelled else { return }
+      for edge in self.edges { edge.backgroundColor = self.color.withAlphaComponent(0.82) }
+    }
   }
 
   func close() {
+    pulseTask?.cancel()
+    pulseTask = nil
     for edge in edges { edge.orderOut(nil) }
     edges.removeAll()
   }
 }
 
 @MainActor final class ScrollController: ObservableObject {
+  static let panelWidth: CGFloat = 248
+  static let expandedHeight: CGFloat = 408
+  static let collapsedHeight: CGFloat = 208
+
   let display: NSScreen
   let rect: CGRect
   let scale: CGFloat
@@ -336,6 +470,7 @@ private final class NonKeyPanel: Panel {
   let assembler = FrameAssembler()
   var panel: Panel?
   private var border: ScrollRegionBorder?
+  private let inputMonitor = ScrollInputMonitor()
   var task: Task<Void, Never>?
   var run: ScrollRun
   var stepPlanner: ScrollStepPlanner
@@ -343,6 +478,8 @@ private final class NonKeyPanel: Panel {
   private var frameCount = 0
   @Published var preview: NSImage?
   @Published var info = ""
+  @Published var stitchedHeight = 0
+  @Published var frames = 0
   @Published var hint = ""
   @Published var paused = false
   @Published var warning = false
@@ -350,6 +487,7 @@ private final class NonKeyPanel: Panel {
   @Published var undoCount = 0
   @Published var ready = false
   @Published var automatic: Bool
+  @Published var collapsed = false
 
   init(display: NSScreen, rect: CGRect, driver: ScrollDriver = .system) {
     self.driver = driver
@@ -369,8 +507,8 @@ private final class NonKeyPanel: Panel {
 
   func present() {
     let f = display.visibleFrame
-    let panelWidth: CGFloat = 220
-    let panelHeight: CGFloat = 382
+    let panelWidth = Self.panelWidth
+    let panelHeight = collapsed ? Self.collapsedHeight : Self.expandedHeight
     let screenRect = CGRect(
       x: display.frame.minX + rect.minX / scale,
       y: display.frame.minY + rect.minY / scale,
@@ -388,22 +526,50 @@ private final class NonKeyPanel: Panel {
     border = ScrollRegionBorder(display: display, rect: rect, scale: scale)
     let p = NonKeyPanel(CGRect(x: x, y: y, width: panelWidth, height: panelHeight))
     p.level = .screenSaver
+    p.isOpaque = false
+    p.backgroundColor = .clear
+    p.hasShadow = true
     p.isMovableByWindowBackground = true
     p.contentView = NSHostingView(rootView: ScrollControls(model: self))
     p.orderFrontRegardless()
     panel = p
+    inputMonitor.start(for: self)
     start()
+  }
+
+  func toggleCollapsed() {
+    collapsed.toggle()
+    guard let panel else { return }
+    let targetHeight = collapsed ? Self.collapsedHeight : Self.expandedHeight
+    let old = panel.frame
+    var next = CGRect(
+      x: old.minX, y: old.maxY - targetHeight, width: Self.panelWidth, height: targetHeight)
+    let visible = display.visibleFrame
+    if next.minY < visible.minY + 8 { next.origin.y = visible.minY + 8 }
+    if next.maxY > visible.maxY - 8 { next.origin.y = visible.maxY - 8 - targetHeight }
+    panel.setFrame(
+      next, display: true,
+      animate: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
   }
 
   var manualHint: String {
     tr("请在选区内向下滚动，支持连续滚动", "Scroll down smoothly in the selected area")
   }
 
+  var heightRatioLabel: String? {
+    guard stitchedHeight > 0, rect.height > 0 else { return nil }
+    let ratio = Double(stitchedHeight) / Double(rect.height)
+    guard ratio >= 1.15 else { return nil }
+    return String(format: "%.1f×", ratio)
+  }
+
   private func updateBorderColor() {
     if paused || warning {
       border?.setColor(.systemOrange)
-    } else {
+    } else if automatic {
       border?.setColor(.systemBlue)
+    } else {
+      border?.setColor(.systemGreen)
     }
   }
 
@@ -417,15 +583,50 @@ private final class NonKeyPanel: Panel {
       windowID: target.containedWindow(at: point, size: size))
   }
 
-  func toggleAutomatic() {
-    if automatic {
-      automatic = false
-      start()
-    } else {
+  func setAutomatic(_ enabled: Bool) {
+    guard enabled != automatic || paused else { return }
+    if enabled {
       shouldActivateTarget = true
       automatic = true
       start()
+    } else {
+      automatic = false
+      start()
     }
+  }
+
+  func toggleAutomatic() {
+    setAutomatic(!automatic)
+  }
+
+  func togglePause() {
+    if paused {
+      start()
+    } else {
+      pause(tr("已暂停，按空格或点击继续", "Paused. Press Space or click Resume."))
+    }
+  }
+
+  func containsQuartzPoint(_ quartzPoint: CGPoint) -> Bool {
+    let top = NSScreen.screens.first?.frame.maxY ?? 0
+    let appKit = CGPoint(x: quartzPoint.x, y: top - quartzPoint.y)
+    let screenRect = CGRect(
+      x: display.frame.minX + rect.minX / scale,
+      y: display.frame.minY + rect.minY / scale,
+      width: rect.width / scale,
+      height: rect.height / scale)
+    return screenRect.contains(appKit)
+  }
+
+  /// Seamlessly hands over from Auto to Manual when the user manually scrolls with
+  /// their trackpad or mouse wheel instead of fighting their gesture.
+  func handoverToManual() {
+    guard automatic, !paused else { return }
+    automatic = false
+    run.automatic = false
+    updateBorderColor()
+    start()
+    hint = tr("检测到手动滚动，已切换为手动模式", "Manual scroll detected. Switched to manual.")
   }
 
   private func logFocusDiagnostic(_ reason: String) {
@@ -695,11 +896,15 @@ private final class NonKeyPanel: Panel {
   func update() async {
     let (thumb, h, n, undo) = await assembler.preview()
     let depth = await assembler.undoCount()
+    let grew = n > frameCount && frameCount > 0
     preview = thumb.map { NSImage(cgImage: $0, size: .zero) }
+    stitchedHeight = h
+    frames = n
     info = "\(Int(rect.width)) × \(h) · \(n)"
     frameCount = n
     canUndo = undo
     undoCount = depth
+    if grew { border?.pulse() }
   }
 
   func pause(_ message: String) {
@@ -720,6 +925,7 @@ private final class NonKeyPanel: Panel {
 
   func close(preserveRequest: Bool = false) {
     if !preserveRequest { app.complete(CommandReply(error: CommandFailure.cancelled)) }
+    inputMonitor.stop()
     task?.cancel()
     task = nil
     border?.close()
@@ -731,12 +937,14 @@ private final class NonKeyPanel: Panel {
     app.busy = false
   }
 
-  func finish(limit: Bool = false) {
+  func finish(limit: Bool = false, quickCopy: Bool = false) {
     task?.cancel()
     ready = false
     task = Task {
       let (result, contentSelection) = await assembler.resultWithSelection()
       guard !Task.isCancelled else { return }
+      let captureScale = scale
+      let targetDisplay = display
       close(preserveRequest: true)
       guard let result else {
         app.complete(CommandReply(error: CommandFailure.failed))
@@ -744,72 +952,273 @@ private final class NonKeyPanel: Panel {
         return
       }
       if limit { alert(tr("达到尺寸上限，保留已拼接部分。", "Size limit reached. Keeping accepted frames.")) }
+      if quickCopy {
+        let cropped: CGImage
+        if let sel = contentSelection,
+          let cut = result.cropping(
+            to: CGRect(
+              x: sel.minX, y: CGFloat(result.height) - sel.maxY, width: sel.width,
+              height: sel.height))
+        {
+          cropped = cut
+        } else {
+          cropped = result
+        }
+        let style = FrameStyle()
+        let finalImg = style.render(cropped) ?? cropped
+        let logicalSize = NSSize(
+          width: CGFloat(finalImg.width) / captureScale,
+          height: CGFloat(finalImg.height) / captureScale)
+        if app.interactive != nil {
+          try? await app.returnImage(finalImg)
+          return
+        }
+        do {
+          try await ImageTransfer.copy(
+            finalImg, size: logicalSize, withFile: defaults.bool(forKey: "copyWithFile"))
+          let historyLimit = defaults.bool(forKey: "history") ? defaults.integer(forKey: "limit") : 0
+          if historyLimit > 0 {
+            try? await Store.shared.add(
+              finalImg, limit: historyLimit, id: UUID().uuidString.lowercased(), snapshot: nil)
+            NotificationCenter.default.post(name: .shotsChanged, object: nil)
+          }
+          if defaults.bool(forKey: "autoExport") {
+            let config = Export().fitting(finalImg)
+            _ = try? await Store.shared.quickSave(finalImg, config)
+          }
+        } catch {
+          alert(error.localizedDescription)
+        }
+        return
+      }
       app.edit(
-        ImageDocument(source: result, scale: scale, selection: contentSelection), on: display)
+        ImageDocument(source: result, scale: captureScale, selection: contentSelection),
+        on: targetDisplay)
     }
   }
 }
 
 struct ScrollControls: View {
   @ObservedObject var model: ScrollController
+
   private var statusColor: Color {
     if model.paused || model.warning { return .orange }
     return model.automatic ? .blue : .green
   }
+
+  private var statusTitle: String {
+    if model.paused { return tr("已暂停", "Paused") }
+    if model.warning { return tr("请回滚对齐", "Scroll back") }
+    return model.automatic ? tr("自动滚动中", "Auto-scrolling") : tr("手动滚动中", "Manual scroll")
+  }
+
   var body: some View {
-    VStack(spacing: 8) {
-      HStack(spacing: 6) {
-        Circle().fill(statusColor).frame(width: 7, height: 7)
-        Text(tr("滚动长截图", "Scrolling capture")).font(.headline)
-      }
-      Text(model.info).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-      ZStack {
-        RoundedRectangle(cornerRadius: 6)
-          .fill(Color.primary.opacity(0.05))
-        if let preview = model.preview {
-          Image(nsImage: preview).resizable().scaledToFit()
-            .clipShape(RoundedRectangle(cornerRadius: 5))
-            .padding(2)
-        } else {
-          ProgressView().controlSize(.small)
+    VStack(spacing: 10) {
+      // Header: live status dot + clear mode state + collapse button
+      HStack(alignment: .center, spacing: 8) {
+        VStack(alignment: .leading, spacing: 2) {
+          HStack(spacing: 6) {
+            Circle()
+              .fill(statusColor)
+              .frame(width: 8, height: 8)
+              .shadow(color: statusColor.opacity(0.5), radius: 3)
+            Text(statusTitle)
+              .font(.system(size: 13, weight: .semibold))
+              .lineLimit(1)
+          }
+          Text(model.info.isEmpty ? tr("准备中…", "Preparing…") : model.info)
+            .font(.system(size: 10.5).monospacedDigit())
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
         }
+        Spacer(minLength: 4)
+        Button {
+          model.toggleCollapsed()
+        } label: {
+          Image(systemName: model.collapsed ? "chevron.down" : "chevron.up")
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .frame(width: 22, height: 22)
+            .background(Color.primary.opacity(0.06), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .help(model.collapsed ? tr("展开实时预览", "Show preview") : tr("收起预览", "Hide preview"))
       }
-      .frame(width: 184, height: 174)
-      .overlay(
-        RoundedRectangle(cornerRadius: 6).strokeBorder(
-          (model.warning || model.paused) ? Color.orange.opacity(0.6) : Color.primary.opacity(0.1))
-      )
+
+      // Collapsible live tail preview with height ratio badge
+      if !model.collapsed {
+        ZStack(alignment: .bottomTrailing) {
+          RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .fill(Color.primary.opacity(0.05))
+          if let preview = model.preview {
+            Image(nsImage: preview)
+              .resizable()
+              .scaledToFit()
+              .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+              .padding(3)
+              .frame(maxWidth: .infinity, maxHeight: .infinity)
+          } else {
+            VStack(spacing: 6) {
+              ProgressView().controlSize(.small)
+              Text(tr("正在采集首帧…", "Capturing…"))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+          }
+          if let ratio = model.heightRatioLabel {
+            Text(ratio)
+              .font(.system(size: 10, weight: .semibold).monospacedDigit())
+              .foregroundStyle(.white)
+              .padding(.horizontal, 6)
+              .padding(.vertical, 2)
+              .background(.black.opacity(0.62), in: Capsule())
+              .padding(6)
+          }
+        }
+        .frame(height: 172)
+        .overlay(
+          RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(
+            (model.warning || model.paused)
+              ? Color.orange.opacity(0.55) : Color.primary.opacity(0.1),
+            lineWidth: 0.75)
+        )
+      }
+
+      // Contextual status hint
       Text(model.hint)
-        .font(.caption)
-        .foregroundStyle((model.warning || model.paused) ? .orange : .primary)
+        .font(.system(size: 11))
+        .foregroundStyle((model.warning || model.paused) ? .orange : .secondary)
         .multilineTextAlignment(.center)
-        .frame(height: 36)
-      HStack {
-        Button(model.paused ? tr("继续", "Resume") : tr("暂停", "Pause")) {
-          if model.paused { model.start() } else { model.pause(tr("已暂停", "Paused")) }
+        .lineLimit(2)
+        .frame(maxWidth: .infinity, minHeight: 28)
+
+      // Mode switcher ([ Auto | Manual ]) + Pause/Resume + Undo
+      HStack(spacing: 6) {
+        HStack(spacing: 2) {
+          modePill(tr("自动", "Auto"), active: model.automatic) {
+            model.setAutomatic(true)
+          }
+          modePill(tr("手动", "Manual"), active: !model.automatic) {
+            model.setAutomatic(false)
+          }
         }
-        Button(model.automatic ? tr("手动", "Manual") : tr("自动", "Auto")) {
-          model.toggleAutomatic()
+        .padding(2)
+        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+
+        Spacer(minLength: 2)
+
+        iconActionButton(
+          systemName: model.paused ? "play.fill" : "pause.fill",
+          help: model.paused
+            ? tr("继续（空格）", "Resume (Space)") : tr("暂停（空格）", "Pause (Space)")
+        ) {
+          model.togglePause()
         }
+
         Button {
           model.undo()
         } label: {
           HStack(spacing: 2) {
             Image(systemName: "arrow.uturn.backward")
+              .font(.system(size: 11, weight: .medium))
             if model.undoCount > 1 {
-              Text("\(model.undoCount)").font(.caption2.monospacedDigit())
+              Text("\(model.undoCount)").font(.system(size: 10, weight: .medium).monospacedDigit())
             }
           }
+          .frame(minWidth: 26, minHeight: 24)
+          .padding(.horizontal, model.undoCount > 1 ? 5 : 0)
+          .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
+        .buttonStyle(.plain)
+        .opacity(model.canUndo ? 1 : 0.38)
         .disabled(!model.canUndo)
-        .help(tr("撤销上一帧（最多 8 步）", "Undo last frame (up to 8 steps)"))
-      }.controlSize(.small)
-      HStack {
-        Button(tr("取消", "Cancel")) { model.close() }.keyboardShortcut(.cancelAction)
-        Button(tr("完成", "Finish")) { model.finish() }.disabled(!model.ready).keyboardShortcut(
-          .defaultAction)
+        .help(tr("撤销上一帧（⌘Z，最多 8 步）", "Undo last frame (⌘Z, up to 8)"))
       }
-    }.padding(12).frame(width: 220, height: 382)
+
+      Divider().opacity(0.5)
+
+      // Primary actions: Cancel, Quick Copy, Finish
+      HStack(spacing: 6) {
+        Button(tr("取消", "Cancel")) {
+          model.close()
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.regular)
+        .help(tr("取消滚动截图（Esc）", "Cancel (Esc)"))
+
+        Button {
+          model.finish(quickCopy: true)
+        } label: {
+          Image(systemName: "doc.on.doc")
+            .font(.system(size: 12, weight: .medium))
+            .frame(width: 20, height: 16)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.regular)
+        .disabled(!model.ready)
+        .help(tr("直接复制到剪贴板", "Copy directly to clipboard"))
+
+        Button {
+          model.finish()
+        } label: {
+          Text(tr("完成", "Done"))
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.regular)
+        .disabled(!model.ready)
+        .help(tr("完成并进入编辑（回车）", "Finish and edit (Return)"))
+      }
+
+      Text(tr("空格 暂停 · ⏎ 完成 · Esc 取消", "Space Pause · ⏎ Done · Esc Cancel"))
+        .font(.system(size: 10))
+        .foregroundStyle(.tertiary)
+        .lineLimit(1)
+    }
+    .padding(.horizontal, 12)
+    .padding(.vertical, 11)
+    .frame(
+      width: ScrollController.panelWidth,
+      height: model.collapsed ? ScrollController.collapsedHeight : ScrollController.expandedHeight,
+      alignment: .top
+    )
+    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    .overlay(
+      RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(
+        (model.warning || model.paused)
+          ? Color.orange.opacity(0.45) : Color.primary.opacity(0.14),
+        lineWidth: 0.75)
+    )
+  }
+
+  private func modePill(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      Text(title)
+        .font(.system(size: 11, weight: active ? .semibold : .regular))
+        .foregroundStyle(active ? Color.primary : Color.secondary)
+        .padding(.horizontal, 10)
+        .frame(height: 20)
+        .background(
+          active ? Color(nsColor: .controlBackgroundColor) : Color.clear,
+          in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+        )
+        .shadow(color: active ? .black.opacity(0.12) : .clear, radius: 1, y: 0.5)
+    }
+    .buttonStyle(.plain)
+  }
+
+  private func iconActionButton(
+    systemName: String, help: String, action: @escaping () -> Void
+  ) -> some View {
+    Button(action: action) {
+      Image(systemName: systemName)
+        .font(.system(size: 11, weight: .medium))
+        .frame(width: 26, height: 24)
+        .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+    }
+    .buttonStyle(.plain)
+    .help(help)
   }
 }
 

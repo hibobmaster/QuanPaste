@@ -146,6 +146,13 @@ final class ScrollTests: XCTestCase {
       pid: 14, window: 37, bounds: CGRect(x: 100, y: 100, width: 300, height: 400))
     let up = try XCTUnwrap(target.signedWheelEvent(80, to: target.bounds.center, hitWindow: 37))
     XCTAssertEqual(up.getIntegerValueField(.scrollWheelEventPointDeltaAxis1), 80)
+    XCTAssertEqual(
+      up.getIntegerValueField(.eventSourceUserData), ScrollTarget.syntheticWheelTag)
     XCTAssertNil(target.signedWheelEvent(0, to: target.bounds.center, hitWindow: 37))
+
+    // Short selection (~66pt, e.g. a narrow banner) scales step proportionally instead of overshooting.
+    let shortPlanner = ScrollStepPlanner(viewportPoints: 66)
+    XCTAssertEqual(shortPlanner.current, 29)
+    XCTAssertLessThan(shortPlanner.minStep, 16)
   }
 }
