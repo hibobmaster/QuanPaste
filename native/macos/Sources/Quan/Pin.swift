@@ -5,7 +5,12 @@ class Pin: NSView {
   var needsArchiveImage = true
   var card: Int?
   var sourceID: String? { didSet { app.pinManager.changed() } }
-  var groupName = "" { didSet { app.pinManager.changed() } }
+  var groupName = "" {
+    didSet {
+      app.pinManager.pruneOrder()
+      app.pinManager.changed()
+    }
+  }
   var image: NSImage {
     didSet {
       needsArchiveImage = true

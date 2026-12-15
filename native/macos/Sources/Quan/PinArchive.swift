@@ -3,6 +3,7 @@ import AppKit
 struct PinState: Codable {
   let id: UUID
   var group: String
+  var rank: Int?
   var frame: CGRect
   let thumbnail: CGRect?
   let size: CGSize
@@ -114,9 +115,11 @@ extension PinManager {
     do {
       if enabled {
         if load {
-          for (state, image) in try disk.sync(execute: { try archive.load() }) {
+          let entries = try disk.sync(execute: { try archive.load() })
+          for (state, image) in entries {
             state.restore(image, agent: app)
           }
+          restoreOrder(entries.map { $0.0 })
         }
         self.archive = archive
         items.forEach { $0.needsArchiveImage = true }
@@ -137,9 +140,12 @@ extension PinManager {
   }
   @MainActor func saveSession() {
     guard let archive else { return }
+    let order = groupOrder.isEmpty ? [] : groups
     for pin in items where !redacting.contains(pin.id) {
       let visible = solo == nil ? nil : beforeSolo.contains(pin.id)
-      guard let state = PinState(pin, visible: visible) else { continue }
+      guard var record = PinState(pin, visible: visible) else { continue }
+      record.rank = order.firstIndex(of: record.group)
+      let state = record
       let picture = pin.needsArchiveImage ? pin.base : nil
       if pin.needsArchiveImage && picture == nil { continue }
       pin.needsArchiveImage = false

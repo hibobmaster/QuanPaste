@@ -17,7 +17,47 @@ final class PinManager: NSObject, NSMenuDelegate {
   var pendingWrite: DispatchWorkItem?
   var panels = [Panel]()
   var items: [Pin] { panels.compactMap { $0.contentView as? Pin } }
-  var groups: [String] { Set(items.map(\.groupName)).sorted() }
+  // Persist ranks with opt-in pin archives only. Never copy group names to preferences.
+  private(set) var groupOrder = [String]()
+  var groups: [String] {
+    let active = Set(items.map(\.groupName))
+    return groupOrder.filter(active.contains) + active.subtracting(groupOrder).sorted()
+  }
+  func restoreOrder(_ states: [PinState]) {
+    let ranked = states.compactMap { state in state.rank.map { ($0, state.group) } }.sorted {
+      $0 < $1
+    }
+    var seen = Set<String>()
+    groupOrder = ranked.map(\.1).filter { seen.insert($0).inserted }
+  }
+  func pruneOrder() {
+    guard !groupOrder.isEmpty else { return }
+    let active = Set(items.map(\.groupName))
+    groupOrder.removeAll { !active.contains($0) }
+  }
+  func reorder(_ name: String, to index: Int) {
+    var order = groups
+    guard let old = order.firstIndex(of: name), order.indices.contains(index), old != index else {
+      return
+    }
+    order.insert(order.remove(at: old), at: index)
+    groupOrder = order
+    changed()
+  }
+  func resetOrder() {
+    groupOrder = []
+    changed()
+  }
+  func rename(_ name: String, to value: String) {
+    guard !value.isEmpty, name != value else { return }
+    let pins = group(name)
+    var order = groupOrder
+    if let i = order.firstIndex(of: name), group(value).isEmpty { order[i] = value }
+    pins.forEach { $0.groupName = value }
+    groupOrder = order
+    pruneOrder()
+    changed()
+  }
   var selected = Set<UUID>() { didSet { items.forEach { $0.needsDisplay = true } } }
   var solo: UUID?
   var beforeSolo = Set<UUID>()
@@ -34,6 +74,7 @@ final class PinManager: NSObject, NSMenuDelegate {
     beforeSolo.remove(pin.id)
     discard(pin.id)
     panels.removeAll { $0.contentView === pin }
+    pruneOrder()
   }
   func toggle(_ pin: Pin) {
     if !selected.insert(pin.id).inserted { selected.remove(pin.id) }
@@ -110,7 +151,7 @@ final class PinManager: NSObject, NSMenuDelegate {
     }
     let pins = targets(pin)
     let move = menu.group(tr("移至分组", "Move to group"))
-    for name in Set(groups + [""]).sorted() {
+    for name in (groups.contains("") ? groups : [""] + groups) {
       move.command(label(name), checked: name == pin.groupName) {
         pins.forEach { $0.groupName = name }
       }
@@ -147,7 +188,11 @@ final class PinManager: NSObject, NSMenuDelegate {
     }
     menu.command(tr("取消多选", "Deselect all")) { [weak self] in self?.selected = [] }
     menu.addItem(.separator())
-    for name in groups {
+    if !groupOrder.isEmpty {
+      menu.command(tr("恢复按名称排序", "Sort by name")) { [weak self] in self?.resetOrder() }
+    }
+    let order = groups
+    for (index, name) in order.enumerated() {
       let sub = menu.group(label(name) + "  (\(group(name).count))")
       sub.command(tr("显示 / 隐藏", "Show / hide")) { [weak self] in
         if let self { toggleVisibility(group(name)) }
@@ -155,13 +200,25 @@ final class PinManager: NSObject, NSMenuDelegate {
       sub.command(tr("选中整组", "Select group")) { [weak self] in
         if let self { selected = Set(group(name).map(\.id)) }
       }
+      if index > 0 {
+        sub.command(tr("分组上移", "Move group up")) { [weak self] in self?.reorder(name, to: index - 1)
+        }
+      }
+      if index + 1 < order.count {
+        sub.command(tr("分组下移", "Move group down")) { [weak self] in
+          self?.reorder(name, to: index + 1)
+        }
+      }
+      if index > 1 {
+        sub.command(tr("移至首位", "Move to top")) { [weak self] in self?.reorder(name, to: 0) }
+      }
       if !name.isEmpty {
         sub.command(tr("重命名…", "Rename…")) { [weak self] in
           guard let self,
             let value = askText(tr("分组名称", "Group name"), name)?.trimmingCharacters(
               in: .whitespacesAndNewlines), !value.isEmpty
           else { return }
-          group(name).forEach { $0.groupName = value }
+          rename(name, to: value)
         }
         sub.command(tr("解散分组", "Ungroup")) { [weak self] in
           self?.group(name).forEach { $0.groupName = "" }
