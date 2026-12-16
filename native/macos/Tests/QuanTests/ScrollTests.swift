@@ -155,4 +155,127 @@ final class ScrollTests: XCTestCase {
     XCTAssertEqual(shortPlanner.current, 29)
     XCTAssertLessThan(shortPlanner.minStep, 16)
   }
+
+  @MainActor func testSetAutomaticWithoutPermissionPromptsAndPausesWhenOpeningSettings() throws {
+    let screen = try XCTUnwrap(NSScreen.screens.first, "No screen available")
+    var promptCount = 0
+    var promptedAccess: AutoScrollAccess?
+    let driver = ScrollDriver(
+      available: { _, _ in false },
+      advance: { _, _, _ in false },
+      accessState: { .missingAccessibility },
+      promptPermission: { access in
+        promptCount += 1
+        promptedAccess = access
+        return true
+      })
+    let model = ScrollController(
+      display: screen, rect: CGRect(x: 20, y: 20, width: 320, height: 240), driver: driver)
+    defer { model.close(preserveRequest: true) }
+
+    model.setAutomatic(true)
+    XCTAssertEqual(promptCount, 1)
+    XCTAssertEqual(promptedAccess, .missingAccessibility)
+    XCTAssertFalse(model.automatic)
+    XCTAssertTrue(model.paused)
+    XCTAssertFalse(model.hint.isEmpty)
+    XCTAssertNotEqual(model.hint, model.manualHint)
+  }
+
+  @MainActor func testSetAutomaticWithoutPermissionKeepsManualWhenUserDeclines() throws {
+    let screen = try XCTUnwrap(NSScreen.screens.first, "No screen available")
+    var promptCount = 0
+    let driver = ScrollDriver(
+      available: { _, _ in false },
+      advance: { _, _, _ in false },
+      accessState: { .missingAccessibility },
+      promptPermission: { _ in
+        promptCount += 1
+        return false
+      })
+    let model = ScrollController(
+      display: screen, rect: CGRect(x: 20, y: 20, width: 320, height: 240), driver: driver)
+    defer { model.close(preserveRequest: true) }
+
+    model.setAutomatic(true)
+    XCTAssertEqual(promptCount, 1)
+    XCTAssertFalse(model.automatic)
+    XCTAssertFalse(model.paused)
+    XCTAssertFalse(model.hint.isEmpty)
+    XCTAssertNotEqual(model.hint, model.manualHint)
+  }
+
+  @MainActor func testSetAutomaticStartsAutoIfPermissionGrantedDuringPrompt() throws {
+    let screen = try XCTUnwrap(NSScreen.screens.first, "No screen available")
+    var granted = false
+    var promptCount = 0
+    let driver = ScrollDriver(
+      available: { _, _ in granted },
+      advance: { _, _, _ in true },
+      accessState: { granted ? .granted : .missingAccessibility },
+      promptPermission: { _ in
+        promptCount += 1
+        granted = true
+        return true
+      })
+    let model = ScrollController(
+      display: screen, rect: CGRect(x: 20, y: 20, width: 320, height: 240), driver: driver)
+    defer { model.close(preserveRequest: true) }
+
+    model.setAutomatic(true)
+    XCTAssertEqual(promptCount, 1)
+    XCTAssertTrue(model.automatic)
+    XCTAssertFalse(model.paused)
+    XCTAssertTrue(model.shouldActivateTarget)
+  }
+
+  @MainActor func testSetAutomaticAfterGrantingPermissionStartsAutoWithoutReprompting() throws {
+    let screen = try XCTUnwrap(NSScreen.screens.first, "No screen available")
+    var granted = false
+    var promptCount = 0
+    let driver = ScrollDriver(
+      available: { _, _ in granted },
+      advance: { _, _, _ in true },
+      accessState: { granted ? .granted : .missingAccessibility },
+      promptPermission: { _ in
+        promptCount += 1
+        return true
+      })
+    let model = ScrollController(
+      display: screen, rect: CGRect(x: 20, y: 20, width: 320, height: 240), driver: driver)
+    defer { model.close(preserveRequest: true) }
+
+    model.setAutomatic(true)
+    XCTAssertEqual(promptCount, 1)
+    XCTAssertFalse(model.automatic)
+    XCTAssertTrue(model.paused)
+
+    granted = true
+    model.setAutomatic(true)
+    XCTAssertEqual(promptCount, 1)
+    XCTAssertTrue(model.automatic)
+    XCTAssertFalse(model.paused)
+    XCTAssertTrue(model.shouldActivateTarget)
+  }
+
+  @MainActor func testSetAutomaticPromptsRelaunchWhenAccessibilityGrantedButPostEventUnavailable() throws {
+    let screen = try XCTUnwrap(NSScreen.screens.first, "No screen available")
+    var promptedAccess: AutoScrollAccess?
+    let driver = ScrollDriver(
+      available: { _, _ in false },
+      advance: { _, _, _ in false },
+      accessState: { .needsPostEventRelaunch },
+      promptPermission: { access in
+        promptedAccess = access
+        return true
+      })
+    let model = ScrollController(
+      display: screen, rect: CGRect(x: 20, y: 20, width: 320, height: 240), driver: driver)
+    defer { model.close(preserveRequest: true) }
+
+    model.setAutomatic(true)
+    XCTAssertEqual(promptedAccess, .needsPostEventRelaunch)
+    XCTAssertFalse(model.automatic)
+    XCTAssertTrue(model.paused)
+  }
 }

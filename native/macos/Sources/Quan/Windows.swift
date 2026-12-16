@@ -136,7 +136,7 @@ struct Preferences: View {
   @State var section = 0
   @State var screen = CGPreflightScreenCaptureAccess()
   @State var access = AXIsProcessTrusted()
-  @State var posting = CGPreflightPostEventAccess()
+  @State var posting = PrivacyPane.hasPostEventAccess()
   @State var login = SMAppService.mainApp.status
   @State var redactionCount = SensitiveCategory.enabled().count
   @State var toolbarPinnedCount = ToolbarConfig.load().pinned.count
@@ -239,7 +239,7 @@ struct Preferences: View {
     ) { _ in
       screen = CGPreflightScreenCaptureAccess()
       access = AXIsProcessTrusted()
-      posting = CGPreflightPostEventAccess()
+      posting = PrivacyPane.hasPostEventAccess()
       login = SMAppService.mainApp.status
       redactionCount = SensitiveCategory.enabled().count
       toolbarPinnedCount = ToolbarConfig.load().pinned.count
@@ -453,7 +453,7 @@ struct Preferences: View {
             if posting {
               PrivacyPane.accessibility.open()
             } else {
-              posting = CGRequestPostEventAccess()
+              posting = PrivacyPane.hasPostEventAccess()
               if !posting { PrivacyPane.accessibility.open() }
             }
           }

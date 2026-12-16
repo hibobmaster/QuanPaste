@@ -152,14 +152,15 @@ struct SuperCaptureOptions: View {
       )
     ).settingsNote()
     if enabled && !ready {
+      let accessSection = PrivacyPane.accessibility.section
       Text(
         tr(
-          "未启用，请允许录屏与辅助功能后重试。", "尚未啟用，請允許螢幕錄製與輔助使用後重試。",
-          "Not active. Allow screen recording and Accessibility, then retry.")
+          "未启用，请允许录屏与\(accessSection)后重试。", "尚未啟用，請允許螢幕錄製與\(accessSection)後重試。",
+          "Not active. Allow screen recording and \(accessSection), then retry.")
       ).settingsNote()
       HStack {
         Button(tr("录屏", "螢幕錄製", "Screen Recording")) { PrivacyPane.screen.open() }
-        Button(tr("辅助功能", "輔助使用", "Accessibility")) { PrivacyPane.accessibility.open() }
+        Button(accessSection) { PrivacyPane.accessibility.open() }
         Button(tr("重试", "重試", "Retry")) { apply() }
       }
     }

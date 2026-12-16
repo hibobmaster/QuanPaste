@@ -78,7 +78,7 @@ struct ScrollTarget: Equatable {
       && Self.activeWindow(for: pid, windows: windows, focusedFrame: focusedFrame) == self
   }
   @MainActor func canScroll(_ point: CGPoint) -> Bool {
-    AXIsProcessTrusted() && CGPreflightPostEventAccess()
+    PrivacyPane.hasAutoScrollAccess()
       && isFocused(
         point, front: NSWorkspace.shared.frontmostApplication?.processIdentifier,
         windows: Self.ordered(), focusedFrame: { AXUIElement.focusedFrame(for: pid) })
@@ -132,21 +132,29 @@ struct ScrollDriver {
   let available: @MainActor (ScrollTarget, CGPoint) -> Bool
   let advance: @MainActor (ScrollTarget, CGPoint, Int32) -> Bool
   let reverse: (@MainActor (ScrollTarget, CGPoint, Int32) -> Bool)?
+  let accessState: @MainActor () -> AutoScrollAccess
+  let promptPermission: @MainActor (AutoScrollAccess) -> Bool
 
   init(
     available: @escaping @MainActor (ScrollTarget, CGPoint) -> Bool,
     advance: @escaping @MainActor (ScrollTarget, CGPoint, Int32) -> Bool,
-    reverse: (@MainActor (ScrollTarget, CGPoint, Int32) -> Bool)? = nil
+    reverse: (@MainActor (ScrollTarget, CGPoint, Int32) -> Bool)? = nil,
+    accessState: @escaping @MainActor () -> AutoScrollAccess = { .granted },
+    promptPermission: @escaping @MainActor (AutoScrollAccess) -> Bool = { _ in false }
   ) {
     self.available = available
     self.advance = advance
     self.reverse = reverse
+    self.accessState = accessState
+    self.promptPermission = promptPermission
   }
 
   static let system = Self(
     available: { $0.canScroll($1) },
     advance: { $0.send($2, to: $1) },
-    reverse: { $0.sendReverse($2, to: $1) })
+    reverse: { $0.sendReverse($2, to: $1) },
+    accessState: { PrivacyPane.autoScrollAccess() },
+    promptPermission: { PrivacyPane.promptAutoScrollAccess($0) })
 
   @MainActor func send(_ target: ScrollTarget?, to point: CGPoint, distance: Int32) -> Bool {
     guard let target, distance > 0 else { return false }
@@ -319,6 +327,11 @@ private final class NonKeyPanel: Panel {
     }
   }
 
+  func refreshForPermissionIfNeeded(for controller: ScrollController) {
+    guard tap == nil, AXIsProcessTrusted() else { return }
+    start(for: controller)
+  }
+
   func stop() {
     if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
     source = nil
@@ -448,6 +461,16 @@ private final class NonKeyPanel: Panel {
     }
   }
 
+  func setVisible(_ visible: Bool) {
+    for edge in edges {
+      if visible {
+        edge.orderFrontRegardless()
+      } else {
+        edge.orderOut(nil)
+      }
+    }
+  }
+
   func close() {
     pulseTask?.cancel()
     pulseTask = nil
@@ -475,6 +498,7 @@ private final class NonKeyPanel: Panel {
   var run: ScrollRun
   var stepPlanner: ScrollStepPlanner
   var shouldActivateTarget = false
+  private var promptingPermission = false
   private var frameCount = 0
   @Published var preview: NSImage?
   @Published var info = ""
@@ -586,12 +610,89 @@ private final class NonKeyPanel: Panel {
   func setAutomatic(_ enabled: Bool) {
     guard enabled != automatic || paused else { return }
     if enabled {
+      let access = driver.accessState()
+      if access != .granted {
+        promptForAutoScrollPermission(access)
+        return
+      }
+      if panel != nil {
+        inputMonitor.refreshForPermissionIfNeeded(for: self)
+      }
       shouldActivateTarget = true
       automatic = true
       start()
     } else {
       automatic = false
       start()
+    }
+  }
+
+  private func promptForAutoScrollPermission(_ access: AutoScrollAccess) {
+    guard !promptingPermission else { return }
+    promptingPermission = true
+    defer { promptingPermission = false }
+
+    let wasPresented = panel != nil
+    let wasPaused = paused
+    task?.cancel()
+    task = nil
+    if wasPresented {
+      inputMonitor.stop()
+      border?.setVisible(false)
+      panel?.orderOut(nil)
+    }
+
+    let tookAction = driver.promptPermission(access)
+
+    if wasPresented, panel != nil {
+      border?.setVisible(true)
+      panel?.orderFrontRegardless()
+      inputMonitor.start(for: self)
+    }
+
+    if driver.accessState() == .granted {
+      shouldActivateTarget = true
+      automatic = true
+      start()
+      return
+    }
+
+    automatic = false
+    run.automatic = false
+    let section = PrivacyPane.accessibility.section
+    if tookAction {
+      if access == .needsPostEventRelaunch {
+        pause(
+          tr(
+            "请重新启动应用以启用自动滚动，或继续手动滚动",
+            "請重新啟動 App 以啟用自動捲動，或繼續手動捲動",
+            "Relaunch the app to enable Auto-scroll, or continue manually."))
+      } else {
+        pause(
+          tr(
+            "授权后请切回目标窗口，再点击「自动」开始",
+            "授權後請切回目標視窗，再點按「自動」開始",
+            "After granting access, refocus the target window and click Auto."))
+      }
+    } else if wasPaused {
+      pause(
+        tr(
+          "需要「\(section)」权限才能自动滚动，可继续手动滚动",
+          "需要「\(section)」權限才能自動捲動，可繼續手動捲動",
+          "\(section) permission is required for Auto-scroll. You can continue manually."))
+    } else {
+      let manualFallbackHint = tr(
+        "未授权「\(section)」，继续手动滚动",
+        "未授權「\(section)」，繼續手動捲動",
+        "\(section) not granted. Continuing manual scroll.")
+      if wasPresented {
+        start(initialHint: manualFallbackHint)
+      } else {
+        paused = false
+        warning = false
+        updateBorderColor()
+        hint = manualFallbackHint
+      }
     }
   }
 
@@ -652,7 +753,7 @@ private final class NonKeyPanel: Panel {
   private func activateTargetIfRequested() async {
     guard shouldActivateTarget else { return }
     shouldActivateTarget = false
-    guard let target, AXIsProcessTrusted(), CGPreflightPostEventAccess() else { return }
+    guard let target, driver.accessState() == .granted else { return }
     if NSApp.isActive || !driver.available(target, point) {
       if let running = NSRunningApplication(processIdentifier: target.pid) {
         if NSApp.isActive {
@@ -712,18 +813,19 @@ private final class NonKeyPanel: Panel {
     return ok
   }
 
-  func start() {
+  func start(initialHint: String? = nil) {
     task?.cancel()
     paused = false
     warning = false
     updateBorderColor()
-    hint = automatic ? tr("准备自动滚动", "準備自動捲動", "Preparing to scroll") : manualHint
+    hint = automatic ? tr("准备自动滚动", "準備自動捲動", "Preparing to scroll") : (initialHint ?? manualHint)
     run = ScrollRun(automatic: automatic, accepted: max(0, frameCount - 1))
     task = Task { @MainActor in
       do {
         await activateTargetIfRequested()
         try Task.checkCancellation()
-        hint = automatic ? tr("准备自动滚动", "準備自動捲動", "Preparing to scroll") : manualHint
+        updateBorderColor()
+        hint = automatic ? tr("准备自动滚动", "準備自動捲動", "Preparing to scroll") : (initialHint ?? manualHint)
         let content = try await SCShareableContent.excludingDesktopWindows(
           false, onScreenWindowsOnly: true)
         if !ready {
@@ -741,7 +843,13 @@ private final class NonKeyPanel: Panel {
             guard try await sendStep(step) else {
               automatic = false
               run.automatic = false
-              hint = tr("请切换到目标窗口并手动滚动", "請切換至目標視窗並手動捲動", "Focus the target and scroll manually")
+              updateBorderColor()
+              hint = driver.accessState() == .granted
+                ? tr("请切换到目标窗口并手动滚动", "請切換至目標視窗並手動捲動", "Focus the target and scroll manually")
+                : tr(
+                  "缺少「\(PrivacyPane.accessibility.section)」权限，已切换为手动模式",
+                  "缺少「\(PrivacyPane.accessibility.section)」權限，已切換為手動模式",
+                  "\(PrivacyPane.accessibility.section) permission required. Switched to manual.")
               continue
             }
             hint = tr("自动向下滚动中…", "自動向下捲動中…", "Scrolling down…")
@@ -1255,7 +1363,7 @@ extension Editor {
     // If QuanPaste was activated (e.g. via mouse-clicking the menu bar or overflow menu)
     // or the user selected a background window, cleanly hand activation back to the target
     // window once before starting auto-scroll.
-    if AXIsProcessTrusted(), CGPreflightPostEventAccess(),
+    if PrivacyPane.hasAutoScrollAccess(),
       NSApp.isActive || !model.automatic
     {
       model.shouldActivateTarget = true
