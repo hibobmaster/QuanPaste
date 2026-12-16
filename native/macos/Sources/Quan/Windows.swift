@@ -515,8 +515,8 @@ struct Preferences: View {
 
   private var about: some View {
     let version =
-      Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.8.0"
-    let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "8"
+      Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0"
+    let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "10"
     return VStack(spacing: 6) {
       Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 72, height: 72)
         .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
