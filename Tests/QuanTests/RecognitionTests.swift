@@ -63,11 +63,11 @@ final class RecognitionTests: XCTestCase {
     let image = await Self.sample("qa@example.test")
     let result = try await RecognitionService.shared.recognize(image, locations: true)
     let marks = SensitiveDetector(enabled: [.email]).masks(in: result, region: image.pixelBounds)
-    XCTAssertFalse(marks.isEmpty)
+    XCTAssertFalse(marks.isEmpty, "Synthetic OCR output: \(result.text.debugDescription)")
     let doc = ImageDocument(source: image, annotations: marks)
     let output = EditorSession(doc).rendered()!
     let final = try await RecognitionService.shared.recognize(output)
-    XCTAssertFalse(final.text.contains("example"))
+    XCTAssertFalse(final.text.contains("example"), final.text)
   }
   func testMultipleSensitiveLines() async throws {
     let values = [

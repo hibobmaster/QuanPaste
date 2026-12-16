@@ -15,7 +15,7 @@ struct SensitiveDetector {
   // MARK: - Compiled Regexes
 
   private static let emailRegex = try! NSRegularExpression(
-    pattern: #"(?i)[\w.%+\-]+@[\w.\-]+\.[a-z]{2,63}"#)
+    pattern: #"(?i)[\w.%+\-]+\h?@\h?[\w.\-]+\h?\.\h?[a-z]{2,63}"#)
   private static let cnPhoneRegex = try! NSRegularExpression(
     pattern: #"(?<!\d)(?:\+?86[\s\-]?)?1[3-9]\d[\s\-]?\d{4}[\s\-]?\d{4}(?!\d)"#)
   private static let intlPhoneRegex = try! NSRegularExpression(

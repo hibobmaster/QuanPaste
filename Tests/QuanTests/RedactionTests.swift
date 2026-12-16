@@ -66,6 +66,17 @@ final class RedactionTests: XCTestCase {
     XCTAssertEqual(masks.first?.box.midX, 160)
     XCTAssertLessThan(masks.first?.box.width ?? .infinity, 120)
   }
+  func testOCRSpacingInSensitiveText() throws {
+    let cards = SensitiveDetector(enabled: [.bankCreditCard])
+    XCTAssertEqual(cards.matches("4111 11111111 1111").count, 1)
+    XCTAssertTrue(cards.matches("4111 11111111 1112").isEmpty)
+    XCTAssertTrue(cards.matches("411 111111111 1111").isEmpty)
+    let emails = SensitiveDetector(enabled: [.email])
+    let line = "Contact qa @ example. test today"
+    let hit = try XCTUnwrap(emails.matches(line).first)
+    XCTAssertEqual(String(line[hit.1]), "qa @ example. test")
+    XCTAssertTrue(emails.matches("qa@\nexample.test").isEmpty)
+  }
   func testPunctuationAndFalsePositives() throws {
     let detector = SensitiveDetector(enabled: [.ipAddress, .secretToken])
     for s in ["::ffff:192.0.2.128", "192.0.2.128", "2001:db8:0:0:0:0:2:1"] {

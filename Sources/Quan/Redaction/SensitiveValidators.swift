@@ -344,9 +344,13 @@ extension SensitiveDetector {
       let groups = s.split(separator: sep, omittingEmptySubsequences: false).map(\.count)
       if groups.contains(0) { return false }
       let isStandardFour = groups.dropLast().allSatisfy { $0 == 4 } && (1...4).contains(groups.last ?? 0)
+      // OCR can omit spaces between adjacent four-digit groups. Keep the issuer
+      // and Luhn checks below, and still reject separators off a group boundary.
+      let mergedGroups =
+        hasSpace && groups.reduce(0, +) == 16 && groups.allSatisfy { $0.isMultiple(of: 4) }
       let isAmex = groups == [4, 6, 5]
       let isAltStandard = groups == [4, 6, 4] || groups == [6, 13] || groups == [4, 4, 4, 7]
-      guard isStandardFour || isAmex || isAltStandard else { return false }
+      guard isStandardFour || mergedGroups || isAmex || isAltStandard else { return false }
     }
 
     let digits = s.compactMap(\.wholeNumberValue)
