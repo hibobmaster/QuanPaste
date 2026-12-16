@@ -1,9 +1,13 @@
 name: macOS
-on: [push, pull_request]
+on:
+  push:
+    tags-ignore: ['v*']
+  pull_request:
+  workflow_call:
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: macOS-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 env:
   XCODE_VERSION: '27.2'
@@ -17,7 +21,7 @@ jobs:
   package:
     runs-on: xcode-27
     env:
-      QUANPASTE_VISION_CPU_ONLY: '1'
+      QUANPASTE_SPLIT_VISION_TESTS: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
@@ -51,3 +55,32 @@ jobs:
           app="$(cat build/last-dist)/QuanPaste.app"
           codesign --verify --deep --strict "$app"
           "$app/Contents/MacOS/QuanPaste" --help
+
+      - name: Archive the SwiftPM test bundle for macOS 26
+        run: |
+          bin=$(swift build --show-bin-path)
+          bundle=QuanTests.xctest
+          if [[ ! -d "$bin/$bundle" ]]; then bundle=QuanPastePackageTests.xctest; fi
+          tar -C "$bin" -czf vision-tests.tar.gz "$bundle"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vision-tests
+          path: vision-tests.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+  vision:
+    needs: package
+    # Accurate multilingual OCR fails on the virtualized macOS 27 image, even on CPU.
+    runs-on: macos-26
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vision-tests
+      - name: Test OCR, barcodes and history indexing
+        shell: bash
+        run: |
+          tar -xzf vision-tests.tar.gz
+          xcrun xctest -XCTest 'QuanTests.RecognitionTests,QuanTests.IndexTests' ./*.xctest 2>&1 | tee vision.log
+          # XCTest can exit successfully when a test filter matches nothing.
+          grep -F "Test Suite 'RecognitionTests' passed" vision.log
+          grep -F "Test Suite 'IndexTests' passed" vision.log

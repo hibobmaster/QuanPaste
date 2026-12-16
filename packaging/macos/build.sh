@@ -14,7 +14,12 @@ case "$mode" in
 esac
 mkdir -p build
 bash packaging/macos/webp.sh
-swift test
+# The vision job runs these two suites from this same test bundle on macOS 26.
+if [[ "${QUANPASTE_SPLIT_VISION_TESTS:-}" == 1 ]]; then
+  swift test --skip '^QuanTests\.(RecognitionTests|IndexTests)/'
+else
+  swift test
+fi
 release_flags=(-c release -Xswiftc -Osize -Xlinker -dead_strip)
 swift build "${release_flags[@]}" --product QuanPaste
 if [[ "$mode" == development ]]; then
