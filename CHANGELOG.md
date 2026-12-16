@@ -1,31 +1,31 @@
-# 更新日志
+# Changelog
 
 ## 1.0.0 · 2026-12-16
 
-- **多语言与本地化**：新增简体中文、繁体中文与英文界面，支持跟随系统或在「设置 → 通用」手动切换。
-- **内联富文本标注**：支持直接在画布内编辑文字，新增系统字体选择器与样式调整。
-- **工具栏与样式栏重构**：精简截图工具栏并支持溢出菜单与工具自定义；二级样式栏将取色器前置，支持滚轮/触控板调节大小与不透明度。
-- **隐私脱敏与权限界面改版**：重设「隐私与权限」标签页与规则配置弹窗，离线敏感信息检测扩展至 11 类。
-- **原生窗口与区域捕获优化**：窗口截图保留原生透明圆角，改进窗口与子控件悬停识别体验。
-- **滚动长截图优化**：全新玻璃态悬浮控制条，支持自动步长自适应、手动滚动无缝接管、全局快捷键，并在未授权开启自动滚动时弹窗引导（适配 macOS 27「设备控制和数据访问」文案与权限状态检测）。
+- **Multilingual Support & Localization**: Added Simplified Chinese, Traditional Chinese, and English interfaces, following the system language or selectable manually in **Settings → General**.
+- **Inline Rich Text Annotation**: Edit text directly on the canvas with a searchable system font picker and per-range styling options.
+- **Toolbar & Style Bar Redesign**: Streamlined the capture toolbar with an overflow menu and customizable tool layout; placed the color picker first in the secondary style bar with scroll/trackpad support for size and opacity adjustments.
+- **Privacy Redaction & Permissions UI**: Redesigned the **Privacy & Permissions** tab and redaction rules sheet, expanding offline sensitive-data detection to 11 categories.
+- **Native Window & Region Capture**: Preserved native transparent rounded corners on window captures and improved hover detection for windows and subviews.
+- **Vertical Scrolling Capture**: Added a glass-style floating control bar with adaptive step planning, seamless manual scroll takeover, global shortcuts, and permission guidance when Auto-scroll is triggered without authorization (adapted to macOS 27 **Device Control and Data Access** labels and live permission checks).
 
 ## 0.8.0 · 2026-12-15
 
-- **标注系统**：统一截图、长图、贴图、白板与历史渲染管线；新增折线、序号、放大标注、箭头端点、分工具笔尖、套索多选与滤镜/遮挡旋转。
-- **截图与长图**：新增延时、重复选区、活动窗口、刷新（按住 F5 连续刷新）、白板与圆角边框阴影；支持纵向滚动长截图与自动/手动拼接。
-- **桌面贴图**：支持再编辑、裁剪、滤镜、多选、分组排序、颜色卡片、拖入图片及可选的现场恢复。
-- **本地识别与历史搜索**：集成 Apple Vision 本地 OCR 与条码识别、敏感信息遮挡、FTS5 历史全文检索与旧库迁移。
-- **定制与自动化**：新增全局自定义动作、按热键排除应用、触发角、菜单栏动作、单实例命令行与四个 macOS 快捷指令动作。
+- **Annotation Pipeline**: Unified rendering across capture, scrolling capture, pins, whiteboards, and history; added polyline, numbered badges, loupe magnifier, arrow heads, per-tool brush tips, lasso multi-selection, and rotation for filters and redaction masks.
+- **Capture & Scrolling**: Added delayed capture, repeat last region, active window, refresh (hold `F5` to repeat), whiteboard/transparent board modes, and rounded corner/border/shadow framing; added vertical scrolling capture with Auto and Manual stitching.
+- **Desktop Pins**: Added re-editing, cropping, filters, multi-selection, grouping and ordering, color cards, drag-and-drop images, and optional session recovery.
+- **Local Recognition & History Search**: Integrated on-device Apple Vision OCR and barcode/QR recognition, sensitive-data redaction, FTS5 full-text history search, and legacy database migration.
+- **Customization & Automation**: Added global custom capture recipes, per-app hotkey exclusions, screen hot corners, menu bar actions, a single-instance CLI, and four macOS Shortcuts actions.
 
 ## 0.3.0 · 2026-12-14
 
-- 快捷键支持逐项录制、停用、恢复默认与冲突提示，支持组合键与 F1–F12。
-- 截图历史按日期分组，支持缩略图调节、键盘导航、大图预览及保留上限管理。
+- Added per-action shortcut recording, disabling, default restoration, and conflict detection supporting modifier combinations and `F1–F12`.
+- Grouped screenshot history by date with adjustable thumbnail sizes, keyboard navigation, large preview, and retention limits.
 
 ## 0.2.0 · 2026-12-14
 
-- 重构为 SwiftUI/AppKit 原生架构，接入系统 SQLite3 与静态 libwebp。
+- Rebuilt on a native SwiftUI/AppKit architecture backed by system SQLite3 and statically linked `libwebp`.
 
 ## 0.1.0
 
-- 初始版本：菜单栏截图、基础标注、桌面贴图、像素取色与本地历史记录。
+- Initial release: menu bar screenshot capture, basic annotations, desktop pins, pixel color picker, and local history.
