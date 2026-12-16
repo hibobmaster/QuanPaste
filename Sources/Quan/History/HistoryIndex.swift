@@ -1,5 +1,6 @@
 package import Combine
 package import Foundation
+import OSLog
 import SQLite3
 import SwiftUI
 
@@ -56,6 +57,7 @@ extension HistoryDatabase {
         do {
           try exec("INSERT INTO text_search(text_search,rank) VALUES('secure-delete',1)")
         } catch {
+          Log.history.notice("FTS5 secure-delete unsupported; falling back to compactAfterRemoval: \(error.localizedDescription, privacy: .public)")
           compactAfterRemoval = true
         }
       }
@@ -72,6 +74,7 @@ extension HistoryDatabase {
       }
       trigram = true
     } catch {
+      Log.history.warning("FTS5 trigram setup failed; falling back to linear scan: \(error.localizedDescription, privacy: .public)")
       try exec("DROP TRIGGER IF EXISTS ocr_add; DROP TRIGGER IF EXISTS ocr_drop")
       trigram = false
       compactAfterRemoval = false
@@ -220,6 +223,7 @@ extension Store {
         schedule()
       } catch {
         if !Task.isCancelled {
+          Log.history.error("History index configuration failed: \(error.localizedDescription, privacy: .public)")
           self.error = error.localizedDescription
           task = nil
         }
@@ -247,7 +251,10 @@ extension Store {
               text = try await RecognitionService.shared.recognize(
                 img, background: true, codes: false
               ).text
-            } catch is CancellationError { throw CancellationError() } catch { text = nil }
+            } catch is CancellationError { throw CancellationError() } catch {
+              Log.ocr.warning("Background OCR failed for history entry: \(error.localizedDescription, privacy: .public)")
+              text = nil
+            }
             try Task.checkCancellation()
             if try await store.index(id, text: text) {
               if text == nil { progress.failed += 1 } else { progress.done += 1 }
@@ -256,7 +263,12 @@ extension Store {
             if requested { break }
           }
         } while requested && !Task.isCancelled
-      } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+      } catch {
+        if !Task.isCancelled {
+          Log.history.error("History index scheduling failed: \(error.localizedDescription, privacy: .public)")
+          self.error = error.localizedDescription
+        }
+      }
       if !Task.isCancelled { task = nil }
     }
   }

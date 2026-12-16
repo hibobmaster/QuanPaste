@@ -1,5 +1,6 @@
 import Carbon
 import Combine
+import OSLog
 import SwiftUI
 
 struct Shortcut: Sendable {
@@ -146,11 +147,13 @@ struct Shortcut: Sendable {
       let key = Shortcut(value: k)
       guard let idx = Shortcut.names.firstIndex(of: key.parts.last!) else { return false }
       var ref: EventHotKeyRef?
-      guard
-        RegisterEventHotKey(
-          Shortcut.codes[idx], key.mask, EventHotKeyID(signature: 0x5150_4153, id: next),
-          GetApplicationEventTarget(), UInt32(kEventHotKeyExclusive), &ref) == noErr, let ref
-      else { return false }
+      let status = RegisterEventHotKey(
+        Shortcut.codes[idx], key.mask, EventHotKeyID(signature: 0x5150_4153, id: next),
+        GetApplicationEventTarget(), UInt32(kEventHotKeyExclusive), &ref)
+      guard status == noErr, let ref else {
+        Log.shortcuts.warning("Failed to register hotkey: status=\(status, privacy: .public)")
+        return false
+      }
       refs[next] = ref
     }
     active[k] = next

@@ -2,8 +2,6 @@ import AppKit
 import OSLog
 import ScreenCaptureKit
 
-private let scrollLog = Logger(subsystem: "com.bobmaster.quanpaste", category: "scroll")
-
 extension ScrollController {
   private func logFocusDiagnostic(_ reason: String) {
     let front = NSWorkspace.shared.frontmostApplication
@@ -20,7 +18,7 @@ extension ScrollController {
     let top = NSScreen.screens.first?.frame.maxY ?? 0
     let hit = NSWindow.windowNumber(
       at: CGPoint(x: point.x, y: top - point.y), belowWindowWithWindowNumber: 0)
-    scrollLog.notice(
+    Log.scroll.notice(
       "\(reason, privacy: .public): nsAppActive=\(NSApp.isActive) front=\(frontName, privacy: .public)(\(frontPid)) targetPid=\(targetPid) targetWin=\(targetWin) atPtWin=\(atPt?.window ?? 0) activeWin=\(activeWin?.window ?? 0) hitWin=\(hit) targetBounds=\(String(describing: self.target?.bounds), privacy: .public) axFrame=\(String(describing: axFrame), privacy: .public) rect=\(String(describing: self.rect), privacy: .public) pt=\(String(describing: self.point), privacy: .public)"
     )
   }
@@ -199,7 +197,7 @@ extension ScrollController {
               automatic = false
               hint = tr("scroll.no_movement_scroll_manually")
             case .pause:
-              scrollLog.notice("auto_pause_no_overlap step=\(step) accepted=\(self.run.accepted) rect=\(String(describing: self.rect), privacy: .public)")
+              Log.scroll.notice("auto_pause_no_overlap step=\(step) accepted=\(self.run.accepted) rect=\(String(describing: self.rect), privacy: .public)")
               automatic = false
               pause(tr("scroll.no_overlap_scroll_back"))
               return
@@ -244,7 +242,7 @@ extension ScrollController {
         }
       } catch is CancellationError {} catch {
         guard !Task.isCancelled else { return }
-        scrollLog.notice("scroll_loop_error: \(error.localizedDescription, privacy: .public)")
+        Log.scroll.error("scroll_loop_error: \(error.localizedDescription, privacy: .public)")
         logFocusDiagnostic("scroll_loop_error")
         pause(tr("scroll.restore_the_target_window"))
       }

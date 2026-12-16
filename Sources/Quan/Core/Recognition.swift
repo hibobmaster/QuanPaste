@@ -1,4 +1,5 @@
 import AppKit
+import OSLog
 import Vision
 
 // `VNRecognizedText` is an immutable Vision recognition output.
@@ -107,7 +108,10 @@ package actor RecognitionService {
         let top = CGRect(
           x: rect.minX, y: CGFloat(image.height) - rect.maxY, width: rect.width, height: rect.height
         )
-        guard let cut = image.cropping(to: top) else { throw CocoaError(.fileReadCorruptFile) }
+        guard let cut = image.cropping(to: top) else {
+          Log.ocr.error("Failed to crop OCR tile \(Int(rect.width), privacy: .public)x\(Int(rect.height), privacy: .public)")
+          throw CocoaError(.fileReadCorruptFile)
+        }
         // Small strips of mixed Chinese and Latin text benefit from a larger
         // raster. The aspect ratio stays fixed, so Vision's normalized boxes
         // still map directly to the original tile. Keep the longest edge <= 3072.
@@ -220,7 +224,12 @@ package actor RecognitionService {
         selected.isEnabled = !value.isEmpty
         text.string = value.isEmpty ? tr("ocr.no_text_or_codes") : value
         copy.isEnabled = !value.isEmpty
-      } catch { if !Task.isCancelled { text.string = error.localizedDescription } }
+      } catch {
+        if !Task.isCancelled {
+          Log.ocr.error("Recognition panel failed: \(error.localizedDescription, privacy: .public)")
+          text.string = error.localizedDescription
+        }
+      }
     }
   }
   private func copy(_ value: String?) {

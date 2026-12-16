@@ -1,5 +1,6 @@
 package import AppKit
 public import Foundation
+import OSLog
 
 extension Notification.Name { static let shotsChanged = Notification.Name("QuanPasteShotsChanged") }
 package let defaultKeys = ["A", "S", "H", "C", "R"]
@@ -32,12 +33,25 @@ package final class Legacy: NSObject, XMLParserDelegate {
   package func migrate(_ url: URL, _ prefs: UserDefaults) {
     guard !prefs.bool(forKey: "migrated02") else { return }
     if FileManager.default.fileExists(atPath: url.path) {
-      guard let data = try? Data(contentsOf: url), data.count < 1_000_000 else { return }
+      let data: Data
+      do {
+        data = try Data(contentsOf: url)
+      } catch {
+        Log.app.warning("Failed to read legacy settings.xml: \(error.localizedDescription, privacy: .public)")
+        return
+      }
+      guard data.count < 1_000_000 else {
+        Log.app.warning("Legacy settings.xml exceeds size limit (\(data.count, privacy: .public) bytes)")
+        return
+      }
       let p = XMLParser(data: data)
       p.shouldResolveExternalEntities = false
       p.externalEntityResolvingPolicy = .never
       p.delegate = self
-      guard p.parse(), p.parserError == nil else { return }
+      guard p.parse(), p.parserError == nil else {
+        Log.app.warning("Failed to parse legacy settings.xml: \(p.parserError?.localizedDescription ?? "unknown", privacy: .public)")
+        return
+      }
     }
     for (k, allowed) in [
       "theme": ["Auto", "Light", "Dark"], "format": ["PNG", "JPEG", "WEBP"],
@@ -54,6 +68,7 @@ package final class Legacy: NSObject, XMLParserDelegate {
     let old = prefs.stringArray(forKey: "keys")?.joined(separator: ",") ?? ""
     prefs.set(validKeys(old) ?? validKeys(entries["keys"] ?? "") ?? defaultKeys, forKey: "keys")
     prefs.set(true, forKey: "migrated02")
+    Log.app.info("Completed legacy settings migration (entries=\(self.entries.count, privacy: .public))")
   }
 }
 
@@ -70,7 +85,9 @@ package final class Delegate: NSObject, NSApplicationDelegate {
   package func applicationDidFinishLaunching(_ notification: Notification) {
     let agent = environment.agent
     let prefs = environment.preferences
+    Log.app.info("QuanPaste launching")
     guard startChannel(environment: environment) else {
+      Log.app.notice("Exiting because single-instance channel was not acquired")
       NSApp.terminate(nil)
       return
     }

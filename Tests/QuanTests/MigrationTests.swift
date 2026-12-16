@@ -103,4 +103,57 @@ extension MigrationTests {
     let hits = try await store.search("回滚")
     XCTAssertEqual(hits.map(\.id), [id])
   }
+
+  func testDatabaseErrorPreservesSQLiteContext() throws {
+    let fm = FileManager.default
+    let missingRoot = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    XCTAssertThrowsError(try HistoryDatabase(missingRoot, readOnly: true)) { error in
+      guard let dbError = error as? DatabaseError else {
+        XCTFail("Expected DatabaseError, got \(error)")
+        return
+      }
+      XCTAssertEqual(dbError.operation, "open")
+      XCTAssertEqual(dbError.code, SQLITE_CANTOPEN)
+      XCTAssertFalse(dbError.message.isEmpty)
+      XCTAssertTrue(dbError.localizedDescription.contains(String(SQLITE_CANTOPEN)))
+      XCTAssertTrue(dbError.localizedDescription.contains(dbError.message))
+    }
+
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? fm.removeItem(at: root) }
+    let db = try HistoryDatabase(root)
+
+    XCTAssertThrowsError(try db.exec("SELECT * FROM missing_table_xyz")) { error in
+      guard let dbError = error as? DatabaseError else {
+        XCTFail("Expected DatabaseError, got \(error)")
+        return
+      }
+      XCTAssertEqual(dbError.operation, "exec")
+      XCTAssertEqual(dbError.code, SQLITE_ERROR)
+      XCTAssertFalse(dbError.message.isEmpty)
+    }
+
+    XCTAssertThrowsError(try db.rows("SELECT * FROM missing_table_xyz")) { error in
+      guard let dbError = error as? DatabaseError else {
+        XCTFail("Expected DatabaseError, got \(error)")
+        return
+      }
+      XCTAssertEqual(dbError.operation, "prepare")
+      XCTAssertEqual(dbError.code, SQLITE_ERROR)
+      XCTAssertFalse(dbError.message.isEmpty)
+    }
+
+    let id = UUID().uuidString.lowercased()
+    try db.rows("INSERT INTO shots VALUES(?)", [id])
+    XCTAssertThrowsError(try db.rows("INSERT INTO shots VALUES(?)", [id])) { error in
+      guard let dbError = error as? DatabaseError else {
+        XCTFail("Expected DatabaseError, got \(error)")
+        return
+      }
+      XCTAssertEqual(dbError.operation, "step")
+      XCTAssertEqual(dbError.code, SQLITE_CONSTRAINT)
+      XCTAssertEqual(dbError.extendedCode, SQLITE_CONSTRAINT | (8 << 8))
+      XCTAssertFalse(dbError.message.isEmpty)
+    }
+  }
 }

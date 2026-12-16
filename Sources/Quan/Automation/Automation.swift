@@ -1,5 +1,6 @@
 import AppKit
 public import Foundation
+import OSLog
 
 package struct CommandRequest: Codable, Equatable, Sendable {
   package enum Verb: String, Codable, Sendable { case capture, pin, color, ocr, history, settings }
@@ -15,8 +16,23 @@ package struct CommandRequest: Codable, Equatable, Sendable {
     QuanPaste color [--format hex|rgb|hsl]
     QuanPaste ocr [--file IMAGE]
     QuanPaste history [--search TEXT]
-    QuanPaste --settings | --help
+    QuanPaste --settings | --version | --help
     """
+  package static func versionDescription(
+    infoDictionary: [String: Any]? = Bundle.main.infoDictionary
+  ) -> String {
+    func normalized(_ raw: Any?) -> String? {
+      guard let value = (raw as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+        !value.isEmpty
+      else { return nil }
+      return value
+    }
+    let version = normalized(infoDictionary?["CFBundleShortVersionString"]) ?? AboutMetadata.fallbackVersion
+    if let build = normalized(infoDictionary?["CFBundleVersion"]) {
+      return "QuanPaste \(version) (\(build))"
+    }
+    return "QuanPaste \(version)"
+  }
   package static func parse(_ args: [String]) throws -> Self {
     guard let first = args.first,
       let verb = Verb(rawValue: first == "--settings" ? "settings" : first)
@@ -108,12 +124,16 @@ extension Agent {
   ) async {
     let request = pending.request
     let completion = pending.completion
+    Log.ipc.debug("Dispatching command verb=\(request.verb.rawValue, privacy: .public)")
     if request.verb == .ocr, let file = request.file {
       do {
         guard file.isFileURL else { throw CommandFailure.usage }
         let image = try await Task.detached { try Codec.read(file) }.value
         completion(CommandReply(try await RecognitionService.shared.recognize(image).text))
-      } catch { completion(CommandReply(error: error)) }
+      } catch {
+        Log.ipc.error("File OCR command failed: \(error.localizedDescription, privacy: .public)")
+        completion(CommandReply(error: error))
+      }
       return
     }
     guard interactive == nil, !busy, panels.isEmpty else {
@@ -134,7 +154,10 @@ extension Agent {
           let img = try Codec.read(file)
           let p = pin(NSImage(cgImage: img, size: .zero))
           completion(CommandReply(p.id.uuidString))
-        } catch { completion(CommandReply(error: error)) }
+        } catch {
+          Log.ipc.error("File pin command failed: \(error.localizedDescription, privacy: .public)")
+          completion(CommandReply(error: error))
+        }
       } else if let p = pinInput(environment.pasteboard) {
         completion(CommandReply(p.id.uuidString))
       } else {
@@ -237,7 +260,11 @@ extension Agent {
     }
     agent.channel = server
     return true
-  } catch LocalChannel.Failure.occupied { return false } catch {
+  } catch LocalChannel.Failure.occupied {
+    Log.ipc.info("Another QuanPaste instance already owns the IPC channel")
+    return false
+  } catch {
+    Log.ipc.error("QuanPaste IPC unavailable: \(error.localizedDescription, privacy: .public)")
     FileHandle.standardError.write(Data("QuanPaste IPC unavailable\n".utf8))
     // Do not open the database or register hotkeys without single-instance ownership.
     return false
@@ -254,6 +281,10 @@ package func runCommandLine(_ arguments: [String], channel: LocalChannel, allowL
   let args = arguments
   if args == ["--help"] || args == ["-h"] {
     print(CommandRequest.usage)
+    return 0
+  }
+  if args == ["--version"] || args == ["-v"] {
+    FileHandle.standardOutput.write(Data((CommandRequest.versionDescription() + "\n").utf8))
     return 0
   }
   let reply: CommandReply

@@ -1,6 +1,7 @@
 package import AppKit
 import CWebP
 package import Foundation
+import OSLog
 import UniformTypeIdentifiers
 
 package struct Export {
@@ -89,18 +90,26 @@ package enum Codec {
     let h = image.height
     let rect = CGRect(x: 0, y: 0, width: w, height: h)
     guard
+      let space = CGColorSpace(name: CGColorSpace.sRGB),
       let ctx = CGContext(
         data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
-        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        space: space,
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-    else { throw CocoaError(.fileWriteUnknown) }
+    else {
+      Log.export.error("Failed to create sRGB bitmap context for encoding \(w, privacy: .public)x\(h, privacy: .public)")
+      throw CocoaError(.fileWriteUnknown)
+    }
     if !opt.preserveAlpha {
       ctx.setFillColor(CGColor.white)
       ctx.fill(rect)
     }
     ctx.draw(image, in: rect)
     if opt.format.ext == "webp" {
-      let p = ctx.data!.assumingMemoryBound(to: UInt8.self)
+      guard let rawData = ctx.data else {
+        Log.export.error("Bitmap context backing data unavailable for WebP encoding")
+        throw CocoaError(.fileWriteUnknown)
+      }
+      let p = rawData.assumingMemoryBound(to: UInt8.self)
       for i in stride(from: 0, to: w * h * 4, by: 4) {
         let a = Int(p[i + 3])
         if a > 0 && a < 255 {
@@ -112,18 +121,27 @@ package enum Codec {
         opt.webpMode == .lossy
         ? WebPEncodeRGBA(p, Int32(w), Int32(h), Int32(w * 4), Float(opt.quality), &bytes)
         : WebPEncodeLosslessRGBA(p, Int32(w), Int32(h), Int32(w * 4), &bytes)
-      guard size > 0, let bytes else { throw CocoaError(.fileWriteUnknown) }
+      guard size > 0, let bytes else {
+        Log.export.error("WebP encoding failed for \(w, privacy: .public)x\(h, privacy: .public) (lossy=\(opt.webpMode == .lossy, privacy: .public))")
+        throw CocoaError(.fileWriteUnknown)
+      }
       return Data(bytesNoCopy: bytes, count: size, deallocator: .custom { p, _ in WebPFree(p) })
     }
     let out = NSMutableData()
     let type: UTType = opt.preserveAlpha ? .png : .jpeg
     guard let dst = CGImageDestinationCreateWithData(out, type.identifier as CFString, 1, nil),
       let rgb = ctx.makeImage()
-    else { throw CocoaError(.fileWriteUnknown) }
+    else {
+      Log.export.error("Failed to create image destination for \(type.identifier, privacy: .public)")
+      throw CocoaError(.fileWriteUnknown)
+    }
     CGImageDestinationAddImage(
       dst, rgb,
       [kCGImageDestinationLossyCompressionQuality: Double(opt.quality) / 100] as CFDictionary)
-    guard CGImageDestinationFinalize(dst) else { throw CocoaError(.fileWriteUnknown) }
+    guard CGImageDestinationFinalize(dst) else {
+      Log.export.error("Failed to finalize image destination for \(type.identifier, privacy: .public)")
+      throw CocoaError(.fileWriteUnknown)
+    }
     return out as Data
   }
   package static func read(_ url: URL) throws -> CGImage {
@@ -133,7 +151,10 @@ package enum Codec {
         var w: Int32 = 0
         var h: Int32 = 0
         guard let p = WebPDecodeRGBA(raw.bindMemory(to: UInt8.self).baseAddress, data.count, &w, &h)
-        else { throw CocoaError(.fileReadCorruptFile) }
+        else {
+          Log.export.error("Failed to decode WebP image (\(data.count, privacy: .public) bytes)")
+          throw CocoaError(.fileReadCorruptFile)
+        }
         // Give the provider ownership of the decoder's pixel buffer. Avoid
         // duplicating the full image when pinning large WebP files.
         guard
@@ -142,22 +163,30 @@ package enum Codec {
             releaseData: { _, bytes, _ in WebPFree(UnsafeMutableRawPointer(mutating: bytes)) })
         else {
           WebPFree(p)
+          Log.export.error("Failed to allocate CGDataProvider for WebP image")
           throw CocoaError(.fileReadCorruptFile)
         }
         guard
+          let space = CGColorSpace(name: CGColorSpace.sRGB),
           let image = CGImage(
             width: Int(w), height: Int(h), bitsPerComponent: 8, bitsPerPixel: 32,
-            bytesPerRow: Int(w) * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bytesPerRow: Int(w) * 4, space: space,
             bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue), provider: src,
             decode: nil, shouldInterpolate: true, intent: .defaultIntent)
-        else { throw CocoaError(.fileReadCorruptFile) }
+        else {
+          Log.export.error("Failed to create CGImage from decoded WebP buffer")
+          throw CocoaError(.fileReadCorruptFile)
+        }
         return image
       }
     }
     guard let s = CGImageSourceCreateWithURL(url as CFURL, nil),
       let img = CGImageSourceCreateImageAtIndex(
         s, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
-    else { throw CocoaError(.fileReadCorruptFile) }
+    else {
+      Log.export.error("Failed to decode image with extension \(url.pathExtension, privacy: .public)")
+      throw CocoaError(.fileReadCorruptFile)
+    }
     return img
   }
   package static func save(_ img: CGImage, _ config: Export) throws -> URL {
@@ -202,6 +231,7 @@ package actor Store {
   package func ids() throws -> [String] {
     let db: HistoryDatabase
     do { db = try database() } catch {
+      Log.history.warning("Writable history database failed; falling back to read-only: \(error.localizedDescription, privacy: .public)")
       // A failed migration rolls back. Keep browsing v0.3 images without
       // caching this read-only connection, so the next operation can retry.
       db = try HistoryDatabase(root, readOnly: true)
@@ -272,11 +302,15 @@ package actor Store {
     let w = max(1, Int(Double(img.width) * ratio))
     let h = max(1, Int(Double(img.height) * ratio))
     guard
+      let space = CGColorSpace(name: CGColorSpace.sRGB),
       let ctx = CGContext(
         data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        space: space,
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-    else { throw CocoaError(.fileWriteUnknown) }
+    else {
+      Log.history.error("Failed to create sRGB thumbnail context \(w, privacy: .public)x\(h, privacy: .public)")
+      throw CocoaError(.fileWriteUnknown)
+    }
     ctx.interpolationQuality = .high
     ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
     guard let small = ctx.makeImage() else { throw CocoaError(.fileWriteUnknown) }
@@ -304,6 +338,7 @@ package actor Store {
         }
       }
     } catch {
+      Log.history.error("Failed to add history entry: \(error.localizedDescription, privacy: .public)")
       try? finishCleanup(id, db)
       throw error
     }

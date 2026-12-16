@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import XCTest
 
 @testable import Quan
@@ -127,5 +128,101 @@ extension AutomationTests {
     let bytes = Data("temporary".utf8)
     XCTAssertEqual(try LocalChannel.verification(id).request(bytes), bytes)
     XCTAssertThrowsError(try LocalChannel.verification(UUID()).request(bytes))
+  }
+
+  func testVersionFlagAndFormatting() async {
+    XCTAssertEqual(
+      CommandRequest.versionDescription(infoDictionary: [
+        "CFBundleShortVersionString": "1.2.3", "CFBundleVersion": "42",
+      ]),
+      "QuanPaste 1.2.3 (42)")
+    XCTAssertEqual(
+      CommandRequest.versionDescription(infoDictionary: ["CFBundleShortVersionString": "1.2.3"]),
+      "QuanPaste 1.2.3")
+    XCTAssertEqual(CommandRequest.versionDescription(infoDictionary: nil), "QuanPaste dev")
+    XCTAssertTrue(CommandRequest.usage.contains("--version"))
+
+    let isolated = LocalChannel.verification(UUID())
+    let longExit = await runCommandLine(["--version"], channel: isolated, allowLaunch: false)
+    XCTAssertEqual(longExit, 0)
+    let shortExit = await runCommandLine(["-v"], channel: isolated, allowLaunch: false)
+    XCTAssertEqual(shortExit, 0)
+    let extraArgExit = await runCommandLine(
+      ["--version", "extra"], channel: isolated, allowLaunch: false)
+    XCTAssertEqual(extraArgExit, CommandFailure.usage.rawValue)
+  }
+
+  func testChannelHardensDirectoryPermissionsAndRejectsSymlink() throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(
+      "qpp-" + String(UUID().uuidString.prefix(8)))
+    defer { try? fm.removeItem(at: root) }
+    try fm.createDirectory(
+      at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o755])
+    let server = LocalChannel(root: root)
+    try server.serve { payload, reply in reply(payload) }
+
+    var st = stat()
+    XCTAssertEqual(stat(root.path, &st), 0)
+    XCTAssertEqual(st.st_mode & 0o7777, 0o700)
+
+    let target = fm.temporaryDirectory.appendingPathComponent(
+      "qpt-" + String(UUID().uuidString.prefix(8)))
+    let link = fm.temporaryDirectory.appendingPathComponent(
+      "qpl-" + String(UUID().uuidString.prefix(8)))
+    try fm.createDirectory(at: target, withIntermediateDirectories: true)
+    try fm.createSymbolicLink(at: link, withDestinationURL: target)
+    defer {
+      try? fm.removeItem(at: link)
+      try? fm.removeItem(at: target)
+    }
+
+    let symlinkChannel = LocalChannel(root: link)
+    XCTAssertThrowsError(try symlinkChannel.reserve()) { error in
+      guard case LocalChannel.Failure.invalid = error else {
+        XCTFail("Expected LocalChannel.Failure.invalid, got \(error)")
+        return
+      }
+    }
+  }
+
+  func testChannelAvoidsHeadOfLineBlockingOnStalledClient() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "qph-" + String(UUID().uuidString.prefix(8)))
+    defer { try? FileManager.default.removeItem(at: root) }
+    let server = LocalChannel(root: root)
+    let client = LocalChannel(root: root)
+    try server.serve { payload, reply in reply(payload) }
+
+    let stalledFD = socket(AF_UNIX, SOCK_STREAM, 0)
+    XCTAssertGreaterThanOrEqual(stalledFD, 0)
+    defer { Darwin.close(stalledFD) }
+
+    var addr = sockaddr_un()
+    let sockPath = root.appendingPathComponent("command.sock").path
+    let pathBytes = Array(sockPath.utf8CString)
+    XCTAssertLessThanOrEqual(pathBytes.count, MemoryLayout.size(ofValue: addr.sun_path))
+    addr.sun_family = sa_family_t(AF_UNIX)
+    let length = socklen_t(MemoryLayout.size(ofValue: addr))
+    addr.sun_len = UInt8(length)
+    withUnsafeMutableBytes(of: &addr.sun_path) { buffer in
+      buffer.copyBytes(from: pathBytes.map { UInt8(bitPattern: $0) })
+    }
+    let connected = withUnsafePointer(to: &addr) { pointer in
+      pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+        connect(stalledFD, $0, length)
+      }
+    }
+    XCTAssertEqual(connected, 0)
+
+    // Write partial bytes without SHUT_WR / EOF so the stalled client holds its receive call open.
+    _ = "{".withCString { Darwin.write(stalledFD, $0, 1) }
+
+    let start = ContinuousClock.now
+    let fastPayload = Data("fast".utf8)
+    XCTAssertEqual(try client.request(fastPayload), fastPayload)
+    let elapsed = ContinuousClock.now - start
+    XCTAssertLessThan(elapsed, .seconds(2))
+    withExtendedLifetime(server) {}
   }
 }

@@ -154,10 +154,12 @@ package final class EditorSession {
 package final class RenderPipeline {
   private lazy var filters = CIContext()
   package static func bitmap(_ width: Int, _ height: Int) -> CGContext? {
-    guard width > 0, height > 0, width <= Int.max / 4 / height else { return nil }
+    guard width > 0, height > 0, width <= Int.max / 4 / height,
+      let space = CGColorSpace(name: CGColorSpace.sRGB)
+    else { return nil }
     return CGContext(
       data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+      space: space,
       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
   }
   func render(

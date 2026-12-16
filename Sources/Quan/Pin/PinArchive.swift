@@ -1,5 +1,6 @@
 package import AppKit
 package import Foundation
+import OSLog
 
 package struct PinState: Codable, Sendable {
   let id: UUID
@@ -97,13 +98,22 @@ package struct PinArchive: Sendable {
     return try FileManager.default.contentsOfDirectory(
       at: directory, includingPropertiesForKeys: nil
     ).compactMap { file in
-      guard file.pathExtension == "json",
-        let record = try? JSONDecoder().decode(PinState.self, from: Data(contentsOf: file)),
-        file.lastPathComponent == url(record.id, "json").lastPathComponent, record.size.width > 0,
-        record.size.height > 0,
-        let image = try? Codec.read(url(record.id, "png"))
-      else { return nil }
-      return (record, image)
+      guard file.pathExtension == "json" else { return nil }
+      do {
+        let data = try Data(contentsOf: file)
+        let record = try JSONDecoder().decode(PinState.self, from: data)
+        guard file.lastPathComponent == url(record.id, "json").lastPathComponent,
+          record.size.width > 0, record.size.height > 0
+        else {
+          Log.pin.warning("Skipping invalid pin archive record metadata")
+          return nil
+        }
+        let image = try Codec.read(url(record.id, "png"))
+        return (record, image)
+      } catch {
+        Log.pin.warning("Skipping unreadable pin archive entry: \(error.localizedDescription, privacy: .public)")
+        return nil
+      }
     }
   }
 }
@@ -122,6 +132,7 @@ extension PinManager {
             state.restore(image, agent: environment.agent)
           }
           restoreOrder(entries.map { $0.0 })
+          Log.pin.info("Restored \(entries.count, privacy: .public) archived pins")
         }
         self.archive = targetArchive
         items.forEach { $0.needsArchiveImage = true }
@@ -129,7 +140,10 @@ extension PinManager {
       } else {
         try disk.sync { try targetArchive.clear() }
       }
-    } catch { alert(error.localizedDescription) }
+    } catch {
+      Log.pin.error("Pin restoration operation failed: \(error.localizedDescription, privacy: .public)")
+      alert(error.localizedDescription)
+    }
   }
   func changed() {
     guard archive != nil else { return }
@@ -153,6 +167,7 @@ extension PinManager {
       pin.needsArchiveImage = false
       disk.async { [weak pin] in
         do { try archive.write(state, image: picture) } catch {
+          Log.pin.error("Failed to save pin archive entry: \(error.localizedDescription, privacy: .public)")
           Task { @MainActor [weak pin] in
             pin?.needsArchiveImage = true
             alert(error.localizedDescription)
@@ -163,6 +178,9 @@ extension PinManager {
   }
   func discard(_ id: UUID) {
     guard let archive else { return }
-    do { try disk.sync { try archive.remove(id) } } catch { alert(error.localizedDescription) }
+    do { try disk.sync { try archive.remove(id) } } catch {
+      Log.pin.error("Failed to remove pin archive entry: \(error.localizedDescription, privacy: .public)")
+      alert(error.localizedDescription)
+    }
   }
 }

@@ -150,4 +150,31 @@ final class ArchiveTests: XCTestCase {
     XCTAssertEqual(actual.width, 900)
     XCTAssertEqual(actual.height, 225)
   }
+
+  @MainActor func testPinPlacementFallbackWithoutScreens() {
+    let imageSize = NSSize(width: 240, height: 120)
+    let headless = Agent.pinPlacement(
+      imageSize: imageSize, origin: nil, screenFrame: nil, visibleFrame: nil)
+    XCTAssertEqual(headless, CGRect(origin: .zero, size: imageSize))
+
+    let explicitOrigin = CGPoint(x: 120, y: 80)
+    let positioned = Agent.pinPlacement(
+      imageSize: imageSize, origin: explicitOrigin, screenFrame: nil, visibleFrame: nil)
+    XCTAssertEqual(positioned, CGRect(origin: explicitOrigin, size: imageSize))
+
+    let screenFrame = CGRect(x: 0, y: 0, width: 1000, height: 800)
+    let visibleFrame = CGRect(x: 0, y: 40, width: 1000, height: 700)
+    let oversized = Agent.pinPlacement(
+      imageSize: NSSize(width: 2000, height: 700), origin: nil,
+      screenFrame: screenFrame, visibleFrame: visibleFrame)
+    XCTAssertEqual(oversized.width, 1000, accuracy: 0.001)
+    XCTAssertEqual(oversized.height, 350, accuracy: 0.001)
+    XCTAssertEqual(oversized.midX, screenFrame.midX, accuracy: 0.001)
+    XCTAssertEqual(oversized.midY, screenFrame.midY, accuracy: 0.001)
+
+    let zeroSized = Agent.pinPlacement(
+      imageSize: .zero, origin: nil, screenFrame: screenFrame, visibleFrame: visibleFrame)
+    XCTAssertTrue(zeroSized.origin.x.isFinite && zeroSized.origin.y.isFinite)
+    XCTAssertEqual(zeroSized.size, .zero)
+  }
 }

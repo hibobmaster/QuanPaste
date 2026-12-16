@@ -1,4 +1,5 @@
 import AppKit
+import OSLog
 import ScreenCaptureKit
 import SwiftUI
 
@@ -137,6 +138,7 @@ package extension Editor {
     // mask visible to both the replacement policy and editable snapshot.
     if draft?.tool == .polyline { finishPolyline() } else if draft != nil { commit() }
     guard let cropped = crop(), let initialImg = frameStyle.render(cropped) else {
+      Log.export.error("Could not render cropped image for output")
       alert(tr("output.could_not_render_the"))
       return
     }
@@ -217,6 +219,7 @@ package extension Editor {
                 try await store.add(img, limit: limit, id: id, snapshot: snapshot)
                 NotificationCenter.default.post(name: .shotsChanged, object: nil)
               } catch {
+                Log.export.error("Failed adding pinned capture to history: \(error.localizedDescription, privacy: .public)")
                 revision = nil
                 alert(error.localizedDescription)
               }
@@ -234,6 +237,7 @@ package extension Editor {
         if let displayID { CaptureRegion(display: displayID, rect: rect, scale: scale).save(prefs) }
         agent.end()
       } catch {
+        Log.export.error("Output action failed: \(error.localizedDescription, privacy: .public)")
         if automated {
           guard agent.interactive === request else { return }
           agent.complete(CommandReply(error: error))
@@ -247,6 +251,7 @@ package extension Editor {
         && prefs.bool(forKey: "autoExport")
       {
         do { _ = try await store.quickSave(img, config) } catch {
+          Log.export.error("Auto-export quickSave failed: \(error.localizedDescription, privacy: .public)")
           alert(error.localizedDescription)
         }
       }
@@ -254,7 +259,10 @@ package extension Editor {
         do {
           try await store.add(img, limit: limit, id: revision, snapshot: snapshot)
           NotificationCenter.default.post(name: .shotsChanged, object: nil)
-        } catch { alert(error.localizedDescription) }
+        } catch {
+          Log.export.error("Failed adding capture to history: \(error.localizedDescription, privacy: .public)")
+          alert(error.localizedDescription)
+        }
       }
     }
   }
