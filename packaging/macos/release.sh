@@ -1,5 +1,8 @@
 #!/bin/bash
 set -euo pipefail
+# shellcheck source=packaging/macos/version.sh
+source "$(dirname "$0")/version.sh"
+require_arm64
 : "${SIGN_IDENTITY:?Set Developer ID Application identity}"
 : "${NOTARY_PROFILE:?Set notarytool keychain profile name}"
 [[ "$SIGN_IDENTITY" == "Developer ID Application: "* ]]

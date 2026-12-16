@@ -56,7 +56,7 @@ package final class LocalChannel: @unchecked Sendable {
   private var endpoint: String { root.appendingPathComponent("command.sock").path }
   package init(
     root: URL = FileManager.default.temporaryDirectory.appendingPathComponent(
-      "com.bobmaster.quanpaste")
+      AppIdentity.bundleIdentifier)
   ) {
     self.root = root
   }
@@ -235,7 +235,8 @@ package final class LocalChannel: @unchecked Sendable {
           return true
         }
         guard admitted else {
-          Log.ipc.warning("Rejected IPC client: max concurrent connections (\(Self.maxConcurrentClients, privacy: .public)) reached")
+          Log.ipc.warning(
+            "Rejected IPC client: max concurrent connections (\(Self.maxConcurrentClients, privacy: .public)) reached")
           Darwin.close(client)
           continue
         }

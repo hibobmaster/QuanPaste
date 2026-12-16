@@ -1,6 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+# shellcheck source=packaging/macos/version.sh
+source packaging/macos/version.sh
+require_arm64
 output="$1"
 bin="$2"
 work=$(mktemp -d "$PWD/build/intent.XXXXXXXX")
@@ -13,7 +16,7 @@ if [[ ! -s "$const" || "$const" -ot Sources/QuanPaste/Intents.swift ]]; then
   printf '%s\n' '["AppIntent","AppShortcutsProvider"]' >"$work/protocols.json"
   xcrun swiftc -c -swift-version 6 -o "$work/Intents.o" -module-name QuanPaste -target arm64-apple-macosx14.0 \
     -I "$bin" -I "$bin/Modules" \
-    -Xcc "-fmodule-map-file=$PWD/Sources/CWebP/module.modulemap" \
+    -Xcc "-fmodule-map-file=$PWD/build/webp/CWebP.xcframework/macos-arm64/Headers/module.modulemap" \
     -const-gather-protocols-list "$work/protocols.json" -emit-const-values-path "$const" \
     Sources/QuanPaste/Intents.swift
 fi

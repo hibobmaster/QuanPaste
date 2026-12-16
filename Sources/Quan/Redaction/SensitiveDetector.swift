@@ -75,7 +75,6 @@ struct SensitiveDetector {
       #"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|(?i)\b(?:sk-[a-z0-9_\-]{12,}|gh[pousr]_[a-z0-9_]{16,}|github_pat_[a-z0-9_]{16,}|AKIA[A-Z0-9]{16}|AIza[\w\-]{20,}|xox[baprs]-[\w\-]{10,}|eyJ[\w\-]+\.[\w\-]+\.[\w\-]+)|(?:\b(?:api[ _-]?key|password|secret|token|bearer)|密码|密钥)(?:\s*[:=：]\s*|\s+)["']?[^\s"']{6,}"#
   )
 
-
   // MARK: - Core Matching
 
   private static func trimDriverLicenseRange(in s: String, range: Range<String.Index>) -> Range<
@@ -113,7 +112,9 @@ struct SensitiveDetector {
     var result = [(SensitiveCategory, Range<String.Index>)]()
 
     func appendUnique(_ kind: SensitiveCategory, _ range: Range<String.Index>) {
-      if result.contains(where: { $0.0 == kind && $0.1.lowerBound <= range.lowerBound && $0.1.upperBound >= range.upperBound }) {
+      if result.contains(where: {
+        $0.0 == kind && $0.1.lowerBound <= range.lowerBound && $0.1.upperBound >= range.upperBound
+      }) {
         return
       }
       result.removeAll {

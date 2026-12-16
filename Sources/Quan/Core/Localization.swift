@@ -110,8 +110,7 @@ package enum L10n {
     return dict
   }
 
-  package static func tr(_ key: String, language: AppLanguage.Resolved = currentLanguage) -> String
-  {
+  package static func tr(_ key: String, language: AppLanguage.Resolved = currentLanguage) -> String {
     if let lproj = bundle(for: language.rawValue) {
       let value = lproj.localizedString(forKey: key, value: missingSentinel, table: nil)
       if value != missingSentinel { return value }

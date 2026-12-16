@@ -173,8 +173,7 @@ enum RegionDetector {
   /// underlying same-PID main window so hovering over a browser tab bar selects the full window.
   static func windows(
     at point: CGPoint, in ordered: [DetectedWindow]
-  ) -> (primary: DetectedWindow?, primaryBounds: CGRect?, auxSubRect: CGRect?, behind: [DetectedWindow])
-  {
+  ) -> (primary: DetectedWindow?, primaryBounds: CGRect?, auxSubRect: CGRect?, behind: [DetectedWindow]) {
     let hitIndices = ordered.indices.filter { ordered[$0].bounds.contains(point) }
     guard let firstIdx = hitIndices.first else {
       return (nil, nil, nil, [])

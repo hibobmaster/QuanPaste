@@ -112,7 +112,8 @@ extension AutomationTests {
     let instance = Agent()
     for action in [CommandRequest.Verb.color, .ocr, .capture] {
       var result: CommandReply?
-      await instance.dispatch(CommandRequest(verb: action), screenAccess: { false }) { result = $0 }
+      await instance.dispatch(
+        CommandRequest(verb: action), screenAccess: { false }, completion: { result = $0 })
       XCTAssertEqual(result?.code, CommandFailure.permission.rawValue)
       XCTAssertFalse(instance.busy)
       XCTAssertNil(instance.interactive)

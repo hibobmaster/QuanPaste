@@ -1,7 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+# shellcheck source=packaging/macos/version.sh
 source packaging/macos/version.sh
+require_arm64
+validate_bundle_id
 mode=${1:-development}
 case "$mode" in
   development|local|release) ;;
@@ -10,9 +13,10 @@ esac
 mkdir -p build
 bash packaging/macos/webp.sh
 swift test
-swift build -c release --product QuanPaste
+release_flags=(-c release -Xswiftc -Osize -Xlinker -dead_strip)
+swift build "${release_flags[@]}" --product QuanPaste
 if [[ "$mode" == development ]]; then
-  swift build -c release --product QuanVerify
+  swift build "${release_flags[@]}" --product QuanVerify
 fi
 bin=$(swift build -c release --show-bin-path)
 prefix=dist
@@ -28,7 +32,7 @@ cat >"$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>QuanPaste</string>
-<key>CFBundleIdentifier</key><string>com.bobmaster.quanpaste</string>
+<key>CFBundleIdentifier</key><string>$QUANPASTE_BUNDLE_ID</string>
 <key>CFBundleName</key><string>QuanPaste</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>$QUANPASTE_BUILD</string>
@@ -59,7 +63,7 @@ if [[ "$mode" == development ]]; then
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>QuanVerify</string>
-<key>CFBundleIdentifier</key><string>com.bobmaster.quanpaste.verify</string>
+<key>CFBundleIdentifier</key><string>${QUANPASTE_BUNDLE_ID}.verify</string>
 <key>CFBundleName</key><string>QuanVerify</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>$QUANPASTE_BUILD</string>

@@ -126,8 +126,7 @@ package extension Editor {
     board = mode
     needsDisplay = true
   }
-  func finish(_ action: OutputAction, prompt: @MainActor (String, String, String) -> Bool = confirm)
-  {
+  func finish(_ action: OutputAction, prompt: @MainActor (String, String, String) -> Bool = confirm) {
     let agent = environment.agent
     let prefs = environment.preferences
     let store = environment.store
@@ -219,7 +218,8 @@ package extension Editor {
                 try await store.add(img, limit: limit, id: id, snapshot: snapshot)
                 NotificationCenter.default.post(name: .shotsChanged, object: nil)
               } catch {
-                Log.export.error("Failed adding pinned capture to history: \(error.localizedDescription, privacy: .public)")
+                Log.export.error(
+                  "Failed adding pinned capture to history: \(error.localizedDescription, privacy: .public)")
                 revision = nil
                 alert(error.localizedDescription)
               }

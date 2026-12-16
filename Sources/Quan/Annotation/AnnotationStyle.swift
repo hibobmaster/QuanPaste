@@ -226,7 +226,6 @@ struct StylePalette {
   }
 }
 
-
 struct PenTips: Codable, Equatable {
   var widths: [CGFloat]
   var active = 0

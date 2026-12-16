@@ -49,7 +49,8 @@ package final class Legacy: NSObject, XMLParserDelegate {
       p.externalEntityResolvingPolicy = .never
       p.delegate = self
       guard p.parse(), p.parserError == nil else {
-        Log.app.warning("Failed to parse legacy settings.xml: \(p.parserError?.localizedDescription ?? "unknown", privacy: .public)")
+        Log.app.warning(
+          "Failed to parse legacy settings.xml: \(p.parserError?.localizedDescription ?? "unknown", privacy: .public)")
         return
       }
     }

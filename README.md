@@ -76,15 +76,23 @@ macOS「快捷指令」内置四个动作：
 
 ## 本地构建
 
-环境要求：Apple Silicon Mac、Xcode。
+环境要求：Apple Silicon（`arm64`）Mac、Xcode。
 
 ```bash
-bash packaging/macos/webp.sh
-swift test
-bash packaging/macos/build.sh development
+make bootstrap
+make test
+make build-local
 ```
 
-> `development` 模式会使用本地 `Apple Development` 证书签名，便于在多次重编测试之间保留系统权限；若无本地开发证书，可改用 `bash packaging/macos/build.sh local` 生成 ad-hoc 签名包。
+常用开发命令：
+
+- `make build-dev`（或 `make build`）：使用本地 `Apple Development` 证书签名，便于在多次重编测试之间保留系统权限；若无本地开发证书，可改用 `make build-local` 生成 ad-hoc 签名包。
+- `make lint`：运行 `swift format lint --strict` 与 `shellcheck`（需先 `brew install shellcheck`）。
+- Fork 或使用个人签名证书时，可通过环境变量覆盖 Bundle ID（默认 `com.bobmaster.quanpaste`）：
+
+```bash
+QUANPASTE_BUNDLE_ID=com.example.quanpaste make build-local
+```
 
 ## 许可与致谢
 

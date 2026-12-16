@@ -86,7 +86,6 @@ enum StyleSizeTarget: Equatable {
   }
 }
 
-
 extension Editor {
   var primaryScrollTarget: StyleSizeTarget? {
     let tool = styleTool

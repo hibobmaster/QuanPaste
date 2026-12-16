@@ -60,7 +60,9 @@ struct LocalBinding: Identifiable {
       Self(id: "history.pin", title: tr("advanced.pin"), initial: KeyChord("P")),
     ]
   }
-  static func match(_ context: String, _ event: NSEvent, prefs: UserDefaults = AppEnvironment.current.preferences) -> String? {
+  static func match(_ context: String, _ event: NSEvent, prefs: UserDefaults = AppEnvironment.current.preferences)
+    -> String?
+  {
     guard let chord = KeyChord(event) else { return nil }
     return all.first { $0.context == context && $0.value(prefs) == chord }?.id
   }
@@ -195,7 +197,7 @@ struct InputOptions: View {
         Text(
           tr("advanced.release_global_shortcuts_while")
         )
-          .settingsNote()
+        .settingsNote()
         List(excluded, id: \.self) { id in
           HStack {
             Text(id)

@@ -234,10 +234,10 @@ final class RedactionTests: XCTestCase {
 
     let cardDetector = SensitiveDetector(enabled: [.bankCreditCard])
     let cards = [
-      "4111 1111 1111 1111",       // Visa 16
-      "5500 0000 0000 0004",       // Mastercard 16
-      "3782 822463 10005",         // Amex 15
-      "6222 0202 0001 2345 670",   // UnionPay 19
+      "4111 1111 1111 1111",  // Visa 16
+      "5500 0000 0000 0004",  // Mastercard 16
+      "3782 822463 10005",  // Amex 15
+      "6222 0202 0001 2345 670",  // UnionPay 19
     ]
     for card in cards {
       let hits = cardDetector.matches("Card: \(card)")
@@ -256,18 +256,18 @@ final class RedactionTests: XCTestCase {
 
     // Invalid check digits must NOT redact
     let invalidChecksums = [
-      "110105194912310025",        // Invalid Mainland China ID check digit
-      "99010519491231002X",        // Invalid China province prefix
-      "A123456(4)",                // Invalid HKID check digit
-      "A123456788",                // Invalid Taiwan ID check digit
-      "S1234567A",                 // Invalid Singapore NRIC check letter
-      "G1234567Z",                 // Invalid Singapore FIN check letter
-      "900101-1234567",            // Invalid Korean RRN check digit
-      "4111 1111 1111 1112",       // Non-Luhn 16-digit number
-      "5500 0000 0000 0005",       // Non-Luhn Mastercard
-      "BG 12 34 56 C",             // Forbidden UK NIN prefix
-      "SIN: 046 454 287",          // Non-Luhn Canada SIN
-      "マイナンバー：1234 5678 9017", // Invalid Japan My Number check digit
+      "110105194912310025",  // Invalid Mainland China ID check digit
+      "99010519491231002X",  // Invalid China province prefix
+      "A123456(4)",  // Invalid HKID check digit
+      "A123456788",  // Invalid Taiwan ID check digit
+      "S1234567A",  // Invalid Singapore NRIC check letter
+      "G1234567Z",  // Invalid Singapore FIN check letter
+      "900101-1234567",  // Invalid Korean RRN check digit
+      "4111 1111 1111 1112",  // Non-Luhn 16-digit number
+      "5500 0000 0000 0005",  // Non-Luhn Mastercard
+      "BG 12 34 56 C",  // Forbidden UK NIN prefix
+      "SIN: 046 454 287",  // Non-Luhn Canada SIN
+      "マイナンバー：1234 5678 9017",  // Invalid Japan My Number check digit
     ]
     for sample in invalidChecksums {
       XCTAssertTrue(allEnabled.matches(sample).isEmpty, "Unexpected match for \(sample)")

@@ -1,5 +1,9 @@
 #!/bin/bash
 set -euo pipefail
+# shellcheck source=packaging/macos/version.sh
+source "$(dirname "$0")/version.sh"
+require_arm64
+validate_bundle_id
 for path in "$@"; do
   test -e "$path"
   bytes=$(find "$path" -type f -exec stat -f '%z' {} + | awk '{sum+=$1} END{printf "%.0f",sum}')
@@ -7,12 +11,11 @@ for path in "$@"; do
   [[ $bytes -gt 0 && $bytes -le 30000000 ]] || exit 1
   if [[ -d "$path" ]]; then
     bin="$path/Contents/MacOS/QuanPaste"
-    source "$(dirname "$0")/version.sh"
     info="$path/Contents/Info.plist"
     [[ $(plutil -extract CFBundleShortVersionString raw "$info") == "$QUANPASTE_VERSION" ]]
     [[ $(plutil -extract CFBundleVersion raw "$info") == "$QUANPASTE_BUILD" ]]
     [[ $(plutil -extract LSMinimumSystemVersion raw "$info") == 14.0 ]]
-    [[ $(plutil -extract CFBundleIdentifier raw "$info") == com.bobmaster.quanpaste ]]
+    [[ $(plutil -extract CFBundleIdentifier raw "$info") == "$QUANPASTE_BUNDLE_ID" ]]
     for notice in LICENSE WebP-LICENSE THIRD_PARTY_NOTICES.md; do
       test -s "$path/Contents/Resources/$notice"
     done

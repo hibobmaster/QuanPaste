@@ -50,7 +50,7 @@ final class IntegrationTests: XCTestCase {
     defer { try? FileManager.default.removeItem(at: dir) }
     let info: [String: Any] = [
       "CFBundleExecutable": "Receiver",
-      "CFBundleIdentifier": "com.bobmaster.quanpaste.fixture." + UUID().uuidString,
+      "CFBundleIdentifier": "\(AppIdentity.baseBundleIdentifier).fixture." + UUID().uuidString,
       "CFBundleVersion": "1", "CFBundlePackageType": "APPL", "LSBackgroundOnly": true,
       "CFBundleDocumentTypes": [
         [

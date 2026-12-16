@@ -2,8 +2,19 @@
 import Foundation
 import PackageDescription
 
-let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().standardizedFileURL.path
-let webp = root + "/build/webp/libwebp-1.6.0"
+let webpFramework = URL(fileURLWithPath: #filePath)
+  .deletingLastPathComponent()
+  .appendingPathComponent("build/webp/CWebP.xcframework")
+if !FileManager.default.fileExists(atPath: webpFramework.path) {
+  try? FileHandle.standardError.write(
+    contentsOf: Data(
+      """
+      error: Missing build/webp/CWebP.xcframework.
+      Run 'make bootstrap' (or 'bash packaging/macos/webp.sh') before running swift build/test or opening in Xcode.
+
+      """.utf8))
+}
+
 let settings: [SwiftSetting] = [
   .enableUpcomingFeature("NonisolatedNonsendingByDefault"),
   .enableUpcomingFeature("InferIsolatedConformances"),
@@ -12,21 +23,19 @@ let settings: [SwiftSetting] = [
   .enableUpcomingFeature("InternalImportsByDefault"),
   .enableUpcomingFeature("ImmutableWeakCaptures"),
   .treatAllWarnings(as: .error),
-  .unsafeFlags(["-Osize"], .when(configuration: .release)),
 ]
-let links: [LinkerSetting] = [
-  .unsafeFlags([
-    webp + "/src/.libs/libwebp.a",
-    webp + "/sharpyuv/.libs/libsharpyuv.a", "-Xlinker", "-dead_strip",
-  ])
-]
+
 let package = Package(
-  name: "QuanPaste", defaultLocalization: "en", platforms: [.macOS(.v14)],
+  name: "QuanPaste",
+  defaultLocalization: "en",
+  platforms: [.macOS(.v14)],
   targets: [
-    .systemLibrary(name: "CWebP"),
+    .binaryTarget(name: "CWebP", path: "build/webp/CWebP.xcframework"),
     .target(
-      name: "Quan", dependencies: ["CWebP"], resources: [.process("Resources")],
-      swiftSettings: settings, linkerSettings: links),
+      name: "Quan",
+      dependencies: ["CWebP"],
+      resources: [.process("Resources")],
+      swiftSettings: settings),
     .target(name: "QuanVerification", dependencies: ["Quan"], swiftSettings: settings),
     .executableTarget(name: "QuanPaste", dependencies: ["Quan"], swiftSettings: settings),
     .executableTarget(

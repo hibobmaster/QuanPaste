@@ -2,6 +2,7 @@
 # Exercise only a development-signed build. All UI checks use disposable state.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+# shellcheck source=packaging/macos/version.sh
 source packaging/macos/version.sh
 app="$(cat build/last-dev)/QuanPaste.app"
 bin="$app/Contents/MacOS/QuanPaste"

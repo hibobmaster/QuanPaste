@@ -89,7 +89,9 @@ struct CaptureTool {
     CaptureTool(.draw(.highlighter), "toolbar.tool.highlighter", "highlighter", "H"),
     CaptureTool(.draw(.eraser), "toolbar.tool.erase_annotations", "eraser", "E"),
     CaptureTool(.draw(.number), "toolbar.tool.number", "1.circle", "N"),
-    CaptureTool(.draw(.polyline), "toolbar.tool.polyline_double_click_to", "point.topleft.down.to.point.bottomright.curvepath", "D"),
+    CaptureTool(
+      .draw(.polyline), "toolbar.tool.polyline_double_click_to", "point.topleft.down.to.point.bottomright.curvepath",
+      "D"),
     CaptureTool(.draw(.rounded), "toolbar.tool.rounded_rectangle", "rectangle.roundedtop", "U"),
     CaptureTool(.draw(.loupe), "toolbar.tool.magnify", "plus.magnifyingglass", "G"),
     CaptureTool(.mask, "toolbar.tool.mask_sensitive_data", "shield.lefthalf.filled", "Y"),
@@ -253,8 +255,7 @@ struct ToolbarConfig: Codable, Equatable {
     self = normalized()
   }
 
-  static func load(from prefs: UserDefaults = AppEnvironment.current.preferences) -> ToolbarConfig
-  {
+  static func load(from prefs: UserDefaults = AppEnvironment.current.preferences) -> ToolbarConfig {
     guard let data = prefs.data(forKey: preferenceKey),
       let decoded = try? JSONDecoder().decode(ToolbarConfig.self, from: data)
     else {

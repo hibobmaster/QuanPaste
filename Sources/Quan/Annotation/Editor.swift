@@ -78,7 +78,7 @@ package class Editor: NSView {
     set { detectedChoices = newValue.map { DetectedChoice(rect: $0, kind: .region) } }
   }
   private static let axQueue = DispatchQueue(
-    label: "com.bobmaster.quanpaste.ax-detect", qos: .userInitiated)
+    label: "\(AppIdentity.bundleIdentifier).ax-detect", qos: .userInitiated)
   private var axWork: DispatchWorkItem?
   private var detectGeneration = 0
   var lockedAnchor: CGPoint?

@@ -54,8 +54,7 @@ package final class EditorSession {
   }
   var lastCommittedID: UUID?
   private var lastNudge: TimeInterval?
-  func nudge(dx: CGFloat, dy: CGFloat, at time: TimeInterval = ProcessInfo.processInfo.systemUptime)
-  {
+  func nudge(dx: CGFloat, dy: CGFloat, at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
     guard !selected.isEmpty else { return }
     if lastNudge.map({ time - $0 > 0.45 }) ?? true { checkpoint() }
     lastNudge = time

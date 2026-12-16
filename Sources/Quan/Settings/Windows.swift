@@ -906,16 +906,16 @@ struct SecondaryBorderedButton: View {
       .foregroundStyle(.primary)
       .padding(.vertical, 5)
       .padding(.horizontal, 12)
-        .background(fill, in: RoundedRectangle(cornerRadius: 7))
-        .overlay(
-          RoundedRectangle(cornerRadius: 7).strokeBorder(border, lineWidth: 1)
-        )
-        .shadow(
-          color: Color.black.opacity(colorScheme == .dark ? 0.22 : 0.06),
-          radius: 1,
-          y: 0.5
-        )
-        .contentShape(RoundedRectangle(cornerRadius: 7))
+      .background(fill, in: RoundedRectangle(cornerRadius: 7))
+      .overlay(
+        RoundedRectangle(cornerRadius: 7).strokeBorder(border, lineWidth: 1)
+      )
+      .shadow(
+        color: Color.black.opacity(colorScheme == .dark ? 0.22 : 0.06),
+        radius: 1,
+        y: 0.5
+      )
+      .contentShape(RoundedRectangle(cornerRadius: 7))
     }
     .buttonStyle(.plain)
     .onHover { hovered = $0 }

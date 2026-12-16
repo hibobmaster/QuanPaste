@@ -393,8 +393,9 @@ struct ShortcutSettings: View {
         Button(tr("shortcuts.add_action")) { editing = CaptureRecipe() }
           .sheet(item: $editing) { value in RecipeForm(recipe: value, save: manager.saveRecipe) }
           .sheet(item: $filtering) { row in
-            ShortcutRuleForm(row: row, rules: (manager.rules[row.id] ?? []).joined(separator: "\n"))
-            { manager.setRules($0, for: row.id) }
+            ShortcutRuleForm(row: row, rules: (manager.rules[row.id] ?? []).joined(separator: "\n")) {
+              manager.setRules($0, for: row.id)
+            }
           }
         Spacer()
         Button(tr("shortcuts.advanced")) { more = true }.sheet(isPresented: $more) {

@@ -58,7 +58,7 @@ package extension Editor {
       return tr("redaction.no_masks_remain_review")
     }
     if let index = masks.firstIndex(where: { session.selected.contains($0.id) }) {
-      return tr("redaction.mask_tab_for_next", index+1, masks.count)
+      return tr("redaction.mask_tab_for_next", index + 1, masks.count)
     }
     return tr("redaction.masked_tab_to_review", masks.count)
   }

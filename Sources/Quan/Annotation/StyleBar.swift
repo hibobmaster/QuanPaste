@@ -32,7 +32,6 @@ struct StyleCell {
   var run: (NSMenu) -> Void
 }
 
-
 extension Editor {
   var styleTool: AnnotationTool {
     if inlineText != nil { return .text }

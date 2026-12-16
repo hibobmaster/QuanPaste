@@ -10,7 +10,7 @@ extension WorkflowCheck {
     guard CGPreflightScreenCaptureAccess(), AXIsProcessTrusted(), CGPreflightPostEventAccess()
     else { throw Failure("Screen recording, Accessibility and event access are required") }
     guard let receiver = NSRunningApplication(processIdentifier: pid),
-      receiver.bundleIdentifier == "com.bobmaster.quanpaste.test.QPScrollReceiver",
+      receiver.bundleIdentifier == "\(AppIdentity.baseBundleIdentifier).test.QPScrollReceiver",
       let screen = NSScreen.screens.first
     else { throw Failure("Missing native scroll fixture") }
     let scale = screen.backingScaleFactor

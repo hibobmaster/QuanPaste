@@ -192,7 +192,8 @@ final class InlineTextOverlayView: NSView {
   }
 
   private func applyVisualStyle() {
-    textView.insertionPointColor = style.background
+    textView.insertionPointColor =
+      style.background
       ? ((NSColor(rgb: style.backgroundRGB).usingColorSpace(.sRGB)?.brightnessComponent ?? 1) > 0.5
         ? NSColor.black : NSColor.white)
       : style.color
@@ -357,7 +358,8 @@ final class InlineTextOverlayView: NSView {
     let boxSize = CGSize(
       width: max(minWidth, ceil(measured.width) + 6),
       height: boxHeight)
-    let pad = style.background
+    let pad =
+      style.background
       ? TextLayout.backgroundInsets(for: style, scale: effectiveScale)
       : (x: CGFloat(0), y: CGFloat(0), radius: CGFloat(0))
     let insetX = borderMargin + pad.x
@@ -381,7 +383,8 @@ final class InlineTextOverlayView: NSView {
   }
 
   override func draw(_ dirtyRect: NSRect) {
-    let pad = style.background
+    let pad =
+      style.background
       ? TextLayout.backgroundInsets(for: style, scale: effectiveScale)
       : (x: CGFloat(0), y: CGFloat(0), radius: CGFloat(0))
     let contentRect = bounds.insetBy(dx: borderMargin, dy: borderMargin)
@@ -450,4 +453,3 @@ final class InlineTextOverlayView: NSView {
     super.mouseUp(with: event)
   }
 }
-

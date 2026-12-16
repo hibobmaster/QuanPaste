@@ -190,7 +190,9 @@ extension SensitiveDetector {
     }
 
     // Also combine up to 2 adjacent left boxes on the same row (e.g. ["Passport", "No."] left of ["K87654321"])
-    if matched.count < activeScopes.count, let immediateLeft = leftNeighbors.max(by: { $0.1.rect.maxX < $1.1.rect.maxX }) {
+    if matched.count < activeScopes.count,
+      let immediateLeft = leftNeighbors.max(by: { $0.1.rect.maxX < $1.1.rect.maxX })
+    {
       let anchorBox = immediateLeft.1
       let lineHeight = max(1, min(anchorBox.rect.height, target.rect.height))
       if let furtherLeft = textItems.enumerated().first(where: { idx, item in

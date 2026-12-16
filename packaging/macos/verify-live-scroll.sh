@@ -3,6 +3,10 @@
 # Keep the foreground test window unobstructed. No permission skips in this check.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+# shellcheck source=packaging/macos/version.sh
+source packaging/macos/version.sh
+require_arm64
+validate_bundle_id
 app=${1:-"$(cat build/last-verify)/QuanVerify.app"}
 codesign --verify --deep --strict "$app"
 work=$(mktemp -d "$PWD/build/scroll-test.XXXXXXXX")
@@ -27,7 +31,7 @@ xcrun swiftc -swift-version 6 -target arm64-apple-macosx14.0 packaging/macos/fix
 cat >"$bundle/Contents/Info.plist" <<PLIST
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>$name</string>
-<key>CFBundleIdentifier</key><string>com.bobmaster.quanpaste.test.$name</string>
+<key>CFBundleIdentifier</key><string>${QUANPASTE_BUNDLE_ID}.test.$name</string>
 <key>CFBundleName</key><string>$name</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>

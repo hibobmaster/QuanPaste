@@ -28,7 +28,6 @@ final class MenuCommand: NSMenuItem {
   @objc private func run() { callback() }
 }
 
-
 enum StylePopoverKind: Equatable {
   case color, font, effects
 }
@@ -39,7 +38,6 @@ final class StylePopoverDelegate: NSObject, NSPopoverDelegate {
     onClose?()
   }
 }
-
 
 @MainActor final class StyleColorPanelController: NSObject {
   static let shared = StyleColorPanelController()
@@ -257,4 +255,3 @@ struct StyleColorPickerView: View {
     .frame(width: 236)
   }
 }
-

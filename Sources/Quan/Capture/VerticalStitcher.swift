@@ -90,7 +90,6 @@ package struct VerticalStitcher {
     tail = previous
   }
 
-
   package func image(previewHeight: Int? = nil) -> CGImage? {
     let scale =
       previewHeight.map { min(1, CGFloat($0) / CGFloat(height), 160 / CGFloat(width)) } ?? 1

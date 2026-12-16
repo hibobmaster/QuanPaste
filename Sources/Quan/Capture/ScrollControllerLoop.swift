@@ -117,7 +117,8 @@ extension ScrollController {
               automatic = false
               run.automatic = false
               updateBorderColor()
-              hint = driver.accessState() == .granted
+              hint =
+                driver.accessState() == .granted
                 ? tr("scroll.focus_the_target_and")
                 : tr("scroll.permission_required_switched_to", PrivacyPane.accessibility.section)
               continue
@@ -197,7 +198,9 @@ extension ScrollController {
               automatic = false
               hint = tr("scroll.no_movement_scroll_manually")
             case .pause:
-              Log.scroll.notice("auto_pause_no_overlap step=\(step) accepted=\(self.run.accepted) rect=\(String(describing: self.rect), privacy: .public)")
+              Log.scroll.notice(
+                "auto_pause_no_overlap step=\(step) accepted=\(self.run.accepted) rect=\(String(describing: self.rect), privacy: .public)"
+              )
               automatic = false
               pause(tr("scroll.no_overlap_scroll_back"))
               return
@@ -381,4 +384,3 @@ extension ScrollController {
     }
   }
 }
-

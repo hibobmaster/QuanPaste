@@ -96,7 +96,8 @@ package enum Codec {
         space: space,
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
     else {
-      Log.export.error("Failed to create sRGB bitmap context for encoding \(w, privacy: .public)x\(h, privacy: .public)")
+      Log.export.error(
+        "Failed to create sRGB bitmap context for encoding \(w, privacy: .public)x\(h, privacy: .public)")
       throw CocoaError(.fileWriteUnknown)
     }
     if !opt.preserveAlpha {
@@ -122,7 +123,9 @@ package enum Codec {
         ? WebPEncodeRGBA(p, Int32(w), Int32(h), Int32(w * 4), Float(opt.quality), &bytes)
         : WebPEncodeLosslessRGBA(p, Int32(w), Int32(h), Int32(w * 4), &bytes)
       guard size > 0, let bytes else {
-        Log.export.error("WebP encoding failed for \(w, privacy: .public)x\(h, privacy: .public) (lossy=\(opt.webpMode == .lossy, privacy: .public))")
+        Log.export.error(
+          "WebP encoding failed for \(w, privacy: .public)x\(h, privacy: .public) (lossy=\(opt.webpMode == .lossy, privacy: .public))"
+        )
         throw CocoaError(.fileWriteUnknown)
       }
       return Data(bytesNoCopy: bytes, count: size, deallocator: .custom { p, _ in WebPFree(p) })
@@ -231,7 +234,8 @@ package actor Store {
   package func ids() throws -> [String] {
     let db: HistoryDatabase
     do { db = try database() } catch {
-      Log.history.warning("Writable history database failed; falling back to read-only: \(error.localizedDescription, privacy: .public)")
+      Log.history.warning(
+        "Writable history database failed; falling back to read-only: \(error.localizedDescription, privacy: .public)")
       // A failed migration rolls back. Keep browsing v0.3 images without
       // caching this read-only connection, so the next operation can retry.
       db = try HistoryDatabase(root, readOnly: true)
@@ -278,8 +282,7 @@ package actor Store {
   }
   package func trim(_ limit: Int) throws {
     let rows = try ids()
-    for id in rows.dropFirst(Rules.retained(count: rows.count, limit: limit))
-    { try remove(id) }
+    for id in rows.dropFirst(Rules.retained(count: rows.count, limit: limit)) { try remove(id) }
   }
   // A fresh ID is also a new revision. Stale readers cannot reopen a replaced source.
   @discardableResult func replace(

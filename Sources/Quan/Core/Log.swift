@@ -1,7 +1,7 @@
 package import OSLog
 
 package enum Log {
-  package static let subsystem = "com.bobmaster.quanpaste"
+  package static let subsystem = AppIdentity.bundleIdentifier
 
   package static let app = Logger(subsystem: subsystem, category: "app")
   package static let capture = Logger(subsystem: subsystem, category: "capture")

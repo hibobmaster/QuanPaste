@@ -182,4 +182,3 @@ enum SensitiveCategory: String, CaseIterable, Identifiable, Hashable {
     return tr("redaction.automatically_redact_keys_tokens")
   }
 }
-

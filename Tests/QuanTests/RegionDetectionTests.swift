@@ -8,32 +8,41 @@ final class RegionDetectionTests: XCTestCase {
     let screen = CGRect(x: 0, y: 0, width: 1470, height: 956)
     let raw: [DetectedWindow.RawInfo] = [
       // Cursor shield at huge layer -> drop
-      .init(pid: 1, windowID: 1, layer: 2_147_483_630, alpha: 1, owner: "Window Server", name: "",
-            bounds: CGRect(x: 200, y: 100, width: 28, height: 40)),
+      .init(
+        pid: 1, windowID: 1, layer: 2_147_483_630, alpha: 1, owner: "Window Server", name: "",
+        bounds: CGRect(x: 200, y: 100, width: 28, height: 40)),
       // Real Menu Bar -> keep as .menuBar
-      .init(pid: 1, windowID: 2, layer: 24, alpha: 1, owner: "Window Server", name: "Menubar",
-            bounds: CGRect(x: 0, y: 0, width: 1470, height: 33)),
+      .init(
+        pid: 1, windowID: 2, layer: 24, alpha: 1, owner: "Window Server", name: "Menubar",
+        bounds: CGRect(x: 0, y: 0, width: 1470, height: 33)),
       // Full-screen transparent Dock backdrop -> drop!
-      .init(pid: 2, windowID: 3, layer: 20, alpha: 1, owner: "Dock", name: "",
-            bounds: CGRect(x: 0, y: 0, width: 1470, height: 956)),
+      .init(
+        pid: 2, windowID: 3, layer: 20, alpha: 1, owner: "Dock", name: "",
+        bounds: CGRect(x: 0, y: 0, width: 1470, height: 956)),
       // Spotlight / Popover panel -> keep as .floating
-      .init(pid: 3, windowID: 4, layer: 23, alpha: 1, owner: "Spotlight", name: "",
-            bounds: CGRect(x: 380, y: 200, width: 680, height: 420)),
+      .init(
+        pid: 3, windowID: 4, layer: 23, alpha: 1, owner: "Spotlight", name: "",
+        bounds: CGRect(x: 380, y: 200, width: 680, height: 420)),
       // Context menu -> keep as .floating
-      .init(pid: 4, windowID: 5, layer: 101, alpha: 1, owner: "Finder", name: "",
-            bounds: CGRect(x: 500, y: 300, width: 220, height: 280)),
+      .init(
+        pid: 4, windowID: 5, layer: 101, alpha: 1, owner: "Finder", name: "",
+        bounds: CGRect(x: 500, y: 300, width: 220, height: 280)),
       // Tiny 12x12 helper proxy -> drop
-      .init(pid: 5, windowID: 6, layer: 0, alpha: 1, owner: "Chrome", name: "",
-            bounds: CGRect(x: 10, y: 10, width: 12, height: 12)),
+      .init(
+        pid: 5, windowID: 6, layer: 0, alpha: 1, owner: "Chrome", name: "",
+        bounds: CGRect(x: 10, y: 10, width: 12, height: 12)),
       // Own app window -> drop
-      .init(pid: 999, windowID: 7, layer: 0, alpha: 1, owner: "QuanPaste", name: "",
-            bounds: CGRect(x: 100, y: 100, width: 400, height: 300)),
+      .init(
+        pid: 999, windowID: 7, layer: 0, alpha: 1, owner: "QuanPaste", name: "",
+        bounds: CGRect(x: 100, y: 100, width: 400, height: 300)),
       // Normal app window -> keep as .window
-      .init(pid: 6, windowID: 8, layer: 0, alpha: 1, owner: "Antigravity", name: "",
-            bounds: CGRect(x: 20, y: 33, width: 1400, height: 833)),
+      .init(
+        pid: 6, windowID: 8, layer: 0, alpha: 1, owner: "Antigravity", name: "",
+        bounds: CGRect(x: 20, y: 33, width: 1400, height: 833)),
       // Desktop widget below layer 0 -> keep as .widget
-      .init(pid: 7, windowID: 9, layer: -2_147_483_601, alpha: 1, owner: "Notification Center",
-            name: "", bounds: CGRect(x: 8, y: 41, width: 180, height: 180)),
+      .init(
+        pid: 7, windowID: 9, layer: -2_147_483_601, alpha: 1, owner: "Notification Center",
+        name: "", bounds: CGRect(x: 8, y: 41, width: 180, height: 180)),
     ]
 
     let filtered = DetectedWindow.filter(raw, excludingPID: 999, screens: [screen])
@@ -121,12 +130,14 @@ final class RegionDetectionTests: XCTestCase {
     XCTAssertEqual(choices[choices.count - 2].kind, .behindWindow)
     // Sub-regions strictly inside windowRect, ordered largest -> smallest, deduplicated
     let subs = choices.dropFirst().dropLast(2)
-    XCTAssertEqual(subs.map(\.rect), [
-      CGRect(x: 350, y: 200, width: 1450, height: 1120),
-      CGRect(x: 400, y: 400, width: 600, height: 400),
-      edgeBox,
-      CGRect(x: 520, y: 570, width: 160, height: 72),
-    ])
+    XCTAssertEqual(
+      subs.map(\.rect),
+      [
+        CGRect(x: 350, y: 200, width: 1450, height: 1120),
+        CGRect(x: 400, y: 400, width: 600, height: 400),
+        edgeBox,
+        CGRect(x: 520, y: 570, width: 160, height: 72),
+      ])
     for sub in subs {
       XCTAssertTrue(windowRect.contains(sub.rect))
     }
@@ -141,8 +152,9 @@ final class RegionDetectionTests: XCTestCase {
     let choices = RegionDetector.buildChoices(
       cursor: cursor, full: full, scale: 2, preferScroll: true,
       primaryKind: .window, primaryRect: windowRect, auxSubRect: nil,
-      behindRects: [], axSamples: [
-        .init(rect: scrollPane, role: "AXWebArea"),
+      behindRects: [],
+      axSamples: [
+        .init(rect: scrollPane, role: "AXWebArea")
       ], edgeBox: CGRect(x: 700, y: 500, width: 200, height: 200))
 
     XCTAssertEqual(choices[0], DetectedChoice(rect: scrollPane, kind: .scrollArea))

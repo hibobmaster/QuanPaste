@@ -109,7 +109,8 @@ package actor RecognitionService {
           x: rect.minX, y: CGFloat(image.height) - rect.maxY, width: rect.width, height: rect.height
         )
         guard let cut = image.cropping(to: top) else {
-          Log.ocr.error("Failed to crop OCR tile \(Int(rect.width), privacy: .public)x\(Int(rect.height), privacy: .public)")
+          Log.ocr.error(
+            "Failed to crop OCR tile \(Int(rect.width), privacy: .public)x\(Int(rect.height), privacy: .public)")
           throw CocoaError(.fileReadCorruptFile)
         }
         // Small strips of mixed Chinese and Latin text benefit from a larger

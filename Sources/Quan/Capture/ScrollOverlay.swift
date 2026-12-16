@@ -19,7 +19,8 @@ final class NonKeyPanel: Panel {
     stop()
     owner = controller
     if AXIsProcessTrusted() {
-      let mask = (CGEventMask(1) << CGEventType.keyDown.rawValue)
+      let mask =
+        (CGEventMask(1) << CGEventType.keyDown.rawValue)
         | (CGEventMask(1) << CGEventType.scrollWheel.rawValue)
       let unmanaged = Unmanaged.passUnretained(self).toOpaque()
       if let port = CGEvent.tapCreate(
@@ -212,4 +213,3 @@ final class NonKeyPanel: Panel {
     edges.removeAll()
   }
 }
-

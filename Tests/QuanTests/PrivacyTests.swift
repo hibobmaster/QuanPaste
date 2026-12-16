@@ -1,14 +1,18 @@
 import AppKit
 import XCTest
+
 @testable import Quan
 
 final class PrivacyTests: XCTestCase {
   func testPrivacyLinks() {
-    for (pane, section) in [(PrivacyPane.screen, "Privacy_ScreenCapture"),
-                            (.accessibility, "Privacy_Accessibility")] {
+    for (pane, section) in [
+      (PrivacyPane.screen, "Privacy_ScreenCapture"),
+      (.accessibility, "Privacy_Accessibility"),
+    ] {
       XCTAssertEqual(pane.url.query, section)
-      XCTAssertEqual(NSWorkspace.shared.urlForApplication(toOpen: pane.url)?.lastPathComponent,
-                     "System Settings.app")
+      XCTAssertEqual(
+        NSWorkspace.shared.urlForApplication(toOpen: pane.url)?.lastPathComponent,
+        "System Settings.app")
     }
   }
 
@@ -87,14 +91,14 @@ final class PrivacyTests: XCTestCase {
     defer { prefs.removePersistentDomain(forName: suite) }
 
     // Simulate legacy v1 user preferences (8 legacy keys)
-    prefs.set(true, forKey: "skipMask.phone")     // disabled
-    prefs.set(false, forKey: "skipMask.email")    // enabled
+    prefs.set(true, forKey: "skipMask.phone")  // disabled
+    prefs.set(false, forKey: "skipMask.email")  // enabled
     prefs.set(true, forKey: "skipMask.identity")  // disabled
-    prefs.set(true, forKey: "skipMask.card")      // disabled
-    prefs.set(false, forKey: "skipMask.ip")       // enabled
-    prefs.set(true, forKey: "skipMask.secret")    // disabled
-    prefs.set(true, forKey: "skipMask.qr")        // disabled
-    prefs.set(false, forKey: "skipMask.code")     // enabled
+    prefs.set(true, forKey: "skipMask.card")  // disabled
+    prefs.set(false, forKey: "skipMask.ip")  // enabled
+    prefs.set(true, forKey: "skipMask.secret")  // disabled
+    prefs.set(true, forKey: "skipMask.qr")  // disabled
+    prefs.set(false, forKey: "skipMask.code")  // enabled
 
     let migrated = SensitiveCategory.enabled(prefs)
     XCTAssertFalse(migrated.contains(.phoneInternational))

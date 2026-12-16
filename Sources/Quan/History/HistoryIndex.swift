@@ -57,7 +57,9 @@ extension HistoryDatabase {
         do {
           try exec("INSERT INTO text_search(text_search,rank) VALUES('secure-delete',1)")
         } catch {
-          Log.history.notice("FTS5 secure-delete unsupported; falling back to compactAfterRemoval: \(error.localizedDescription, privacy: .public)")
+          Log.history.notice(
+            "FTS5 secure-delete unsupported; falling back to compactAfterRemoval: \(error.localizedDescription, privacy: .public)"
+          )
           compactAfterRemoval = true
         }
       }
@@ -74,7 +76,8 @@ extension HistoryDatabase {
       }
       trigram = true
     } catch {
-      Log.history.warning("FTS5 trigram setup failed; falling back to linear scan: \(error.localizedDescription, privacy: .public)")
+      Log.history.warning(
+        "FTS5 trigram setup failed; falling back to linear scan: \(error.localizedDescription, privacy: .public)")
       try exec("DROP TRIGGER IF EXISTS ocr_add; DROP TRIGGER IF EXISTS ocr_drop")
       trigram = false
       compactAfterRemoval = false
@@ -252,7 +255,8 @@ extension Store {
                 img, background: true, codes: false
               ).text
             } catch is CancellationError { throw CancellationError() } catch {
-              Log.ocr.warning("Background OCR failed for history entry: \(error.localizedDescription, privacy: .public)")
+              Log.ocr.warning(
+                "Background OCR failed for history entry: \(error.localizedDescription, privacy: .public)")
               text = nil
             }
             try Task.checkCancellation()

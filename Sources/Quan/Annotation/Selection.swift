@@ -179,8 +179,7 @@ extension Editor {
   }
   func deleteSelection() {
     var ids = session.selected
-    if ids.isEmpty, let item = marks.last(where: { $0.hit(cursor, scale: session.document.scale) })
-    {
+    if ids.isEmpty, let item = marks.last(where: { $0.hit(cursor, scale: session.document.scale) }) {
       ids.insert(item.id)
     }
     guard !ids.isEmpty else { return }

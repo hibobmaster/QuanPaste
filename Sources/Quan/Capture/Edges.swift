@@ -68,7 +68,8 @@ package struct Edges {
           gray[offset + x] = UInt8((blue + green + red) >> 8)
         }
         if y >= 2 {
-          detect(gray, y: y - 1, above: ((y - 2) % 3) * width,
+          detect(
+            gray, y: y - 1, above: ((y - 2) % 3) * width,
             center: ((y - 1) % 3) * width, below: offset)
         }
       }
