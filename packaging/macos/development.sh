@@ -51,6 +51,6 @@ codesign --sign "$SIGN_IDENTITY" --timestamp=none "$dmg"
 codesign --verify --strict "$dmg"
 hdiutil verify "$dmg"
 bash packaging/macos/check.sh "$app" "$dmg"
-shasum -a 256 "$dmg" >"$dmg.sha256"
+bash packaging/macos/checksum.sh "$dmg"
 echo "$dest" >build/last-dev
 echo "Development app: $app"

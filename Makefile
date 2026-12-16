@@ -4,7 +4,7 @@ help:
 	@echo "QuanPaste Makefile targets:"
 	@echo "  make bootstrap            Build/refresh build/webp/CWebP.xcframework"
 	@echo "  make test                 Bootstrap libwebp and run 'swift test'"
-	@echo "  make verify-localizations Run test suite and verify zh-Hans/zh-Hant/en localizations"
+	@echo "  make verify-localizations Run tests and verify all app localizations"
 	@echo "  make lint                 Run Swift and Shell linters"
 	@echo "  make lint-swift           Run swift format lint (--strict)"
 	@echo "  make lint-shell           Run shellcheck on packaging/macos/*.sh"

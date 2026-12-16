@@ -18,9 +18,10 @@ final class LocalizationTests: XCTestCase {
     XCTAssertEqual(AppLanguage.resolve(selection: .system, preferredLanguages: ["zh-MO"]), .zhHant)
 
     XCTAssertEqual(AppLanguage.resolve(selection: .system, preferredLanguages: ["en-US"]), .en)
-    XCTAssertEqual(AppLanguage.resolve(selection: .system, preferredLanguages: ["ja-JP"]), .en)
+    // Use a reserved language code so new translations cannot change the fallback cases.
+    XCTAssertEqual(AppLanguage.resolve(selection: .system, preferredLanguages: ["qaa"]), .en)
     XCTAssertEqual(
-      AppLanguage.resolve(selection: .system, preferredLanguages: ["fr-FR", "zh-Hant-TW"]), .zhHant)
+      AppLanguage.resolve(selection: .system, preferredLanguages: ["qaa", "zh-Hant-TW"]), .zhHant)
   }
 
   func testExplicitLanguageOverridesSystem() {

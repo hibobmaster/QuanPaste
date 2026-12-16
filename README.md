@@ -145,7 +145,8 @@ make build-local
 Common development targets:
 
 - `make build-dev` (or `make build`): Signs with a local `Apple Development` certificate to preserve macOS permissions across rebuilds; if you do not have a local development certificate, use `make build-local` for an ad-hoc signed DMG.
-- `make verify-localizations`: Runs the test suite and verifies `en`, `zh-Hans`, and `zh-Hant` localizations.
+- `make build-release` signs and notarizes the DMG using `SIGN_IDENTITY` and `NOTARY_PROFILE`. If you saved the profile with `notarytool store-credentials --keychain`, set `NOTARY_KEYCHAIN` to the same keychain path.
+- `make verify-localizations` runs the test suite and checks each language discovered in `Sources/Quan/Resources/*.lproj`. The app declares these languages in `CFBundleLocalizations`, excluding `Base`.
 - `make lint`: Runs `swift format lint --strict` and `shellcheck`.
 - Override the bundle identifier (default `com.bobmaster.quanpaste`) when building from a fork or with a personal signing team:
 

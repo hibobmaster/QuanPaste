@@ -127,11 +127,8 @@ jobs:
             --issuer "$APPLE_NOTARY_ISSUER_ID" \
             --keychain "$keychain"
 
-          SIGN_IDENTITY="$SIGN_IDENTITY" NOTARY_PROFILE="quanpaste-notary" make build-release
+          NOTARY_PROFILE="quanpaste-notary" NOTARY_KEYCHAIN="$keychain" make build-release
           bash packaging/macos/verify-localizations.sh
-
-          dmg_name="${{ steps.signing.outputs.dmg_name }}"
-          (cd build && shasum -a 256 "$dmg_name" >"$dmg_name.sha256")
       - name: Build ad-hoc DMG (fallback without signing secrets)
         if: steps.signing.outputs.enabled != 'true'
         run: |
@@ -140,16 +137,17 @@ jobs:
           dmg_name="${{ steps.signing.outputs.dmg_name }}"
           cp "build/QuanPaste-${{ steps.meta.outputs.version }}-local.dmg" "build/$dmg_name"
           hdiutil verify "build/$dmg_name"
-          (cd build && shasum -a 256 "$dmg_name" >"$dmg_name.sha256")
+          bash packaging/macos/checksum.sh "build/$dmg_name"
       - name: Clean up temporary signing credentials
         if: always()
         run: |
           security delete-keychain "$RUNNER_TEMP/quanpaste-build.keychain-db" >/dev/null 2>&1 || true
           rm -f "$RUNNER_TEMP/quanpaste-build.keychain-db" "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/AuthKey.p8"
-      - name: Generate release notes
+      - name: Verify checksum and generate release notes
         run: |
           version="${{ steps.meta.outputs.version }}"
           dmg_name="${{ steps.signing.outputs.dmg_name }}"
+          (cd build && shasum -a 256 -c "$dmg_name.sha256")
           notes="$RUNNER_TEMP/release-notes.md"
           changelog_section=$(awk -v ver="$version" '
             $0 ~ "^## " ver "([[:space:]]|$)" { found=1; print; next }

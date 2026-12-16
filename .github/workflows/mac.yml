@@ -45,7 +45,7 @@ jobs:
         run: |
           source packaging/macos/version.sh
           hdiutil verify "build/QuanPaste-$QUANPASTE_VERSION-local.dmg"
-          shasum -a 256 -c "build/QuanPaste-$QUANPASTE_VERSION-local.dmg.sha256"
+          (cd build && shasum -a 256 -c "QuanPaste-$QUANPASTE_VERSION-local.dmg.sha256")
           app="$(cat build/last-dist)/QuanPaste.app"
           codesign --verify --deep --strict "$app"
           "$app/Contents/MacOS/QuanPaste" --help

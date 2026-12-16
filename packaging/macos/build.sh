@@ -3,6 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 # shellcheck source=packaging/macos/version.sh
 source packaging/macos/version.sh
+# shellcheck source=packaging/macos/localizations.sh
+source packaging/macos/localizations.sh
 require_arm64
 validate_bundle_id
 mode=${1:-development}
@@ -38,17 +40,21 @@ cat >"$app/Contents/Info.plist" <<PLIST
 <key>CFBundleVersion</key><string>$QUANPASTE_BUILD</string>
 <key>CFBundleShortVersionString</key><string>$QUANPASTE_VERSION</string>
 <key>CFBundleDevelopmentRegion</key><string>en</string>
-<key>CFBundleLocalizations</key><array><string>en</string><string>zh-Hans</string><string>zh-Hant</string></array>
+<key>CFBundleLocalizations</key><array/>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
+for i in "${!quan_languages[@]}"; do
+  plutil -insert "CFBundleLocalizations.$i" -string "${quan_languages[$i]}" "$app/Contents/Info.plist"
+done
 bash packaging/macos/intents.sh "$app/Contents/Resources" "$bin"
-for lang in zh-Hans zh-Hant; do
-  mkdir -p "$app/Contents/Resources/$lang.lproj"
-  plutil -convert binary1 -o "$app/Contents/Resources/$lang.lproj/Localizable.strings" \
-    "packaging/macos/$lang.lproj/Localizable.strings"
+for lproj in packaging/macos/*.lproj; do
+  [[ -d "$lproj" ]] || continue
+  target="$app/Contents/Resources/${lproj##*/}"
+  mkdir -p "$target"
+  plutil -convert binary1 -o "$target/Localizable.strings" "$lproj/Localizable.strings"
 done
 bash packaging/macos/icons.sh "$app"
 bash packaging/macos/check.sh "$app"
@@ -91,6 +97,6 @@ local)
   hdiutil create -ov -volname QuanPaste -srcfolder "$dest" -format UDZO "$dmg"
   bash packaging/macos/check.sh "$app" "$dmg"
   hdiutil verify "$dmg"
-  shasum -a 256 "$dmg" >"$dmg.sha256" ;;
+  bash packaging/macos/checksum.sh "$dmg" ;;
 *) exit 2 ;;
 esac

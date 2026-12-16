@@ -12,7 +12,7 @@ codesign --verify --deep --strict "$app"
 codesign --verify --strict "$dmg"
 codesign -dv --verbose=2 "$app" 2>&1 | grep '^Authority=Apple Development: ' >/dev/null
 hdiutil verify "$dmg"
-shasum -a 256 -c "$dmg.sha256"
+(cd build && shasum -a 256 -c "${dmg##*/}.sha256")
 if [[ -n "${QUANPASTE_REFERENCE_APP:-}" ]]; then
   requirement() { codesign -dr- "$1" 2>&1 | sed -n 's/^designated => //p'; }
   old=$(requirement "$QUANPASTE_REFERENCE_APP")

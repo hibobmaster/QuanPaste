@@ -34,6 +34,6 @@ done
 if xcrun --sdk macosx --show-sdk-version | awk -F. '{ exit !($1 > 26 || ($1 == 26 && $2 >= 4)) }'; then
   for intent in CaptureIntent ColorIntent TextIntent; do
     plutil -extract "actions.$intent.systemProtocols" json -o - \
-      "$output/Metadata.appintents/extract.actionsdata" | grep -Fq 'com.apple.link.systemProtocol.Cancellable'
+      "$output/Metadata.appintents/extract.actionsdata" | grep -F 'com.apple.link.systemProtocol.Cancellable' >/dev/null
   done
 fi

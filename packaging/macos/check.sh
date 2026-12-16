@@ -2,6 +2,8 @@
 set -euo pipefail
 # shellcheck source=packaging/macos/version.sh
 source "$(dirname "$0")/version.sh"
+# shellcheck source=packaging/macos/localizations.sh
+source packaging/macos/localizations.sh
 require_arm64
 validate_bundle_id
 for path in "$@"; do
@@ -22,15 +24,19 @@ for path in "$@"; do
     for intent in CaptureIntent ColorIntent PinImageIntent TextIntent; do
       grep -q "$intent" "$path/Contents/Resources/Metadata.appintents/extract.actionsdata"
     done
-    for lang in zh-Hans zh-Hant; do
-      strings="$path/Contents/Resources/$lang.lproj/Localizable.strings"
+    for lproj in packaging/macos/*.lproj; do
+      [[ -d "$lproj" ]] || continue
+      strings="$path/Contents/Resources/${lproj##*/}/Localizable.strings"
       for key in "Capture with QuanPaste" "Pin an image with QuanPaste" "Pick a color with QuanPaste" "Recognize text with QuanPaste" "Image"; do
         [[ -n $(plutil -extract "$key" raw "$strings") ]]
       done
     done
     res_bundle="$path/Contents/Resources/QuanPaste_Quan.bundle"
     test -d "$res_bundle"
-    for lang in en zh-Hans zh-Hant; do
+    [[ $(plutil -extract CFBundleLocalizations raw -expect array "$info") == "${#quan_languages[@]}" ]]
+    for i in "${!quan_languages[@]}"; do
+      lang=${quan_languages[$i]}
+      [[ $(plutil -extract "CFBundleLocalizations.$i" raw "$info") == "$lang" ]]
       test -s "$res_bundle/$lang.lproj/Localizable.strings" || test -s "$res_bundle/Contents/Resources/$lang.lproj/Localizable.strings"
     done
     [[ $(lipo -archs "$bin") == arm64 ]]

@@ -145,7 +145,8 @@ make build-local
 常用开发命令：
 
 - `make build-dev`（或 `make build`）：使用本地 `Apple Development` 证书签名，便于在多次重编测试之间保留系统权限；若无本地开发证书，可改用 `make build-local` 生成 ad-hoc 签名包。
-- `make verify-localizations`：运行测试套件并校验 `en`、`zh-Hans`、`zh-Hant` 本地化文案。
+- `make build-release` 使用 `SIGN_IDENTITY` 和 `NOTARY_PROFILE` 对 DMG 进行签名和公证。如果保存凭据时使用了 `notarytool store-credentials --keychain`，请将 `NOTARY_KEYCHAIN` 设为同一个钥匙串的路径。
+- `make verify-localizations` 运行测试套件，逐一验证 `Sources/Quan/Resources/*.lproj` 中的语言。打包时会将这些语言写入 `CFBundleLocalizations`，并排除 `Base`。
 - `make lint`：运行 `swift format lint --strict` 与 `shellcheck`。
 - Fork 或使用个人签名证书时，可通过环境变量覆盖 Bundle ID（默认 `com.bobmaster.quanpaste`）：
 

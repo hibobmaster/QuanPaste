@@ -16,11 +16,15 @@ if "$app/Contents/MacOS/QuanPaste" --test >/dev/null 2>&1; then exit 1; fi
 if "$app/Contents/MacOS/QuanPaste" --verify-ui >/dev/null 2>&1; then exit 1; fi
 hdiutil create -ov -volname QuanPaste -srcfolder "$1" -format UDZO "$dmg"
 codesign --force --timestamp --sign "$SIGN_IDENTITY" "$dmg"
-xcrun notarytool submit "$dmg" --keychain-profile "$NOTARY_PROFILE" --wait --output-format json >build/notary.json
+notary_args=(--keychain-profile "$NOTARY_PROFILE")
+if [[ -n "${NOTARY_KEYCHAIN:-}" ]]; then
+  notary_args+=(--keychain "$NOTARY_KEYCHAIN")
+fi
+xcrun notarytool submit "$dmg" "${notary_args[@]}" --wait --output-format json >build/notary.json
 test "$(plutil -extract status raw build/notary.json)" = Accepted
 xcrun stapler staple "$dmg"
 xcrun stapler validate "$dmg"
 spctl --assess --type open --context context:primary-signature -v "$dmg"
 spctl --assess --type execute -v "$app"
 bash packaging/macos/check.sh "$app" "$dmg"
-shasum -a 256 "$dmg" >"$dmg.sha256"
+bash packaging/macos/checksum.sh "$dmg"
