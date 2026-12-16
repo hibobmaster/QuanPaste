@@ -1,82 +1,140 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/icon-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/icon-light.png">
+  <img src="docs/assets/icon-light.png" width="96" height="96" alt="QuanPaste icon">
+</picture>
+
 # QuanPaste
 
-**1.0.0 · macOS 14+ · Apple Silicon · MIT**
+**Native macOS menu bar screenshot, annotation, vertical scrolling capture, desktop pin, offline redaction, and local OCR utility.**
 
-QuanPaste 是一款常驻菜单栏的 macOS 原生截图与贴图工具，支持选区/圆角窗口截图、纵向滚动长截图、富文本与图形标注、桌面贴图、离线敏感信息遮挡、本地 OCR 与条码识别，以及历史截图全文搜索。全程离线运行，无需账号、遥测或云端服务。
+100% offline — no account, no telemetry, no cloud services.
 
-[更新日志](CHANGELOG.md) · [第三方许可](THIRD_PARTY_NOTICES.md) · [问题反馈](https://github.com/hibobmaster/QuanPaste/issues)
+**English** · [简体中文](README_zh.md)
 
-## 核心功能
+[![CI](https://github.com/hibobmaster/QuanPaste/actions/workflows/mac.yml/badge.svg)](https://github.com/hibobmaster/QuanPaste/actions/workflows/mac.yml)
+[![Release](https://img.shields.io/github/v/release/hibobmaster/QuanPaste?display_name=tag)](https://github.com/hibobmaster/QuanPaste/releases/latest)
+[![Platform](https://img.shields.io/badge/macOS-14%2B%20(Apple%20Silicon)-000000?logo=apple&logoColor=white)](https://github.com/hibobmaster/QuanPaste/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-- **截图与原生圆角**：自动识别窗口及子控件并保留原生透明圆角；支持活动窗口、上次选区、固定尺寸、白板模式、按住 `F5` 连续刷新、超级截屏修饰键拖选与倒计时截图。
-- **标注与内联富文本**：可自定义工具栏与溢出菜单；支持矩形/椭圆/圆角矩形、箭头、折线、画笔、荧光笔、序号、局部放大、马赛克、模糊、实心遮挡，以及画布内直接编辑富文本与选择系统字体；属性栏支持取色器与滚轮/触控板调粗细及不透明度，支持自由套索多选与二次编辑。
-- **纵向滚动长截图**：支持自动与手动滚动模式、步长自适应、实时尾部预览、暂停/撤销与手动滚动无缝接管；未授权开启自动模式时会弹窗引导开启权限。
-- **OCR、条码与敏感遮挡**：基于 Apple Vision 进行本地简中/繁中/英文 OCR 与二维码/条形码识别；支持 11 类离线敏感信息自动检测与实心黑色遮挡（输出时可固化并同步更新历史/贴图）。
-- **桌面贴图与分组**：支持滚轮缩放与 `⌥` + 滚轮调透明度、裁剪、旋转、镜像、滤镜、颜色卡片、多选批量操作、贴图分组排序、穿透恢复及可选会话恢复。
-- **本地历史与全文搜索**：本地 SQLite + FTS5 索引截图内文字，默认保留最近 100 张成图，支持关键词秒搜、继续编辑与导出 PNG/JPEG/WebP。
-- **多语言与自动化**：内置简体中文、繁体中文与英文界面；支持自定义全局组合动作、按应用/路径排除热键、屏幕触发角、CLI 与 macOS 快捷指令。
+[Download Latest Release](https://github.com/hibobmaster/QuanPaste/releases/latest) · [Changelog](CHANGELOG.md) · [Third-Party Notices](THIRD_PARTY_NOTICES.md) · [Issues](https://github.com/hibobmaster/QuanPaste/issues)
 
-## 安装与权限
+</div>
 
-1. 打开 DMG，将 `QuanPaste.app` 拖入「应用程序」后启动（升级前建议先退出旧版本）。
-2. 从菜单栏 **Q** 图标进入「设置」，可在「隐私与权限」中查看授权状态：
-   - **屏幕与系统音频录制**：用于截图、屏幕取色、滚动截图与框选 OCR（QuanPaste 仅截取画面，不录制音频）。
-   - **辅助功能**（macOS 27+ 中显示为**设备控制和数据访问**）：用于自动识别窗口控件、超级截屏手势以及自动滚动截图；未授权时仍可手动框选、手动滚动与拼接。
-3. **隐私提示**：所有历史图片、OCR 文本与贴图恢复数据均保存在本地 `~/Library/Application Support/QuanPaste/`（未加密）；分享敏感内容前请确认已使用**实心黑色遮挡**。
+## Showcase
 
-## 常用快捷键
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/capture-annotate.png" alt="Rounded window capture and rich text annotation">
+      <br>
+      <sub><b>Rounded Window Capture &amp; Rich Annotation</b> — Auto-detected windows with native corners, numbered badges, shapes, arrows, and inline rich text.</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/scroll-capture.gif" alt="Vertical scrolling capture with live tail preview">
+      <br>
+      <sub><b>Vertical Scrolling Capture</b> — Adaptive auto-scroll, seamless manual scroll takeover, and real-time stitched tail preview.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/pin-desktop.png" alt="Floating desktop pins and color cards">
+      <br>
+      <sub><b>Floating Desktop Pins &amp; Color Cards</b> — Pin screenshots, snippets, and live <code>#RRGGBB</code> / <code>RGB</code> / <code>HSL</code> color cards above your workspace.</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/sensitive-redaction.gif" alt="Offline sensitive information detection and solid redaction">
+      <br>
+      <sub><b>Offline Sensitive Info Redaction</b> — On-device detection across 11 sensitive categories with solid black masks and <code>Tab</code>-key review.</sub>
+    </td>
+  </tr>
+</table>
 
-| 默认全局快捷键 | 动作 |
+## Features
+
+- **Capture & Native Rounded Corners**: Automatically detects windows and UI subviews while preserving native transparent rounded corners; supports active window, repeat last region, fixed dimensions, whiteboard/transparent board modes, hold-`F5` continuous refresh, Super Capture modifier drag, and countdown timer capture.
+- **Annotation & Inline Rich Text**: Customizable capture toolbar and overflow menu; supports rectangle, ellipse, rounded rectangle, arrow, line, polyline, brush, highlighter, numbered badge, loupe magnifier, mosaic, blur, solid black redaction, and canvas inline rich text with a searchable system font picker. The style bar puts the color picker first, supports scroll/trackpad adjustment for stroke size and opacity, and pairs with freehand lasso multi-selection and re-editing.
+- **Vertical Scrolling Capture**: Supports Auto and Manual scrolling modes, adaptive step planning, live tail preview, pause/undo, and seamless manual takeover when scrolling with a trackpad or mouse wheel; prompts to grant access if Auto-scroll is triggered without permission.
+- **Local OCR, Barcodes & Sensitive Redaction**: Powered by Apple Vision for on-device Simplified Chinese, Traditional Chinese, and English OCR plus QR/barcode recognition; automatically detects 11 categories of sensitive data offline and applies permanent solid black masks (updates linked history and pins on confirmation).
+- **Floating Desktop Pins & Groups**: Scroll to resize and `⌥` + scroll to adjust opacity; supports permanent or thumbnail crop, rotate, flip, grayscale/invert filters, color cards, multi-select batch actions, pin groups, click-through restoration, and optional session recovery.
+- **Local History & Full-Text Search**: Indexes captured text locally using SQLite + FTS5, keeping the latest 100 finished captures by default with instant keyword search, re-editing, and export to PNG, JPEG, or WebP.
+- **Multilingual UI & Automation**: Built-in English, Simplified Chinese, and Traditional Chinese interfaces; supports custom global capture recipes, per-app/path hotkey exclusions, screen hot corners, single-instance CLI, and macOS Apple Shortcuts.
+
+## Download & Installation
+
+1. Download the latest `.dmg` (and optional `.sha256` checksum) from [GitHub Releases](https://github.com/hibobmaster/QuanPaste/releases/latest).
+   ```bash
+   shasum -a 256 -c QuanPaste-*.dmg.sha256
+   ```
+2. Open the DMG, drag `QuanPaste.app` into **Applications** (`/Applications`), and launch it (quit any running older version before upgrading).
+   > **Note:** If you download an ad-hoc signed build (when Developer ID signing credentials are not configured on a release), macOS Gatekeeper may block the first launch; allow it in **System Settings → Privacy & Security**.
+3. Open **Settings** from the **Q** menu bar icon and check **Privacy & Permissions**:
+   - **Screen & System Audio Recording**: Used for screenshots, color picking, scrolling capture, and region OCR (QuanPaste captures pixels only and never records audio).
+   - **Accessibility** (labeled **Device Control and Data Access** on macOS 27+): Used for automatic window/control detection, Super Capture gestures, and Auto-scroll. Manual region selection and manual scrolling still work without it.
+4. **Privacy Note**: History images, OCR text, and pin recovery snapshots are stored locally in `~/Library/Application Support/QuanPaste/` (unencrypted). Always use **solid black redaction** rather than blur or mosaic before sharing sensitive material.
+
+## Keyboard Shortcuts
+
+| Default Global Shortcut | Action |
 |---|---|
-| `⌥A` | 截图（拖动框选，单击选中候选，`Tab` 或滚轮切换候选） |
-| `⌥S` | 贴出剪贴板中的图片、图片文件、文字或 `#RRGGBB` 颜色卡片 |
-| `⌥H` | 隐藏或显示所有贴图 |
-| `⌥C` | 屏幕取色（单击、`C` 或回车确认，方向键逐像素微调） |
-| `⌥R` | 打开历史记录（`⌘F` 聚焦搜索） |
+| `⌥A` | Capture (drag to select, click candidate, `Tab` or scroll to cycle candidates) |
+| `⌥S` | Pin clipboard image, image file, text, or `#RRGGBB` color card |
+| `⌥H` | Hide or show all pinned windows |
+| `⌥C` | Screen color picker (click, `C`, or `Return` to copy; arrow keys for 1px nudge) |
+| `⌥R` | Open History (`⌘F` to focus search) |
 
 <details>
-<summary>截图编辑器常用按键</summary>
+<summary>Editor Keyboard Shortcuts</summary>
 
-| 按键 | 动作 | 按键 | 动作 |
+| Key | Action | Key | Action |
 |---|---|---|---|
-| `V` | 选择与移动（`⌥` 拖动套索） | `R` / `O` / `U` | 矩形、椭圆、圆角矩形 |
-| `A` / `L` / `D` | 箭头、直线、折线 | `B` / `H` / `E` | 画笔、荧光笔、橡皮擦 |
-| `T` / `N` | 文字、序号 | `G` | 局部放大 |
-| `M` / `F` | 马赛克、模糊 | `X` / `Y` | 实心遮挡、自动检测遮挡 |
-| `I` / `F5` | 尺寸与比例、刷新屏幕 | `K` / `J` | 识别文字与条码、滚动截图 |
-| `⌘Z` / `⇧⌘Z` | 撤销、重做 | `P` | 贴到桌面 |
-| `Enter` / `⌘C` | 复制截图 | `⌘S` / `⇧⌘S` | 另存为、快速保存 |
-| `⌥⌘C` / `⌘E` | 复制图片与文件、外部应用打开 | `Esc` | 取消当前操作或退出 |
+| `V` | Move / Select (`⌥` drag for lasso) | `R` / `O` / `U` | Rectangle, Ellipse, Rounded rectangle |
+| `A` / `L` / `D` | Arrow, Line, Polyline | `B` / `H` / `E` | Brush, Highlighter, Eraser |
+| `T` / `N` | Text, Number badge | `G` | Magnifier (Loupe) |
+| `M` / `F` | Mosaic, Blur | `X` / `Y` | Solid black mask, Auto-detect sensitive data |
+| `I` / `F5` | Dimensions & aspect ratio, Refresh screen | `K` / `J` | Recognize text & codes, Scrolling capture |
+| `⌘Z` / `⇧⌘Z` | Undo, Redo | `P` | Pin to desktop |
+| `Return` / `⌘C` | Copy screenshot | `⌘S` / `⇧⌘S` | Save as, Quick save |
+| `⌥⌘C` / `⌘E` | Copy image and file, Open in external app | `Esc` | Cancel current action or exit |
 
 </details>
 
-## 命令行与快捷指令
+## CLI & Apple Shortcuts
 
-安装后可通过 `/Applications/QuanPaste.app/Contents/MacOS/QuanPaste` 调用单实例命令行（退出码：`0` 成功、`1` 失败、`2` 参数错误、`3` 已取消、`4` 缺少录屏权限、`5` 已有交互任务）：
+Once installed, call the single-instance CLI via `/Applications/QuanPaste.app/Contents/MacOS/QuanPaste` (exit codes: `0` success, `1` failed, `2` usage error, `3` cancelled, `4` screen recording permission required, `5` another capture is active):
 
 ```bash
 bin="/Applications/QuanPaste.app/Contents/MacOS/QuanPaste"
 "$bin" --help
+"$bin" --version
 "$bin" capture [--scroll] [--output screenshot.png]
 "$bin" pin [--file screenshot.png]
 "$bin" color --format hex
 "$bin" ocr [--file screenshot.png]
-"$bin" history --search "关键词"
+"$bin" history --search "keyword"
 "$bin" --settings
 ```
 
-macOS「快捷指令」内置四个动作：
+macOS **Shortcuts** exposes four built-in actions:
 
-| 动作 | 输入 | 返回值 |
+| Action | Input | Output |
 |---|---|---|
-| 使用 QuanPaste 截图 | 交互框选并确认 | PNG 文件 |
-| 使用 QuanPaste 贴图 | 图片文件 | 原图片并显示桌面贴图 |
-| 使用 QuanPaste 取色 | 屏幕上选点 | HEX 文本 |
-| 使用 QuanPaste 识别文字 | 图片文件（留空则交互框选） | 纯文本 |
+| `Capture with QuanPaste` | Interactive capture & confirm | PNG file |
+| `Pin an image with QuanPaste` | Image file | Image file (displays desktop pin) |
+| `Pick a color with QuanPaste` | On-screen point selection | HEX text |
+| `Recognize text with QuanPaste` | Image file (leave empty to select interactively) | Plain text |
 
-## 本地构建
+## Building from Source
 
-环境要求：Apple Silicon（`arm64`）Mac、Xcode。
+### Requirements
+
+- **Apple Silicon (`arm64`) Mac** running **macOS 14 or later**
+- **Xcode 27.2 or later** — required for **Swift 6.4** (`swift-tools-version: 6.4` in [Package.swift](Package.swift)) and an `actool` supporting Icon Composer `.icon` bundles (`packaging/macos/icons.sh` compiles `design/icons/QuanPaste.icon`, which requires Xcode 26+ for `.icon` format support and Xcode 27.2+ for the full project toolchain)
+- Optional: `shellcheck` (`brew install shellcheck`) for `make lint`
+
+### Build & Test Commands
 
 ```bash
 make bootstrap
@@ -84,17 +142,28 @@ make test
 make build-local
 ```
 
-常用开发命令：
+Common development targets:
 
-- `make build-dev`（或 `make build`）：使用本地 `Apple Development` 证书签名，便于在多次重编测试之间保留系统权限；若无本地开发证书，可改用 `make build-local` 生成 ad-hoc 签名包。
-- `make lint`：运行 `swift format lint --strict` 与 `shellcheck`（需先 `brew install shellcheck`）。
-- Fork 或使用个人签名证书时，可通过环境变量覆盖 Bundle ID（默认 `com.bobmaster.quanpaste`）：
+- `make build-dev` (or `make build`): Signs with a local `Apple Development` certificate to preserve macOS permissions across rebuilds; if you do not have a local development certificate, use `make build-local` for an ad-hoc signed DMG.
+- `make verify-localizations`: Runs the test suite and verifies `en`, `zh-Hans`, and `zh-Hant` localizations.
+- `make lint`: Runs `swift format lint --strict` and `shellcheck`.
+- Override the bundle identifier (default `com.bobmaster.quanpaste`) when building from a fork or with a personal signing team:
 
 ```bash
 QUANPASTE_BUNDLE_ID=com.example.quanpaste make build-local
 ```
 
-## 许可与致谢
+<details>
+<summary>Automated Tag Releases</summary>
 
-- QuanPaste 基于 [MIT License](LICENSE) 开源，源代码与发布说明见 [GitHub 仓库](https://github.com/hibobmaster/QuanPaste)，欢迎在 [Issue 反馈](https://github.com/hibobmaster/QuanPaste/issues) 提交问题或建议。
-- WebP 图片编解码使用静态链接的 [libwebp](https://chromium.googlesource.com/webm/libwebp)（BSD-3-Clause），完整第三方许可声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+Pushing a tag matching `v*` (or running `workflow_dispatch` on [release.yml](.github/workflows/release.yml)) verifies that the tag matches `packaging/macos/version.sh`, builds and tests the app, verifies localizations, extracts release notes from [CHANGELOG.md](CHANGELOG.md), and publishes the DMG + `.sha256` to GitHub Releases.
+
+- If all six Apple signing/notarization Secrets (`APPLE_DEVELOPER_ID_CERTIFICATE_P12`, `APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD`, `SIGN_IDENTITY`, `APPLE_NOTARY_KEY_P8`, `APPLE_NOTARY_KEY_ID`, `APPLE_NOTARY_ISSUER_ID`) are configured, it builds a Developer ID signed & Apple notarized `QuanPaste-<version>-macos-arm64.dmg`.
+- Otherwise, it automatically falls back to building and publishing an ad-hoc signed `QuanPaste-<version>-macos-arm64-adhoc.dmg`.
+
+</details>
+
+## License & Acknowledgments
+
+- QuanPaste is open source under the [MIT License](LICENSE). Source code and releases are hosted on [GitHub](https://github.com/hibobmaster/QuanPaste); bug reports and feature requests are welcome via [Issues](https://github.com/hibobmaster/QuanPaste/issues).
+- WebP encoding and decoding use statically linked [libwebp](https://chromium.googlesource.com/webm/libwebp) (BSD-3-Clause). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for complete third-party license notices.
