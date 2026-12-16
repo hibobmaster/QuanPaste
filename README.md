@@ -2,7 +2,7 @@
 
 **1.0.0 · macOS 14+ · Apple Silicon · MIT**
 
-QuanPaste 是一款常驻菜单栏的 macOS 原生截图与贴图工具，支持选区/圆角窗口截图、纵向滚动长截图、富文本与图形标注、桌面贴图、离线敏感信息遮挡、本地 OCR 与条码识别，以及历史截图全文搜索。全程离线运行，无需账号、遥测或云端服务，也不依赖 Java 运行时。
+QuanPaste 是一款常驻菜单栏的 macOS 原生截图与贴图工具，支持选区/圆角窗口截图、纵向滚动长截图、富文本与图形标注、桌面贴图、离线敏感信息遮挡、本地 OCR 与条码识别，以及历史截图全文搜索。全程离线运行，无需账号、遥测或云端服务。
 
 [更新日志](CHANGELOG.md)
 
@@ -76,11 +76,9 @@ macOS「快捷指令」内置四个动作：
 
 ## 本地构建
 
-环境要求：Apple Silicon Mac、Xcode、JDK 25。
+环境要求：Apple Silicon Mac、Xcode。
 
 ```bash
-export JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home
-./gradlew :shared:linkReleaseFrameworkMacosArm64 :shared:macosArm64Test
 bash packaging/macos/webp.sh
 swift test --package-path native/macos
 bash packaging/macos/build.sh local

@@ -24,7 +24,7 @@
 
 ## 0.2.0 · 2026-12-14
 
-- 迁移至 Kotlin/Native 静态核心 + SwiftUI/AppKit 原生界面，移除 JVM 依赖，接入系统 SQLite3 与静态 libwebp。
+- 重构为 SwiftUI/AppKit 原生架构，接入系统 SQLite3 与静态 libwebp。
 
 ## 0.1.0
 

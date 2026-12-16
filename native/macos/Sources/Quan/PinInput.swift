@@ -1,5 +1,4 @@
 import AppKit
-import QuanPasteCore
 
 final class PinDrop: NSView {
   static let types: [NSPasteboard.PasteboardType] = [
@@ -78,7 +77,7 @@ extension Agent {
 extension Pin {
   static func swatch(_ rgb: Int, format: Int32 = 0) -> NSImage {
     let color = NSColor(rgb: rgb)
-    let title = Rules.shared.color(rgb: Int32(rgb), mode: format)
+    let title = Rules.color(rgb: rgb, mode: Int(format))
     let luminance =
       color.redComponent * 0.299 + color.greenComponent * 0.587 + color.blueComponent * 0.114
     return NSImage(size: CGSize(width: 264, height: 92), flipped: false) { r in
@@ -111,7 +110,7 @@ extension Pin {
       image = Pin.swatch(rgb)
     }
     for mode: Int32 in [0, 1, 2] {
-      let text = Rules.shared.color(rgb: Int32(card), mode: mode)
+      let text = Rules.color(rgb: card, mode: Int(mode))
       menu.command(tr("显示并复制 ", "顯示並複製 ", "Show and copy ") + text) { [weak self] in
         self?.image = Pin.swatch(card, format: mode)
         actionPasteboard.clearContents()

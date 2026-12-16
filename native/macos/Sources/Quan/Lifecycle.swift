@@ -1,10 +1,9 @@
 import AppKit
-import QuanPasteCore
 
 extension Notification.Name { static let shotsChanged = Notification.Name("QuanPasteShotsChanged") }
 let defaultKeys = ["A", "S", "H", "C", "R"]
 func validKeys(_ s: String) -> [String]? {
-  Rules.shared.keys(text: s)?.components(separatedBy: ",")
+  Rules.keys(text: s)?.components(separatedBy: ",")
 }
 
 final class Legacy: NSObject, XMLParserDelegate {

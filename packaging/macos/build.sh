@@ -8,7 +8,6 @@ case "$mode" in
   *) echo "Usage: $0 [development|local|release]" >&2; exit 2 ;;
 esac
 mkdir -p build
-"${GRADLE:-./gradlew}" :shared:linkReleaseFrameworkMacosArm64 :shared:macosArm64Test
 bash packaging/macos/webp.sh
 swift test --package-path native/macos
 swift build --package-path native/macos -c release

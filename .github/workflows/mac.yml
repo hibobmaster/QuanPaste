@@ -10,10 +10,6 @@ jobs:
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: latest-stable
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '25'
       - run: bash packaging/macos/build.sh local
       - run: bash packaging/macos/verify-localizations.sh
       - name: Verify the local image and checksum

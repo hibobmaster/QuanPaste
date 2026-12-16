@@ -1,6 +1,5 @@
 import AppKit
 import CWebP
-import QuanPasteCore
 import UniformTypeIdentifiers
 
 let dataRoot =
@@ -23,7 +22,7 @@ struct Export {
     return clock.string(from: Date())
   }
   var fileExtension: String {
-    Rules.shared.options(format: format, quality: 90, lossy: false).format.ext
+    Rules.options(format: format, quality: 90, lossy: false).format.ext
   }
   func startingDirectory(_ prefs: UserDefaults = defaults) -> URL {
     let fm = FileManager.default
@@ -59,8 +58,8 @@ struct Export {
 }
 enum Codec {
   static func encode(_ image: CGImage, _ config: Export) throws -> Data {
-    let opt = Rules.shared.options(
-      format: config.format, quality: Int32(clamping: config.quality), lossy: config.lossy)
+    let opt = Rules.options(
+      format: config.format, quality: config.quality, lossy: config.lossy)
     let w = image.width
     let h = image.height
     let rect = CGRect(x: 0, y: 0, width: w, height: h)
@@ -220,8 +219,7 @@ actor Store {
   }
   func trim(_ limit: Int) throws {
     let rows = try ids()
-    for id in rows.dropFirst(
-      Int(Rules.shared.retained(count: Int32(rows.count), limit: Int32(clamping: limit))))
+    for id in rows.dropFirst(Rules.retained(count: rows.count, limit: limit))
     { try remove(id) }
   }
   // A fresh ID is also a new revision. Stale readers cannot reopen a replaced source.

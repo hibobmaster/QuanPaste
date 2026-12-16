@@ -5,14 +5,13 @@ import PackageDescription
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent(
   "../.."
 ).standardizedFileURL.path
-let framework = root + "/shared/build/bin/macosArm64/releaseFramework"
 let webp = root + "/build/webp/libwebp-1.6.0"
 let settings: [SwiftSetting] = [
-  .unsafeFlags(["-F", framework]), .unsafeFlags(["-Osize"], .when(configuration: .release)),
+  .unsafeFlags(["-Osize"], .when(configuration: .release))
 ]
 let links: [LinkerSetting] = [
   .unsafeFlags([
-    "-F", framework, "-framework", "QuanPasteCore", webp + "/src/.libs/libwebp.a",
+    webp + "/src/.libs/libwebp.a",
     webp + "/sharpyuv/.libs/libsharpyuv.a", "-Xlinker", "-dead_strip",
   ])
 ]

@@ -24,7 +24,7 @@ for path in "$@"; do
     done
     [[ $(lipo -archs "$bin") == arm64 ]]
     [[ $(xcrun vtool -show-build "$bin" | awk '/minos/ {print $2}') == 14.0 ]]
-    [[ -z $(find "$path" \( -iname '*.jar' -o -iname '*skiko*' -o -iname '*jvm*' -o -iname '*jdbc*' -o -iname runtime -o -iname '*.dylib' \) -print) ]]
+    [[ -z $(find "$path" -iname '*.dylib' -print) ]]
     otool -L "$bin" >build/linked-libraries.txt
     if tail -n +2 build/linked-libraries.txt | grep -Ev '^[[:space:]]+(/System/|/usr/lib/|@rpath/libswift)';then exit 1;fi
   fi

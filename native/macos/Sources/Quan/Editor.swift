@@ -1,6 +1,5 @@
 import AppKit
 import CoreImage
-import QuanPasteCore
 
 class Editor: NSView {
   let session: EditorSession
@@ -100,8 +99,8 @@ class Editor: NSView {
       return
     }
     let p = CGPoint(
-      x: Rules.shared.coordinate(position: windowPoint.x - offset.x, scale: scale, bound: full.width),
-      y: Rules.shared.coordinate(
+      x: Rules.coordinate(position: windowPoint.x - offset.x, scale: scale, bound: full.width),
+      y: Rules.coordinate(
         position: windowPoint.y - offset.y, scale: scale, bound: full.height))
     guard isOnResizeEdge(r, at: p) else {
       NSCursor.arrow.set()
@@ -205,8 +204,8 @@ class Editor: NSView {
   func point(_ e: NSEvent) -> CGPoint {
     let p = e.locationInWindow
     return CGPoint(
-      x: Rules.shared.coordinate(position: p.x - offset.x, scale: scale, bound: full.width),
-      y: Rules.shared.coordinate(position: p.y - offset.y, scale: scale, bound: full.height))
+      x: Rules.coordinate(position: p.x - offset.x, scale: scale, bound: full.width),
+      y: Rules.coordinate(position: p.y - offset.y, scale: scale, bound: full.height))
   }
   func detect(immediateAX: Bool = false) {
     axWork?.cancel()
@@ -866,7 +865,7 @@ class Editor: NSView {
     }
   }
   func colorString(_ rgb: Int32, _ format: Int32? = nil) -> String {
-    Rules.shared.color(rgb: rgb, mode: format ?? (colorMode.rgb ? 1 : 0))
+    Rules.color(rgb: Int(rgb), mode: Int(format ?? (colorMode.rgb ? 1 : 0)))
   }
   func copyColor(_ format: Int32? = nil, to pb: NSPasteboard = actionPasteboard) {
     guard let source = rendered(), let rgb = pixel(source) else { return }

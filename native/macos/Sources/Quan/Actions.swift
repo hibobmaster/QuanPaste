@@ -1,5 +1,4 @@
 import AppKit
-import QuanPasteCore
 
 enum ShortcutAction: Int, CaseIterable {
   case capture, pin, toggle, color, history, previous, active, delay, scroll, ocr, search
@@ -31,7 +30,7 @@ enum ActionRegistry {
   static let baseline =
     defaultKeys + Array(repeating: "OFF", count: ShortcutAction.allCases.count - defaultKeys.count)
   static func checked(_ keys: [String]) -> [String]? {
-    Rules.shared.shortcutList(text: keys.joined(separator: ","), count: Int32(baseline.count))?
+    Rules.shortcutList(text: keys.joined(separator: ","), count: baseline.count)?
       .components(separatedBy: ",")
   }
   static func load(_ prefs: UserDefaults) -> [String] {

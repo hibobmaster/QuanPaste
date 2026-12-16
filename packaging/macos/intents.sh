@@ -12,7 +12,7 @@ if [[ ! -s "$const" || "$const" -ot native/macos/Sources/QuanPaste/Intents.swift
   const="$work/intents.swiftconstvalues"
   printf '%s\n' '["AppIntent","AppShortcutsProvider"]' >"$work/protocols.json"
   xcrun swiftc -c -o "$work/Intents.o" -module-name QuanPaste -target arm64-apple-macosx14.0 \
-    -F shared/build/bin/macosArm64/releaseFramework -I "$bin" -I "$bin/Modules" \
+    -I "$bin" -I "$bin/Modules" \
     -Xcc "-fmodule-map-file=$PWD/native/macos/Sources/CWebP/module.modulemap" \
     -const-gather-protocols-list "$work/protocols.json" -emit-const-values-path "$const" \
     native/macos/Sources/QuanPaste/Intents.swift

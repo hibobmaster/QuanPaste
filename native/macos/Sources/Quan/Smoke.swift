@@ -1,5 +1,4 @@
 import AppKit
-import QuanPasteCore
 
 public func smoke() async throws {
   let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
