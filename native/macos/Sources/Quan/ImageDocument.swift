@@ -33,8 +33,10 @@ final class EditorSession {
     didSet {
       lastStyleChange = nil
       lastNudge = nil
+      if !selected.isEmpty { lastCommittedID = nil }
     }
   }
+  var lastCommittedID: UUID?
   private var lastNudge: TimeInterval?
   func nudge(dx: CGFloat, dy: CGFloat, at time: TimeInterval = ProcessInfo.processInfo.systemUptime)
   {
@@ -49,11 +51,12 @@ final class EditorSession {
   }
   var lastStyleChange: TimeInterval?
   func applyStyle(
-    _ style: AnnotationStyle, for tool: AnnotationTool,
+    _ style: AnnotationStyle, for tool: AnnotationTool, targetID: UUID? = nil,
     at time: TimeInterval = ProcessInfo.processInfo.systemUptime
   ) {
+    let targetIDs: Set<UUID> = !selected.isEmpty ? selected : (targetID.map { [$0] } ?? [])
     let indices = document.annotations.indices.filter {
-      selected.contains(document.annotations[$0].id) && document.annotations[$0].tool == tool
+      targetIDs.contains(document.annotations[$0].id) && document.annotations[$0].tool == tool
     }
     guard !indices.isEmpty else { return }
     if lastStyleChange.map({ time - $0 > 0.45 }) ?? true { checkpoint() }
@@ -78,6 +81,7 @@ final class EditorSession {
     guard let draft else { return }
     self.draft = nil
     if draft.tool == .eraser {
+      lastCommittedID = nil
       let updated = document.annotations.map { $0.erased(by: draft, scale: document.scale) }
       guard updated != document.annotations else { return }
       checkpoint()
@@ -85,10 +89,12 @@ final class EditorSession {
     } else {
       checkpoint()
       document.annotations.append(draft)
+      lastCommittedID = draft.id
     }
   }
   func back(_ forward: Bool) {
     selected = []
+    lastCommittedID = nil
     draft = nil
     if forward {
       guard let next = redo.popLast() else { return }

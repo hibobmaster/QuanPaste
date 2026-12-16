@@ -56,10 +56,14 @@ class Editor: NSView {
   var colorPopover: NSPopover?
   var highlighted: Int?
   private var pressedButton: Int?
+  var sizeHint: String?
+  var sizeHintPreview: (width: CGFloat, rgb: Int)?
+  var sizeHintTask: DispatchWorkItem?
+  var styleScroll = ScrollStepAccumulator()
   var showHint = false
   var hintTask: DispatchWorkItem?
   private var shiftAlone = false
-  private var pointerInside = false
+  var pointerInside = false
   private var copied = false
   private var copyTask: DispatchWorkItem?
   let colorMode: ColorMode
@@ -172,6 +176,7 @@ class Editor: NSView {
       axWork?.cancel()
       axWork = nil
       closeColorPicker()
+      clearSizeHint()
       stopRefresh()
       return
     }
@@ -329,6 +334,7 @@ class Editor: NSView {
   override func mouseExited(with e: NSEvent) {
     pointerInside = false
     shiftAlone = false
+    clearSizeHint()
     hoverButton(nil)
     needsDisplay = true
   }
@@ -354,6 +360,7 @@ class Editor: NSView {
   }
   override func mouseDown(with e: NSEvent) {
     guard !app.busy, maskTask == nil else { return }
+    clearSizeHint()
     shiftAlone = false
     start = point(e)
     cursor = start
@@ -410,6 +417,7 @@ class Editor: NSView {
         }
         if tool == .polyline {
           if draft == nil {
+            session.lastCommittedID = nil
             draft = Annotation(tool: tool, points: [start, start], style: style)
           } else if e.clickCount > 1 {
             finishPolyline()
@@ -419,6 +427,7 @@ class Editor: NSView {
           }
           return
         }
+        session.lastCommittedID = nil
         draft = Annotation(tool: tool, points: [start], style: style)
         if tool == .text {
           if let text = askText(tr("文字", "文字", "Text")), !text.isEmpty {
@@ -446,6 +455,7 @@ class Editor: NSView {
       }
       if canvas != nil { return }
       marks = []
+      session.lastCommittedID = nil
       session.undo = []
       session.redo = []
     }
@@ -466,10 +476,13 @@ class Editor: NSView {
     }
   }
   override func scrollWheel(with e: NSEvent) {
-    if let i = styleLayout().first(where: { $0.1.contains(e.locationInWindow) })?.0.tip,
-      e.scrollingDeltaY != 0
-    {
-      chooseTip(i, delta: e.scrollingDeltaY > 0 ? 1 : -1)
+    if let (cell, _) = styleLayout().first(where: { $0.1.contains(e.locationInWindow) }) {
+      if let target = cell.scrollTarget {
+        let steps = styleScroll.steps(
+          deltaY: e.scrollingDeltaY, precise: e.hasPreciseScrollingDeltas,
+          phase: e.phase, momentum: e.momentumPhase, threshold: target.threshold)
+        adjustStyle(target, steps: steps, showHUD: canvas == nil)
+      }
       return
     }
     if var canvas, e.locationInWindow.y >= canvas.viewport.minY {
@@ -502,10 +515,14 @@ class Editor: NSView {
       }
       return
     }
-    if let (_, rect) = styleLayout().first(where: { $0.1.contains(e.locationInWindow) }),
-      !rect.isEmpty, !styleTool.filtered, styleTool != .eraser
+    if barVisible, canvas == nil, colorPopover?.isShown != true,
+      initial == nil, moving == nil, draft == nil, lasso == nil, !erasing,
+      let target = primaryScrollTarget
     {
-      updateStyle { $0.opacity = min(1, max(0.05, $0.opacity + e.scrollingDeltaY * 0.01)) }
+      let steps = styleScroll.steps(
+        deltaY: e.scrollingDeltaY, precise: e.hasPreciseScrollingDeltas,
+        phase: e.phase, momentum: e.momentumPhase, threshold: target.threshold)
+      adjustStyle(target, steps: steps, showHUD: true)
     }
   }
   override func mouseDragged(with e: NSEvent) {
@@ -1016,6 +1033,7 @@ class Editor: NSView {
     if barVisible {
       drawStyles()
       drawToolbar()
+      drawSizeHint()
     }
   }
 

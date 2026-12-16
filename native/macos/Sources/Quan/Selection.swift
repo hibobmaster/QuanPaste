@@ -181,6 +181,7 @@ extension Editor {
     session.checkpoint()
     marks.removeAll { ids.contains($0.id) }
     session.selected = []
+    if let id = session.lastCommittedID, ids.contains(id) { session.lastCommittedID = nil }
     if removingMask { maskInfo = reviewLabel() }
   }
 }

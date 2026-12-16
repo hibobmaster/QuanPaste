@@ -476,7 +476,9 @@ extension Editor {
     case .copy: finish(.copy)
     case .cancel: app.end()
     case .draw(let value):
+      clearSizeHint()
       session.selected = []
+      session.lastCommittedID = nil
       tool = value
     }
     needsDisplay = true

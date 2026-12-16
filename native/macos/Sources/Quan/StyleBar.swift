@@ -173,10 +173,97 @@ final class MenuCommand: NSMenuItem {
   @objc private func run() { callback() }
 }
 
+struct ScrollStepAccumulator {
+  var accumulated: CGFloat = 0
+
+  mutating func steps(
+    deltaY: CGFloat, precise: Bool, phase: NSEvent.Phase, momentum: NSEvent.Phase,
+    threshold: CGFloat
+  ) -> Int {
+    guard momentum.isEmpty else {
+      accumulated = 0
+      return 0
+    }
+    guard precise else {
+      accumulated = 0
+      return deltaY == 0 ? 0 : (deltaY > 0 ? 1 : -1)
+    }
+    if phase == .began { accumulated = 0 }
+    accumulated += deltaY
+    let stepThreshold = max(1, threshold)
+    let count = Int(accumulated / stepThreshold)
+    if count != 0 { accumulated -= CGFloat(count) * stepThreshold }
+    if phase == .ended || phase == .cancelled { accumulated = 0 }
+    return count
+  }
+}
+
+enum StyleSizeTarget: Equatable {
+  case width, fontSize, strength, magnification, radius, opacity
+
+  var threshold: CGFloat {
+    switch self {
+    case .width: return 10
+    case .magnification: return 20
+    default: return 12
+    }
+  }
+
+  func apply(steps: Int, to style: inout AnnotationStyle) -> Bool {
+    guard steps != 0 else { return false }
+    let original = style
+    let direction: CGFloat = steps > 0 ? 1 : -1
+    let count = abs(steps)
+    switch self {
+    case .width:
+      style.width = min(64, max(1, (style.width + CGFloat(steps)).rounded()))
+    case .fontSize:
+      for _ in 0..<count {
+        let current = style.fontSize.rounded()
+        let delta: CGFloat
+        if steps > 0 {
+          delta = current < 20 ? 1 : (current < 48 ? 2 : 4)
+        } else {
+          delta = current <= 20 ? 1 : (current <= 48 ? 2 : 4)
+        }
+        style.fontSize = min(128, max(8, current + direction * delta))
+      }
+    case .strength:
+      style.strength = min(64, max(2, style.strength + CGFloat(steps) * 2))
+    case .magnification:
+      style.magnification = min(8, max(2, (style.magnification + CGFloat(steps)).rounded()))
+    case .radius:
+      style.radius = min(64, max(0, style.radius + CGFloat(steps) * 2))
+    case .opacity:
+      let stepped = ((style.opacity * 20).rounded() + CGFloat(steps)) / 20
+      style.opacity = min(1, max(0.05, stepped))
+    }
+    return style != original
+  }
+
+  func badgeText(for style: AnnotationStyle) -> String {
+    switch self {
+    case .width:
+      return tr("粗细", "粗細", "Width") + " \(Int(style.width.rounded()))"
+    case .fontSize:
+      return tr("字号", "字級", "Size") + " \(Int(style.fontSize.rounded()))"
+    case .strength:
+      return tr("强度", "強度", "Strength") + " \(Int(style.strength.rounded()))"
+    case .magnification:
+      return tr("倍率", "倍率", "Zoom") + " \(Int(style.magnification.rounded()))×"
+    case .radius:
+      return tr("圆角", "圓角", "Radius") + " \(Int(style.radius.rounded()))"
+    case .opacity:
+      return tr("不透明度", "不透明度", "Opacity") + " \(Int((style.opacity * 100).rounded()))%"
+    }
+  }
+}
+
 struct StyleCell {
   let title: String
   var rgb: Int?
   var tip: Int?
+  var scrollTarget: StyleSizeTarget? = nil
   var width: CGFloat {
     rgb != nil
       ? 40
@@ -407,7 +494,12 @@ struct StyleColorPickerView: View {
 
 extension Editor {
   var styleTool: AnnotationTool { selectedMarks.last?.tool ?? tool }
-  var style: AnnotationStyle { selectedMarks.last?.style ?? palette.load(styleTool) }
+  var activeEditableMark: Annotation? {
+    if let selected = selectedMarks.last { return selected }
+    guard let id = session.lastCommittedID else { return nil }
+    return marks.last { $0.id == id && $0.tool == tool }
+  }
+  var style: AnnotationStyle { activeEditableMark?.style ?? palette.load(styleTool) }
   func updateStyle(_ edit: (inout AnnotationStyle) -> Void) {
     var value = style
     let oldWidth = value.width
@@ -417,7 +509,8 @@ extension Editor {
       tips.widths[tips.active] = value.width
       palette.saveTips(tips, for: styleTool)
     }
-    session.applyStyle(value, for: styleTool)
+    session.applyStyle(
+      value, for: styleTool, targetID: session.selected.isEmpty ? activeEditableMark?.id : nil)
     palette.save(value, for: styleTool)
     needsDisplay = true
   }
@@ -471,13 +564,23 @@ extension Editor {
     guard barVisible, tool != .move, tool != .redact else { return [] }
     let current = style
     var items = [StyleCell]()
+    func scrollTarget(for key: WritableKeyPath<AnnotationStyle, CGFloat>) -> StyleSizeTarget? {
+      switch key {
+      case \.fontSize: return .fontSize
+      case \.strength: return .strength
+      case \.magnification: return .magnification
+      case \.radius: return .radius
+      case \.opacity: return .opacity
+      default: return nil
+      }
+    }
     func option(
       _ title: String, _ key: WritableKeyPath<AnnotationStyle, CGFloat>, _ choices: [Int],
       _ factor: CGFloat = 1
     ) {
       let v = Int((current[keyPath: key] * factor).rounded())
       items.append(
-        StyleCell(title: "\(title) \(v) ▾") { [weak self] menu in
+        StyleCell(title: "\(title) \(v) ▾", scrollTarget: scrollTarget(for: key)) { [weak self] menu in
           for n in choices {
             menu.addItem(
               MenuCommand("\(n)", checked: n == v) {
@@ -513,7 +616,8 @@ extension Editor {
       return items
     }
     items.append(
-      StyleCell(title: String(format: "#%06X", current.rgb), rgb: current.rgb) { [weak self] _ in
+      StyleCell(title: String(format: "#%06X", current.rgb), rgb: current.rgb, scrollTarget: .opacity) {
+        [weak self] _ in
         guard let self, let rect = self.styleLayout().first(where: { $0.0.rgb != nil })?.1 else {
           return
         }
@@ -756,6 +860,102 @@ extension StylePalette {
   }
 }
 extension Editor {
+  var primaryScrollTarget: StyleSizeTarget? {
+    let tool = styleTool
+    guard barVisible, tool != .move, tool != .redact, tool != .eraser else { return nil }
+    let current = style
+    switch tool {
+    case .loupe:
+      return .magnification
+    case .mosaic, .blur:
+      return .strength
+    case .text, .number:
+      return .fontSize
+    case .rounded where current.filled:
+      return .radius
+    default:
+      if !(tool.shape && current.filled) && current.region(for: tool) == .standard {
+        return .width
+      }
+      return nil
+    }
+  }
+  func adjustStyle(_ target: StyleSizeTarget, steps: Int, showHUD: Bool = true) {
+    guard steps != 0 else { return }
+    var preview = style
+    if target.apply(steps: steps, to: &preview) {
+      updateStyle { _ = target.apply(steps: steps, to: &$0) }
+    }
+    if showHUD {
+      let current = style
+      let preview: (width: CGFloat, rgb: Int)? =
+        target == .width ? (current.width, current.rgb) : nil
+      presentSizeHint(target.badgeText(for: current), preview: preview)
+    }
+  }
+  func presentSizeHint(_ text: String, preview: (width: CGFloat, rgb: Int)? = nil) {
+    sizeHint = text
+    sizeHintPreview = preview
+    sizeHintTask?.cancel()
+    let task = DispatchWorkItem { [weak self] in
+      self?.sizeHint = nil
+      self?.sizeHintPreview = nil
+      self?.needsDisplay = true
+    }
+    sizeHintTask = task
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.75, execute: task)
+    needsDisplay = true
+  }
+  func clearSizeHint() {
+    sizeHintTask?.cancel()
+    sizeHintTask = nil
+    if sizeHint != nil || sizeHintPreview != nil {
+      sizeHint = nil
+      sizeHintPreview = nil
+      needsDisplay = true
+    }
+  }
+  func drawSizeHint() {
+    guard let sizeHint, barVisible else { return }
+    let attrs: [NSAttributedString.Key: Any] = [
+      .font: NSFont.systemFont(ofSize: 12, weight: .medium),
+      .foregroundColor: NSColor.white,
+    ]
+    let textSize = sizeHint.size(withAttributes: attrs)
+    let dotSlot: CGFloat = sizeHintPreview == nil ? 0 : 22
+    let width = ceil(textSize.width) + 18 + dotSlot
+    let height: CGFloat = 26
+    let cx = pointerInside ? cursor.x / scale : bar.midX
+    let cy = pointerInside ? cursor.y / scale : bar.maxY
+    var y = cy + 18
+    if y + height > bounds.height - 4 { y = max(4, cy - height - 18) }
+    let rect = CGRect(
+      x: max(4, min(bounds.width - width - 4, cx - width / 2)),
+      y: max(4, min(bounds.height - height - 4, y)),
+      width: width, height: height)
+    let path = NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6)
+    NSColor(white: 0.08, alpha: 0.94).setFill()
+    path.fill()
+    NSColor.white.withAlphaComponent(0.14).setStroke()
+    path.lineWidth = 0.5
+    path.stroke()
+    if let preview = sizeHintPreview {
+      let diameter = min(16, max(2, preview.width))
+      let dotRect = CGRect(
+        x: rect.minX + 9 + (16 - diameter) / 2,
+        y: rect.midY - diameter / 2,
+        width: diameter, height: diameter)
+      NSColor(rgb: preview.rgb).setFill()
+      NSBezierPath(ovalIn: dotRect).fill()
+      NSColor.white.withAlphaComponent(0.55).setStroke()
+      let ring = NSBezierPath(ovalIn: dotRect)
+      ring.lineWidth = 0.75
+      ring.stroke()
+    }
+    sizeHint.draw(
+      at: CGPoint(x: rect.minX + 9 + dotSlot, y: rect.minY + (height - textSize.height) / 2),
+      withAttributes: attrs)
+  }
   func chooseTip(_ index: Int, delta: CGFloat = 0) {
     if index < 0 {
       updateStyle { $0.width = min(64, max(1, $0.width + delta)) }
@@ -773,7 +973,8 @@ extension Editor {
     return [
       StyleCell(
         title: tr("粗细", "粗細", "Width") + " \(currentWidth) ▾",
-        tip: -1
+        tip: -1,
+        scrollTarget: .width
       ) { [weak self] menu in
         for n in [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 24, 32] {
           menu.addItem(
