@@ -36,6 +36,14 @@ final class EditorSession {
       if !selected.isEmpty { lastCommittedID = nil }
     }
   }
+  var hiddenID: UUID? {
+    didSet {
+      if oldValue != hiddenID {
+        composite = nil
+        viewport = nil
+      }
+    }
+  }
   var lastCommittedID: UUID?
   private var lastNudge: TimeInterval?
   func nudge(dx: CGFloat, dy: CGFloat, at time: TimeInterval = ProcessInfo.processInfo.systemUptime)
@@ -106,30 +114,31 @@ final class EditorSession {
     }
   }
   func rendered() -> CGImage? {
-    if draft == nil {
+    if draft == nil && hiddenID == nil {
       if document.annotations.isEmpty { return document.source }
       if let composite { return composite }
     }
-    let result = renderer.render(document, draft: draft, region: document.full)
-    if draft == nil { composite = result }
+    let result = renderer.render(
+      document, draft: draft, region: document.full, hiddenID: hiddenID)
+    if draft == nil && hiddenID == nil { composite = result }
     return result
   }
   func crop(_ region: CGRect) -> CGImage? {
     let r = region.integral.intersection(document.full)
     guard !r.isEmpty else { return nil }
     if r == document.full { return rendered() }
-    return renderer.render(document, draft: draft, region: r)
+    return renderer.render(document, draft: draft, region: r, hiddenID: hiddenID)
   }
 
   func preview(_ region: CGRect) -> CGImage? {
     let r = region.integral.intersection(document.full)
     if r == document.full { return rendered() }
-    if draft == nil {
+    if draft == nil && hiddenID == nil {
       if let viewport, viewport.rect == r { return viewport.image }
       if document.annotations.isEmpty { return document.source.cropping(to: document.topLeft(r)) }
     }
     guard let image = crop(r) else { return nil }
-    if draft == nil { viewport = (r, image) }
+    if draft == nil && hiddenID == nil { viewport = (r, image) }
     return image
   }
 }
@@ -143,10 +152,13 @@ final class RenderPipeline {
       space: CGColorSpace(name: CGColorSpace.sRGB)!,
       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
   }
-  func render(_ document: ImageDocument, draft: Annotation? = nil, region: CGRect) -> CGImage? {
+  func render(
+    _ document: ImageDocument, draft: Annotation? = nil, region: CGRect, hiddenID: UUID? = nil
+  ) -> CGImage? {
     let r = region.integral.intersection(document.full)
     guard !r.isEmpty else { return nil }
-    var marks = document.annotations
+    var marks =
+      hiddenID.map { id in document.annotations.filter { $0.id != id } } ?? document.annotations
     if let draft {
       if draft.tool == .eraser {
         marks = marks.map { $0.erased(by: draft, scale: document.scale) }

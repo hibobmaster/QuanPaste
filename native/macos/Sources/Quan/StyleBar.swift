@@ -17,12 +17,86 @@ struct AnnotationStyle: Codable, Equatable {
   var magnification: CGFloat = 2
   var fontSize: CGFloat = 20
   var fontName = ""
+  var bold = false
+  var italic = false
+  var textShadow = false
   var background = false
   var backgroundRGB = 0xffffff
   var outline: CGFloat = 0
   var outlineRGB = 0
   var square = false
   var color: NSColor { NSColor(rgb: rgb) }
+
+  init(
+    rgb: Int = 0xFF3B30,
+    opacity: CGFloat = 1,
+    width: CGFloat = 3,
+    filled: Bool = false,
+    strength: CGFloat = 12,
+    dash: Stroke = .solid,
+    arrow: Arrow = .forward,
+    head: ArrowHead? = nil,
+    region: MarkRegion? = nil,
+    radius: CGFloat = 10,
+    magnification: CGFloat = 2,
+    fontSize: CGFloat = 20,
+    fontName: String = "",
+    bold: Bool = false,
+    italic: Bool = false,
+    textShadow: Bool = false,
+    background: Bool = false,
+    backgroundRGB: Int = 0xffffff,
+    outline: CGFloat = 0,
+    outlineRGB: Int = 0,
+    square: Bool = false
+  ) {
+    self.rgb = rgb
+    self.opacity = opacity
+    self.width = width
+    self.filled = filled
+    self.strength = strength
+    self.dash = dash
+    self.arrow = arrow
+    self.head = head
+    self.region = region
+    self.radius = radius
+    self.magnification = magnification
+    self.fontSize = fontSize
+    self.fontName = fontName
+    self.bold = bold
+    self.italic = italic
+    self.textShadow = textShadow
+    self.background = background
+    self.backgroundRGB = backgroundRGB
+    self.outline = outline
+    self.outlineRGB = outlineRGB
+    self.square = square
+  }
+
+  init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    rgb = try c.decodeIfPresent(Int.self, forKey: .rgb) ?? 0xFF3B30
+    opacity = try c.decodeIfPresent(CGFloat.self, forKey: .opacity) ?? 1
+    width = try c.decodeIfPresent(CGFloat.self, forKey: .width) ?? 3
+    filled = try c.decodeIfPresent(Bool.self, forKey: .filled) ?? false
+    strength = try c.decodeIfPresent(CGFloat.self, forKey: .strength) ?? 12
+    dash = try c.decodeIfPresent(Stroke.self, forKey: .dash) ?? .solid
+    arrow = try c.decodeIfPresent(Arrow.self, forKey: .arrow) ?? .forward
+    head = try c.decodeIfPresent(ArrowHead.self, forKey: .head)
+    region = try c.decodeIfPresent(MarkRegion.self, forKey: .region)
+    radius = try c.decodeIfPresent(CGFloat.self, forKey: .radius) ?? 10
+    magnification = try c.decodeIfPresent(CGFloat.self, forKey: .magnification) ?? 2
+    fontSize = try c.decodeIfPresent(CGFloat.self, forKey: .fontSize) ?? 20
+    fontName = try c.decodeIfPresent(String.self, forKey: .fontName) ?? ""
+    bold = try c.decodeIfPresent(Bool.self, forKey: .bold) ?? false
+    italic = try c.decodeIfPresent(Bool.self, forKey: .italic) ?? false
+    textShadow = try c.decodeIfPresent(Bool.self, forKey: .textShadow) ?? false
+    background = try c.decodeIfPresent(Bool.self, forKey: .background) ?? false
+    backgroundRGB = try c.decodeIfPresent(Int.self, forKey: .backgroundRGB) ?? 0xffffff
+    outline = try c.decodeIfPresent(CGFloat.self, forKey: .outline) ?? 0
+    outlineRGB = try c.decodeIfPresent(Int.self, forKey: .outlineRGB) ?? 0
+    square = try c.decodeIfPresent(Bool.self, forKey: .square) ?? false
+  }
 }
 
 extension NSColor {
@@ -132,6 +206,12 @@ struct StylePalette {
   func add(_ rgb: Int) {
     prefs.set([rgb] + favorites.filter { $0 != rgb }.prefix(7), forKey: "palette")
   }
+  var recentFonts: [String] { prefs.stringArray(forKey: "recentFonts") ?? [] }
+  func rememberFont(_ family: String) {
+    let trimmed = family.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return }
+    prefs.set([trimmed] + recentFonts.filter { $0 != trimmed }.prefix(5), forKey: "recentFonts")
+  }
   func load(_ tool: AnnotationTool) -> AnnotationStyle {
     if let data = prefs.data(forKey: "style." + tool.rawValue),
       let style = try? JSONDecoder().decode(AnnotationStyle.self, from: data)
@@ -139,6 +219,7 @@ struct StylePalette {
       return style
     }
     if tool == .highlighter { return AnnotationStyle(rgb: 0xFFDD00, opacity: 0.4, width: 16) }
+    if tool == .text { return AnnotationStyle(rgb: lastColor ?? 0xFF3B30, textShadow: true) }
     return AnnotationStyle(rgb: lastColor ?? 0xFF3B30)
   }
   func save(_ style: AnnotationStyle, for tool: AnnotationTool) {
@@ -259,18 +340,44 @@ enum StyleSizeTarget: Equatable {
   }
 }
 
+enum StylePopoverKind: Equatable {
+  case color, font, effects
+}
+
+final class StylePopoverDelegate: NSObject, NSPopoverDelegate {
+  var onClose: (() -> Void)?
+  func popoverDidClose(_ notification: Notification) {
+    onClose?()
+  }
+}
+
 struct StyleCell {
   let title: String
   var rgb: Int?
   var tip: Int?
   var scrollTarget: StyleSizeTarget? = nil
+  var isActive = false
+  var maxWidth: CGFloat? = nil
+  var fontWeight: NSFont.Weight = .medium
+  var italicLabel = false
+  var popoverKind: StylePopoverKind? = nil
   var width: CGFloat {
-    rgb != nil
-      ? 40
-      : max(
-        34,
-        ceil((title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12)]).width)
-          + 20)
+    if rgb != nil { return 40 }
+    let font = labelFont
+    let compact = title == "B" || title == "I"
+    let minW: CGFloat = compact ? 28 : 34
+    let padW: CGFloat = compact ? 14 : 20
+    let natural = max(
+      minW, ceil((title as NSString).size(withAttributes: [.font: font]).width) + padW)
+    if let maxWidth { return min(maxWidth, natural) }
+    return natural
+  }
+  var labelFont: NSFont {
+    if italicLabel {
+      return SystemFontCatalog.shared.font(
+        for: AnnotationStyle(fontSize: 12, bold: fontWeight == .bold, italic: true), size: 12)
+    }
+    return NSFont.systemFont(ofSize: 12, weight: fontWeight)
   }
   var run: (NSMenu) -> Void
 }
@@ -493,13 +600,20 @@ struct StyleColorPickerView: View {
 }
 
 extension Editor {
-  var styleTool: AnnotationTool { selectedMarks.last?.tool ?? tool }
+  var styleTool: AnnotationTool {
+    if inlineText != nil { return .text }
+    return selectedMarks.last?.tool ?? tool
+  }
   var activeEditableMark: Annotation? {
+    if inlineText != nil { return nil }
     if let selected = selectedMarks.last { return selected }
     guard let id = session.lastCommittedID else { return nil }
     return marks.last { $0.id == id && $0.tool == tool }
   }
-  var style: AnnotationStyle { activeEditableMark?.style ?? palette.load(styleTool) }
+  var style: AnnotationStyle {
+    if let inline = inlineText { return inline.style }
+    return activeEditableMark?.style ?? palette.load(styleTool)
+  }
   func updateStyle(_ edit: (inout AnnotationStyle) -> Void) {
     var value = style
     let oldWidth = value.width
@@ -508,6 +622,13 @@ extension Editor {
       var tips = palette.tips(styleTool)
       tips.widths[tips.active] = value.width
       palette.saveTips(tips, for: styleTool)
+    }
+    if inlineText != nil {
+      inlineText?.style = value
+      palette.save(value, for: .text)
+      syncInlineTextOverlay()
+      needsDisplay = true
+      return
     }
     session.applyStyle(
       value, for: styleTool, targetID: session.selected.isEmpty ? activeEditableMark?.id : nil)
@@ -521,42 +642,97 @@ extension Editor {
   func closeColorPicker() {
     colorPopover?.performClose(nil)
     colorPopover = nil
+    activePopoverKind = nil
   }
   func toggleColorPicker(at rect: CGRect) {
-    if let popover = colorPopover, popover.isShown {
+    toggleStylePopover(.color, at: rect)
+  }
+  func openColorPicker(at rect: CGRect) {
+    openStylePopover(.color, at: rect)
+  }
+  func toggleStylePopover(_ kind: StylePopoverKind, at rect: CGRect) {
+    if let popover = colorPopover, popover.isShown, activePopoverKind == kind {
       closeColorPicker()
       return
     }
-    openColorPicker(at: rect)
+    openStylePopover(kind, at: rect)
   }
-  func openColorPicker(at rect: CGRect) {
+  func openStylePopover(_ kind: StylePopoverKind, at rect: CGRect) {
     closeColorPicker()
     window?.makeKey()
     let popover = NSPopover()
     popover.behavior = .transient
     popover.animates = true
-    let picker = StyleColorPickerView(
-      initialRGB: style.rgb,
-      recent: palette.recent,
-      onPreview: { [weak self] rgb in
-        self?.updateStyle { $0.rgb = rgb }
-      },
-      onCommit: { [weak self] rgb in
-        self?.setRGB(rgb)
-      },
-      onOpenSystemPanel: { [weak self] rgb in
-        self?.closeColorPicker()
-        StyleColorPanelController.shared.show(initialRGB: rgb) { [weak self] picked in
-          self?.setRGB(picked)
-        }
+    let delegate = StylePopoverDelegate()
+    delegate.onClose = { [weak self] in
+      guard let self else { return }
+      self.colorPopover = nil
+      self.activePopoverKind = nil
+      if let tv = self.inlineText?.overlay.textView {
+        self.window?.makeFirstResponder(tv)
       }
-    )
-    let controller = NSHostingController(rootView: picker)
+    }
+    popoverDelegate = delegate
+    popover.delegate = delegate
+
+    let rootView: AnyView
+    switch kind {
+    case .color:
+      rootView = AnyView(
+        StyleColorPickerView(
+          initialRGB: style.rgb,
+          recent: palette.recent,
+          onPreview: { [weak self] rgb in
+            self?.updateStyle { $0.rgb = rgb }
+          },
+          onCommit: { [weak self] rgb in
+            self?.setRGB(rgb)
+          },
+          onOpenSystemPanel: { [weak self] rgb in
+            self?.closeColorPicker()
+            StyleColorPanelController.shared.show(initialRGB: rgb) { [weak self] picked in
+              self?.setRGB(picked)
+            }
+          }
+        ))
+    case .font:
+      rootView = AnyView(
+        StyleFontPickerView(
+          selectedFontName: style.fontName,
+          recentFonts: palette.recentFonts,
+          onSelect: { [weak self] family in
+            guard let self else { return }
+            if !family.isEmpty { self.palette.rememberFont(family) }
+            self.updateStyle { $0.fontName = family }
+          }
+        ))
+    case .effects:
+      rootView = AnyView(
+        StyleTextEffectsView(
+          initialStyle: style,
+          recentColors: palette.recent,
+          onUpdate: { [weak self] edit in
+            self?.updateStyle(edit)
+          },
+          onRememberColor: { [weak self] rgb in
+            self?.palette.remember(rgb)
+          },
+          onOpenSystemPanel: { [weak self] rgb, apply in
+            self?.closeColorPicker()
+            StyleColorPanelController.shared.show(initialRGB: rgb) { picked in
+              apply(picked)
+            }
+          }
+        ))
+    }
+
+    let controller = NSHostingController(rootView: rootView)
     controller.view.layoutSubtreeIfNeeded()
     popover.contentSize = controller.view.fittingSize
     popover.contentViewController = controller
     let edge: NSRectEdge = rect.minY < bar.minY ? .minY : .maxY
     colorPopover = popover
+    activePopoverKind = kind
     popover.show(relativeTo: rect, of: self, preferredEdge: edge)
   }
   func styleCells() -> [StyleCell] {
@@ -616,15 +792,67 @@ extension Editor {
       return items
     }
     items.append(
-      StyleCell(title: String(format: "#%06X", current.rgb), rgb: current.rgb, scrollTarget: .opacity) {
+      StyleCell(
+        title: String(format: "#%06X", current.rgb), rgb: current.rgb, scrollTarget: .opacity,
+        popoverKind: .color
+      ) {
         [weak self] _ in
         guard let self, let rect = self.styleLayout().first(where: { $0.0.rgb != nil })?.1 else {
           return
         }
-        self.toggleColorPicker(at: rect)
+        self.toggleStylePopover(.color, at: rect)
       })
+    if tool == .text {
+      items.append(
+        StyleCell(
+          title: SystemFontCatalog.shared.displayName(for: current.fontName) + " ▾",
+          maxWidth: 128,
+          popoverKind: .font
+        ) { [weak self] _ in
+          guard let self,
+            let rect = self.styleLayout().first(where: { $0.0.popoverKind == .font })?.1
+          else { return }
+          self.toggleStylePopover(.font, at: rect)
+        })
+      option(
+        tr("字号", "字級", "Size"), \.fontSize, [10, 12, 14, 16, 18, 20, 24, 28, 32, 40, 48, 64, 80, 96])
+      let traits =
+        inlineText?.overlay.activeTraits() ?? (bold: current.bold, italic: current.italic)
+      items.append(
+        StyleCell(title: "B", isActive: traits.bold, fontWeight: .bold) { [weak self] _ in
+          self?.toggleTextTrait(.bold)
+        })
+      items.append(
+        StyleCell(title: "I", isActive: traits.italic, italicLabel: true) { [weak self] _ in
+          self?.toggleTextTrait(.italic)
+        })
+      option(
+        tr("不透明度", "不透明度", "Opacity %"), \.opacity, Array(stride(from: 10, through: 100, by: 10)),
+        100)
+      let hasEffects = current.background || current.outline > 0 || current.textShadow
+      items.append(
+        StyleCell(
+          title: tr("效果 ▾", "效果 ▾", "Effects ▾"),
+          isActive: hasEffects,
+          popoverKind: .effects
+        ) { [weak self] menu in
+          menu.addItem(
+            MenuCommand(tr("背景框", "背景框", "Background"), checked: current.background) {
+              self?.updateStyle { $0.background.toggle() }
+            })
+          menu.addItem(
+            MenuCommand(tr("描边", "外框", "Outline"), checked: current.outline > 0) {
+              self?.updateStyle { $0.outline = $0.outline > 0 ? 0 : 2 }
+            })
+          menu.addItem(
+            MenuCommand(tr("柔和阴影", "柔和陰影", "Soft Shadow"), checked: current.textShadow) {
+              self?.updateStyle { $0.textShadow.toggle() }
+            })
+        })
+      return items
+    }
     addRegionCell()
-    if tool == .text || tool == .number {
+    if tool == .number {
       option(
         tr("字号", "字級", "Size"), \.fontSize, [10, 12, 14, 16, 18, 20, 24, 28, 32, 40, 48, 64, 80, 96])
     } else if !(tool.shape && current.filled) && current.region(for: tool) == .standard {
@@ -640,58 +868,7 @@ extension Editor {
         })
     }
     if tool == .rounded { option(tr("圆角", "圓角", "Radius"), \.radius, [2, 4, 8, 10, 16, 24, 32, 64]) }
-    if tool == .text {
-      items.append(
-        StyleCell(title: tr("文字样式 ▾", "文字樣式 ▾", "Text style ▾")) { [weak self] menu in
-          for name in ["", "Helvetica", "Menlo", "Georgia", "PingFangSC-Regular", "STSong"] {
-            menu.addItem(
-              MenuCommand(
-                name.isEmpty ? tr("系统粗体", "系統粗體", "System bold") : name,
-                checked: current.fontName == name
-              ) {
-                self?.updateStyle { $0.fontName = name }
-              })
-          }
-          menu.addItem(.separator())
-          menu.addItem(
-            MenuCommand(tr("背景填充", "背景填滿", "Fill background"), checked: current.background) {
-              self?.updateStyle { $0.background.toggle() }
-            })
-          for (title, key) in [
-            (tr("背景色", "背景色", "Background"), \AnnotationStyle.backgroundRGB),
-            (tr("描边色", "外框色", "Outline"), \AnnotationStyle.outlineRGB),
-          ] {
-            menu.addItem(
-              MenuCommand(title + "…") {
-                guard
-                  let input = askText(
-                    title, String(format: "#%06X", current[keyPath: key]), hint: "#RRGGBB")
-                else { return }
-                let hex = input.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
-                guard hex.count == 6, hex.allSatisfy(\.isHexDigit), let rgb = Int(hex, radix: 16)
-                else {
-                  NSSound.beep()
-                  return
-                }
-                self?.updateStyle { $0[keyPath: key] = rgb }
-              })
-          }
-          menu.addItem(.separator())
-          let outlineValue = Int(current.outline.rounded())
-          let strokeItem = NSMenuItem(
-            title: tr("描边", "外框", "Stroke") + " (\(outlineValue))", action: nil, keyEquivalent: ""
-          )
-          let strokeMenu = NSMenu()
-          for n in [0, 1, 2, 3, 4, 6, 8] {
-            strokeMenu.addItem(
-              MenuCommand("\(n)", checked: n == outlineValue) {
-                self?.updateStyle { $0.outline = CGFloat(n) }
-              })
-          }
-          strokeItem.submenu = strokeMenu
-          menu.addItem(strokeItem)
-        })
-    } else if tool == .number {
+    if tool == .number {
       items.append(
         StyleCell(title: tr("起始序号", "起始序號", "Start") + " \(nextNumber)") { [weak self] _ in
           guard let self,
@@ -754,8 +931,16 @@ extension Editor {
         overflow.insert(last, at: 0)
         width -= last.width
       }
-      let more = StyleCell(title: "…") { menu in
+      let more = StyleCell(title: "…") { [weak self] menu in
         for option in overflow {
+          if let kind = option.popoverKind, kind != .effects {
+            menu.addItem(
+              MenuCommand(option.title) {
+                guard let self, let rect = self.styleLayout().last?.1 else { return }
+                self.toggleStylePopover(kind, at: rect)
+              })
+            continue
+          }
           let entry = MenuCommand(option.title) { option.run(NSMenu()) }
           // Build menus lazily for both toggles and value pickers.
           if option.title.contains("▾") || option.title == "+" {
@@ -804,13 +989,43 @@ extension Editor {
           at: CGPoint(x: rect.maxX - 4 - cSize.width, y: rect.midY - cSize.height / 2),
           withAttributes: chevronAttrs)
       } else {
+        if cell.isActive {
+          let activeColor =
+            cell.popoverKind == nil
+            ? NSColor.systemBlue.withAlphaComponent(0.92)
+            : NSColor.systemBlue.withAlphaComponent(0.32)
+          activeColor.setFill()
+          NSBezierPath(roundedRect: rect.insetBy(dx: 2, dy: 5), xRadius: 6, yRadius: 6).fill()
+        }
         let attrs: [NSAttributedString.Key: Any] = [
-          .font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: NSColor.white,
+          .font: cell.labelFont, .foregroundColor: NSColor.white,
         ]
-        let size = cell.title.size(withAttributes: attrs)
-        cell.title.draw(
-          at: CGPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2),
-          withAttributes: attrs)
+        if cell.maxWidth != nil, cell.title.hasSuffix(" ▾"),
+          cell.title.size(withAttributes: attrs).width > rect.width - 14
+        {
+          let suffix = " ▾"
+          let suffixSize = suffix.size(withAttributes: attrs)
+          let prefix = String(cell.title.dropLast(2))
+          let para = NSMutableParagraphStyle()
+          para.lineBreakMode = .byTruncatingTail
+          var truncAttrs = attrs
+          truncAttrs[.paragraphStyle] = para
+          let availW = max(12, rect.width - 14 - suffixSize.width)
+          let prefixHeight = ceil(suffixSize.height)
+          let prefixRect = CGRect(
+            x: rect.minX + 7, y: rect.midY - prefixHeight / 2, width: availW, height: prefixHeight)
+          (prefix as NSString).draw(
+            with: prefixRect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
+            attributes: truncAttrs, context: nil)
+          suffix.draw(
+            at: CGPoint(x: rect.maxX - 7 - suffixSize.width, y: rect.midY - suffixSize.height / 2),
+            withAttributes: attrs)
+        } else {
+          let size = cell.title.size(withAttributes: attrs)
+          cell.title.draw(
+            at: CGPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2),
+            withAttributes: attrs)
+        }
       }
     }
   }
@@ -818,8 +1033,8 @@ extension Editor {
     let cells = styleLayout()
     guard let i = cells.firstIndex(where: { $0.1.contains(point) }) else { return false }
     let cell = cells[i]
-    if cell.0.rgb != nil {
-      toggleColorPicker(at: cell.1)
+    if let kind = cell.0.popoverKind {
+      toggleStylePopover(kind, at: cell.1)
       return true
     }
     closeColorPicker()
@@ -827,6 +1042,9 @@ extension Editor {
     cell.0.run(menu)
     if !menu.items.isEmpty {
       menu.popUp(positioning: nil, at: CGPoint(x: cell.1.minX, y: cell.1.minY), in: self)
+    }
+    if let tv = inlineText?.overlay.textView {
+      window?.makeFirstResponder(tv)
     }
     return true
   }

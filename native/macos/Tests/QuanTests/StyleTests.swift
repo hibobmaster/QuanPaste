@@ -188,17 +188,22 @@ final class StyleTests: XCTestCase {
     let dashTitles = ["━━ ▾", "┅┅ ▾", "··· ▾"]
     XCTAssertFalse(editor.styleCells().contains { dashTitles.contains($0.title) })
 
-    // Text folds Stroke width inside Text style menu instead of an outer Stroke cell.
+    // Text shows [Color, Font, Size, B, I, Opacity, Effects] with no outer Stroke cell.
     editor.tool = .text
     let textCells = editor.styleCells()
     let strokePrefix = tr("描边", "外框", "Stroke")
     XCTAssertFalse(textCells.contains { $0.title.hasPrefix(strokePrefix) })
-    let textStyleTitle = tr("文字样式 ▾", "文字樣式 ▾", "Text style ▾")
-    let textStyleCell = try XCTUnwrap(textCells.first { $0.title == textStyleTitle })
-    let textMenu = NSMenu()
-    textStyleCell.run(textMenu)
-    let strokeSub = try XCTUnwrap(textMenu.items.last?.submenu)
-    XCTAssertEqual(strokeSub.items.count, 7)
+    XCTAssertEqual(textCells.count, 7)
+    XCTAssertEqual(textCells[0].popoverKind, .color)
+    XCTAssertEqual(textCells[1].popoverKind, .font)
+    XCTAssertEqual(textCells[3].title, "B")
+    XCTAssertEqual(textCells[4].title, "I")
+    let effectsTitle = tr("效果 ▾", "效果 ▾", "Effects ▾")
+    let effectsCell = try XCTUnwrap(textCells.first { $0.title == effectsTitle })
+    XCTAssertEqual(effectsCell.popoverKind, .effects)
+    let effectsMenu = NSMenu()
+    effectsCell.run(effectsMenu)
+    XCTAssertEqual(effectsMenu.items.count, 3)
   }
 
   @MainActor func testFilledShapesHideStrokeWidthControls() throws {
@@ -361,10 +366,13 @@ final class StyleTests: XCTestCase {
 
     editor.tool = .text
     let textCells = editor.styleCells()
-    XCTAssertEqual(textCells[0].scrollTarget, .opacity)
-    XCTAssertEqual(textCells[1].scrollTarget, .fontSize)
-    XCTAssertEqual(textCells[2].scrollTarget, .opacity)
-    XCTAssertNil(textCells[3].scrollTarget)  // Text style
+    XCTAssertEqual(textCells[0].scrollTarget, .opacity)  // Color
+    XCTAssertNil(textCells[1].scrollTarget)  // Font
+    XCTAssertEqual(textCells[2].scrollTarget, .fontSize)
+    XCTAssertNil(textCells[3].scrollTarget)  // B
+    XCTAssertNil(textCells[4].scrollTarget)  // I
+    XCTAssertEqual(textCells[5].scrollTarget, .opacity)
+    XCTAssertNil(textCells[6].scrollTarget)  // Effects
 
     editor.tool = .mosaic
     let mosaicCells = editor.styleCells()

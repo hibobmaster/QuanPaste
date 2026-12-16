@@ -25,8 +25,10 @@ extension Annotation {
       x: -c.x, y: -c.y)
   }
   func visualBox(_ scale: CGFloat) -> CGRect {
-    (tool == .arrow ? path(scale).boundingBoxOfPath : bounds(scale)).applying(rotation(scale))
-      .insetBy(dx: -3 * scale, dy: -3 * scale)
+    let base = (tool == .arrow ? path(scale).boundingBoxOfPath : bounds(scale)).applying(
+      rotation(scale))
+    let margin = max(3, tool == .text ? style.outline + (style.textShadow ? 4 : 0) : 3) * scale
+    return base.insetBy(dx: -margin, dy: -margin)
   }
 }
 struct SelectionGesture {
@@ -151,7 +153,12 @@ extension Editor {
         return true
       }
       if !session.selected.contains(id) { session.selected = [id] }
-      if doubleClick && (marks[i].tool == .text || marks[i].tool == .number) {
+      if doubleClick && marks[i].tool == .text {
+        session.selected = []
+        beginInlineText(editing: marks[i])
+        return true
+      }
+      if doubleClick && marks[i].tool == .number {
         if let value = askText(tr("编辑文字", "編輯文字", "Edit text"), marks[i].text), !value.isEmpty {
           session.checkpoint()
           marks[i].text = value

@@ -54,6 +54,9 @@ class Editor: NSView {
   var lasso: Lasso?
   var erasing = false
   var colorPopover: NSPopover?
+  var activePopoverKind: StylePopoverKind?
+  var popoverDelegate: StylePopoverDelegate?
+  var inlineText: InlineTextSession?
   var highlighted: Int?
   private var pressedButton: Int?
   var sizeHint: String?
@@ -175,6 +178,7 @@ class Editor: NSView {
     guard let window else {
       axWork?.cancel()
       axWork = nil
+      cancelInlineText()
       closeColorPicker()
       clearSizeHint()
       stopRefresh()
@@ -356,6 +360,18 @@ class Editor: NSView {
       }
     }
     updateResizeCursor(at: e.locationInWindow)
+    if tool == .text, inlineText == nil {
+      let wp = e.locationInWindow
+      let onEdge = canvas != nil && selection.map { isOnResizeEdge($0, at: cursor) } == true
+      let overControl =
+        button(at: wp) != nil || styleLayout().contains(where: { $0.1.contains(wp) })
+      let inSelection = selection?.contains(cursor) == true
+      if inSelection && !onEdge && !overControl {
+        NSCursor.iBeam.set()
+      } else if canvas == nil {
+        NSCursor.arrow.set()
+      }
+    }
     needsDisplay = true
   }
   override func mouseDown(with e: NSEvent) {
@@ -380,6 +396,20 @@ class Editor: NSView {
           // the overlay never leaks a stray mouseUp onto underlying windows and steals focus.
           pressedButton = i
         }
+        return
+      }
+      if inlineText != nil {
+        if tool == .text, r.contains(start),
+          let hitMark = marks.last(where: {
+            $0.id != inlineText?.editingID && $0.tool == .text
+              && $0.hit(start, scale: session.document.scale)
+          })
+        {
+          commitInlineText()
+          beginInlineText(editing: hitMark)
+          return
+        }
+        commitInlineText()
         return
       }
       window?.makeKey()
@@ -427,15 +457,19 @@ class Editor: NSView {
           }
           return
         }
+        if tool == .text {
+          if let hitMark = marks.last(where: {
+            $0.tool == .text && $0.hit(start, scale: session.document.scale)
+          }) {
+            beginInlineText(editing: hitMark)
+          } else {
+            beginInlineText(at: start)
+          }
+          return
+        }
         session.lastCommittedID = nil
         draft = Annotation(tool: tool, points: [start], style: style)
-        if tool == .text {
-          if let text = askText(tr("文字", "文字", "Text")), !text.isEmpty {
-            draft?.text = text
-            commit()
-          }
-          draft = nil
-        } else if tool == .number {
+        if tool == .number {
           draft?.text = String(nextNumber)
           nextNumber += 1
           commit()
@@ -496,6 +530,7 @@ class Editor: NSView {
         canvas.clamp()
       }
       self.canvas = canvas
+      syncInlineTextOverlay()
       needsDisplay = true
       return
     }
@@ -666,6 +701,7 @@ class Editor: NSView {
     return true
   }
   func back(_ forward: Bool) {
+    if inlineText != nil { commitInlineText() }
     session.back(forward)
     maskInfo = masked ? reviewLabel() : nil
     needsDisplay = true
@@ -688,6 +724,10 @@ class Editor: NSView {
   override func keyDown(with e: NSEvent) {
     if e.keyCode == 53 && colorPopover?.isShown == true {
       closeColorPicker()
+      return
+    }
+    if e.keyCode == 53 && inlineText != nil {
+      commitInlineText()
       return
     }
     if e.keyCode == 53 && refreshTask != nil {
@@ -809,7 +849,7 @@ class Editor: NSView {
       y: max(0, min(full.height - 1, full.height - 1 - floor(cursor.y))), width: 1, height: 1)
   }
   var canSample: Bool {
-    canvas == nil && pointerInside && highlighted == nil
+    canvas == nil && inlineText == nil && pointerInside && highlighted == nil
       && !styleLayout().contains(where: {
         $0.1.contains(CGPoint(x: cursor.x / scale, y: cursor.y / scale))
       })

@@ -9,6 +9,52 @@ enum AnnotationTool: String, Codable, CaseIterable {
   var shape: Bool { self == .rectangle || self == .ellipse || self == .rounded }
 }
 
+struct TextStyleRun: Codable, Equatable {
+  var location: Int
+  var length: Int
+  var bold: Bool
+  var italic: Bool
+
+  static func normalized(
+    _ runs: [TextStyleRun]?,
+    length: Int,
+    defaultBold: Bool,
+    defaultItalic: Bool
+  ) -> [TextStyleRun] {
+    guard length > 0 else { return [] }
+    guard let runs, !runs.isEmpty else {
+      return [TextStyleRun(location: 0, length: length, bold: defaultBold, italic: defaultItalic)]
+    }
+    var boldFlags = Array(repeating: defaultBold, count: length)
+    var italicFlags = Array(repeating: defaultItalic, count: length)
+    for run in runs {
+      let start = max(0, run.location)
+      let end = min(length, run.location + run.length)
+      guard start < end else { continue }
+      for i in start..<end {
+        boldFlags[i] = run.bold
+        italicFlags[i] = run.italic
+      }
+    }
+    var merged = [TextStyleRun]()
+    var curStart = 0
+    for i in 1...length {
+      let changed =
+        i == length || boldFlags[i] != boldFlags[curStart] || italicFlags[i] != italicFlags[curStart]
+      if changed {
+        merged.append(
+          TextStyleRun(
+            location: curStart,
+            length: i - curStart,
+            bold: boldFlags[curStart],
+            italic: italicFlags[curStart]))
+        curStart = i
+      }
+    }
+    return merged
+  }
+}
+
 struct Annotation: Identifiable, Equatable, Codable {
   var id = UUID()
   var tool: AnnotationTool
@@ -16,6 +62,7 @@ struct Annotation: Identifiable, Equatable, Codable {
   var angle: CGFloat = 0
   var text = ""
   var style = AnnotationStyle()
+  var textRuns: [TextStyleRun]?
   var cutouts: [Cutout]?
   var first: CGPoint { points.first ?? .zero }
   var last: CGPoint { points.last ?? first }
@@ -34,14 +81,8 @@ struct Annotation: Identifiable, Equatable, Codable {
 
   func textAttributes(_ scale: CGFloat) -> [NSAttributedString.Key: Any] {
     let size = style.fontSize * scale
-    let font = NSFont(name: style.fontName, size: size) ?? NSFont.boldSystemFont(ofSize: size)
-    var result: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: style.color]
-    if style.background { result[.backgroundColor] = NSColor(rgb: style.backgroundRGB) }
-    if style.outline > 0 {
-      result[.strokeWidth] = -style.outline
-      result[.strokeColor] = NSColor(rgb: style.outlineRGB)
-    }
-    return result
+    let font = SystemFontCatalog.shared.font(for: style, size: size, isNumber: tool == .number)
+    return [.font: font, .foregroundColor: style.color]
   }
   func bounds(_ scale: CGFloat) -> CGRect {
     switch tool {
@@ -51,7 +92,9 @@ struct Annotation: Identifiable, Equatable, Codable {
         text.size(withAttributes: textAttributes(scale)).width + 10 * scale)
       return CGRect(
         x: first.x - diameter / 2, y: first.y - diameter / 2, width: diameter, height: diameter)
-    case .text: return CGRect(origin: first, size: text.size(withAttributes: textAttributes(scale)))
+    case .text:
+      return TextLayout.outerBounds(
+        origin: first, text: text, style: style, runs: textRuns, scale: scale)
     default: return box
     }
   }
@@ -140,20 +183,22 @@ struct Annotation: Identifiable, Equatable, Codable {
           c.strokePath()
         }
       }
-    case .text, .number:
+    case .text:
+      let textRect = TextLayout.textRect(
+        origin: first, text: text, style: style, runs: textRuns, scale: scale)
+      TextLayout.drawText(
+        text, in: textRect, style: style, runs: textRuns, scale: scale, context: c)
+    case .number:
       NSGraphicsContext.saveGraphicsState()
       NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false)
       var attrs = textAttributes(scale)
-      var origin = first
-      if tool == .number {
-        if style.square { c.fill(r) } else { c.fillEllipse(in: r) }
-        let fg = ink.usingColorSpace(.sRGB) ?? ink
-        let luminance =
-          fg.redComponent * 0.299 + fg.greenComponent * 0.587 + fg.blueComponent * 0.114
-        attrs[.foregroundColor] = luminance > 0.62 ? NSColor.black : NSColor.white
-        let size = text.size(withAttributes: attrs)
-        origin = CGPoint(x: r.midX - size.width / 2, y: r.midY - size.height / 2)
-      }
+      if style.square { c.fill(r) } else { c.fillEllipse(in: r) }
+      let fg = ink.usingColorSpace(.sRGB) ?? ink
+      let luminance =
+        fg.redComponent * 0.299 + fg.greenComponent * 0.587 + fg.blueComponent * 0.114
+      attrs[.foregroundColor] = luminance > 0.62 ? NSColor.black : NSColor.white
+      let size = text.size(withAttributes: attrs)
+      let origin = CGPoint(x: r.midX - size.width / 2, y: r.midY - size.height / 2)
       text.draw(at: origin, withAttributes: attrs)
       NSGraphicsContext.restoreGraphicsState()
     case .mosaic, .blur, .loupe:

@@ -455,10 +455,16 @@ extension Editor {
   }
   func performTool(_ i: Int) {
     if i == -1 {
+      commitInlineText()
       let anchor = slotRect(for: -1)
       let point = CGPoint(x: anchor?.minX ?? bar.midX, y: anchor?.minY ?? bar.minY)
       moreMenu().popUp(positioning: nil, at: point, in: self)
       return
+    }
+    if CaptureTool.all[i].action == .cancel {
+      cancelInlineText()
+    } else if inlineText != nil {
+      commitInlineText()
     }
     if draft?.tool == .polyline { finishPolyline() }
     switch CaptureTool.all[i].action {
