@@ -412,7 +412,7 @@ extension Editor {
     var value = style
     let oldWidth = value.width
     edit(&value)
-    if value.width != oldWidth {
+    if styleTool.freehand && value.width != oldWidth {
       var tips = palette.tips(styleTool)
       tips.widths[tips.active] = value.width
       palette.saveTips(tips, for: styleTool)
@@ -486,7 +486,8 @@ extension Editor {
           }
         })
     }
-    if !tool.regions.isEmpty {
+    func addRegionCell() {
+      guard !tool.regions.isEmpty else { return }
       let region = current.region(for: tool)
       items.append(
         StyleCell(title: region.title(for: tool) + " ▾") { [weak self] menu in
@@ -497,13 +498,17 @@ extension Editor {
               })
           }
         })
-      if tool == .eraser { return items }
+    }
+    if tool == .eraser {
+      addRegionCell()
+      return items
     }
     if tool == .loupe {
       option(tr("倍率", "倍率", "Zoom"), \.magnification, [2, 3, 4, 6, 8])
       return items
     }
     if tool.filtered {
+      addRegionCell()
       option(tr("强度", "強度", "Strength"), \.strength, [2, 4, 6, 8, 12, 16, 24, 32, 48, 64])
       return items
     }
@@ -514,12 +519,12 @@ extension Editor {
         }
         self.toggleColorPicker(at: rect)
       })
+    addRegionCell()
     if tool == .text || tool == .number {
       option(
         tr("字号", "字級", "Size"), \.fontSize, [10, 12, 14, 16, 18, 20, 24, 28, 32, 40, 48, 64, 80, 96])
-    } else if current.region(for: tool) == .standard {
-      items += tipCells()
-      option(tr("粗细", "粗細", "Width"), \.width, [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 24, 32])
+    } else if !(tool.shape && current.filled) && current.region(for: tool) == .standard {
+      items += widthCells(current: current)
     }
     option(
       tr("不透明度", "不透明度", "Opacity %"), \.opacity, Array(stride(from: 10, through: 100, by: 10)),
@@ -567,8 +572,21 @@ extension Editor {
                 self?.updateStyle { $0[keyPath: key] = rgb }
               })
           }
+          menu.addItem(.separator())
+          let outlineValue = Int(current.outline.rounded())
+          let strokeItem = NSMenuItem(
+            title: tr("描边", "外框", "Stroke") + " (\(outlineValue))", action: nil, keyEquivalent: ""
+          )
+          let strokeMenu = NSMenu()
+          for n in [0, 1, 2, 3, 4, 6, 8] {
+            strokeMenu.addItem(
+              MenuCommand("\(n)", checked: n == outlineValue) {
+                self?.updateStyle { $0.outline = CGFloat(n) }
+              })
+          }
+          strokeItem.submenu = strokeMenu
+          menu.addItem(strokeItem)
         })
-      option(tr("描边", "外框", "Stroke"), \.outline, [0, 1, 2, 3, 4, 6, 8])
     } else if tool == .number {
       items.append(
         StyleCell(title: tr("起始序号", "起始序號", "Start") + " \(nextNumber)") { [weak self] _ in
@@ -583,7 +601,9 @@ extension Editor {
         StyleCell(title: current.square ? "■" : "●") { [weak self] _ in
           self?.updateStyle { $0.square.toggle() }
         })
-    } else if !(tool.shape && current.filled) && current.region(for: tool) == .standard {
+    } else if !(tool.shape && current.filled) && tool != .highlighter
+      && current.region(for: tool) == .standard
+    {
       let lines = ["━━", "┅┅", "···"]
       items.append(
         StyleCell(
@@ -599,16 +619,16 @@ extension Editor {
       if tool == .arrow {
         let head = current.head ?? .open
         items.append(
-          StyleCell(title: head.label + " ▾") { [weak self] menu in
+          StyleCell(title: tr("箭头样式 ▾", "箭頭樣式 ▾", "Arrow ▾")) { [weak self] menu in
+            menu.addItem(NSMenuItem.sectionHeader(title: tr("形状", "形狀", "Head")))
             for shape in ArrowHead.allCases {
               menu.addItem(
                 MenuCommand(shape.label, checked: head == shape) {
                   self?.updateStyle { $0.head = shape }
                 })
             }
-          })
-        items.append(
-          StyleCell(title: "↔ ▾") { [weak self] menu in
+            menu.addItem(.separator())
+            menu.addItem(NSMenuItem.sectionHeader(title: tr("方向", "方向", "Direction")))
             for (label, dir) in zip(["→", "←", "↔"], AnnotationStyle.Arrow.allCases) {
               menu.addItem(
                 MenuCommand(label, checked: current.arrow == dir) {
@@ -737,6 +757,10 @@ extension StylePalette {
 }
 extension Editor {
   func chooseTip(_ index: Int, delta: CGFloat = 0) {
+    if index < 0 {
+      updateStyle { $0.width = min(64, max(1, $0.width + delta)) }
+      return
+    }
     var tips = palette.tips(styleTool)
     guard tips.widths.indices.contains(index) else { return }
     tips.active = index
@@ -744,26 +768,20 @@ extension Editor {
     palette.saveTips(tips, for: styleTool)
     updateStyle { $0.width = tips.widths[index] }
   }
-  func tipCells() -> [StyleCell] {
-    let tips = palette.tips(styleTool)
-    var cells = tips.widths.enumerated().map { i, w in
-      StyleCell(title: (i == tips.active ? "● " : "○ ") + String(Int(w)), tip: i) { [weak self] _ in
-        self?.chooseTip(i)
-      }
-    }
-    cells.append(
-      StyleCell(title: tr("笔尖 ▾", "筆尖 ▾", "Tips ▾")) { [weak self] menu in
-        for n in 1...5 {
+  func widthCells(current: AnnotationStyle) -> [StyleCell] {
+    let currentWidth = Int(current.width.rounded())
+    return [
+      StyleCell(
+        title: tr("粗细", "粗細", "Width") + " \(currentWidth) ▾",
+        tip: -1
+      ) { [weak self] menu in
+        for n in [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 24, 32] {
           menu.addItem(
-            MenuCommand(String(n), checked: n == tips.widths.count) {
-              guard let self else { return }
-              var next = tips
-              next.resize(n)
-              self.palette.saveTips(next, for: self.styleTool)
-              self.chooseTip(next.active)
+            MenuCommand("\(n)", checked: n == currentWidth) {
+              self?.updateStyle { $0.width = CGFloat(n) }
             })
         }
-      })
-    return cells
+      }
+    ]
   }
 }

@@ -54,7 +54,7 @@ final class VisualTests: XCTestCase {
       XCTAssertTrue(cells.allSatisfy { e.bounds.contains($0.1) })
       if tool != .arrow {
         let options = NSMenu()
-        cells.first?.0.run(options)
+        cells.first { $0.0.rgb == nil }?.0.run(options)
         XCTAssertEqual(options.items.count, tool.regions.count)
       }
     }
