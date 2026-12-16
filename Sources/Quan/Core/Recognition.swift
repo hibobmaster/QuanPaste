@@ -1,4 +1,5 @@
 import AppKit
+import CoreML
 import OSLog
 import Vision
 
@@ -68,6 +69,10 @@ struct RecognitionResult: Sendable {
 
 package actor RecognitionService {
   package static let shared = RecognitionService()
+  #if DEBUG
+    // Hosted macOS runners can expose a virtual GPU that fails Vision requests.
+    private static let useCPU = ProcessInfo.processInfo.environment["QUANPASTE_VISION_CPU_ONLY"] == "1"
+  #endif
   private var foreground = 0
   package private(set) var requests = 0
   static func pixels(_ normalized: CGRect, tile: CGRect) -> CGRect {
@@ -136,6 +141,17 @@ package actor RecognitionService {
         request.minimumTextHeight = 0.003
         let barcodes = VNDetectBarcodesRequest()
         let requests: [VNRequest] = codes ? [request, barcodes] : [request]
+        #if DEBUG
+          if Self.useCPU {
+            for visionRequest in requests {
+              for (stage, devices) in try visionRequest.supportedComputeStageDevices {
+                for case .cpu(let cpu) in devices {
+                  visionRequest.setComputeDevice(.cpu(cpu), for: stage)
+                }
+              }
+            }
+          }
+        #endif
         try VNImageRequestHandler(cgImage: tile, orientation: .up, options: [:]).perform(requests)
         var batch = [RecognizedItem]()
         for observation in request.results ?? [] {
