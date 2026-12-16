@@ -73,7 +73,7 @@ struct AnnotationStyle: Codable, Equatable {
     self.square = square
   }
 
-  init(from decoder: Decoder) throws {
+  init(from decoder: any Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     rgb = try c.decodeIfPresent(Int.self, forKey: .rgb) ?? 0xFF3B30
     opacity = try c.decodeIfPresent(CGFloat.self, forKey: .opacity) ?? 1

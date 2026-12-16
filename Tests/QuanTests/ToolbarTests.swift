@@ -4,7 +4,7 @@ import XCTest
 @testable import Quan
 
 final class ToolbarTests: XCTestCase {
-  private func makeEditor(width: CGFloat = 1000, height: CGFloat = 600, prefs: UserDefaults) -> Editor {
+  @MainActor private func makeEditor(width: CGFloat = 1000, height: CGFloat = 600, prefs: UserDefaults) -> Editor {
     _ = NSApplication.shared
     let img = RenderPipeline.bitmap(Int(width * 2), Int(height * 2))!.makeImage()!
     let e = Editor(img, CGRect(x: 0, y: 0, width: width, height: height), false)

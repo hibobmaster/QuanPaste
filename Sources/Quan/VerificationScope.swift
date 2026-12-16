@@ -1,9 +1,10 @@
 import AppKit
+import os
 
 /// The executable and all lazily initialized storage must agree on the launch mode.
 /// macOS may put its own arguments before the requested verification command.
-package struct LaunchArguments {
-  package enum Mode { case application, command, smoke, fixture, ui, workflow, verificationCommand }
+package struct LaunchArguments: Sendable {
+  package enum Mode: Sendable { case application, command, smoke, fixture, ui, workflow, verificationCommand }
   package static let current = Self(Array(CommandLine.arguments.dropFirst()))
   package let mode: Mode
   package let values: [String]
@@ -46,7 +47,7 @@ package struct LaunchArguments {
 
 /// Signed smoke/UI checks use the same bundle ID and signing identity as the
 /// installed app. Never run their migrations, exports or paste operations on user data.
-final class VerificationScope {
+final class VerificationScope: @unchecked Sendable {
   static let current: VerificationScope? = {
     let testing =
       ProcessInfo.processInfo.processName == "xctest"
@@ -62,6 +63,7 @@ final class VerificationScope {
   }
   let session = UUID()
   var interactiveChannel: LocalChannel { .verification(session) }
+  private let lock = OSAllocatedUnfairLock()
   private var reservation: LocalChannel?
   let suite: String
   let preferences: UserDefaults
@@ -73,28 +75,44 @@ final class VerificationScope {
     preferences = UserDefaults(suiteName: name)!
     root = FileManager.default.temporaryDirectory.appendingPathComponent(name, isDirectory: true)
   }
+  private func synchronized<T>(_ body: () -> T) -> T {
+    lock.lock()
+    defer { lock.unlock() }
+    return body()
+  }
   func pasteboard() -> NSPasteboard {
-    if let board { return board }
-    let result = NSPasteboard.withUniqueName()
-    board = result
-    return result
+    if let existing = synchronized({ board }) { return existing }
+    let created = NSPasteboard.withUniqueName()
+    let stored = synchronized { () -> NSPasteboard in
+      if let existing = board { return existing }
+      board = created
+      return created
+    }
+    if stored !== created { created.releaseGlobally() }
+    return stored
   }
   @MainActor func beginInteractive(reserving channel: LocalChannel) -> Bool {
-    guard reservation == nil, (try? channel.reserve()) != nil, startChannel(interactiveChannel)
+    guard synchronized({ reservation == nil }),
+      (try? channel.reserve()) != nil,
+      startChannel(interactiveChannel)
     else { return false }
-    reservation = channel
+    synchronized { reservation = channel }
     return true
   }
   func cleanup() {
-    if reservation != nil {
-      try? FileManager.default.removeItem(at: interactiveChannel.root)
+    let (reserved, pasteboard) = synchronized { () -> (LocalChannel?, NSPasteboard?) in
+      let state = (reservation, board)
       reservation = nil
+      board = nil
+      return state
     }
-    board?.releaseGlobally()
-    board = nil
+    if reserved != nil {
+      try? FileManager.default.removeItem(at: interactiveChannel.root)
+    }
+    pasteboard?.releaseGlobally()
     preferences.removePersistentDomain(forName: suite)
     try? FileManager.default.removeItem(at: root)
   }
 }
 
-let actionPasteboard = VerificationScope.current?.pasteboard() ?? NSPasteboard.general
+@MainActor let actionPasteboard = VerificationScope.current?.pasteboard() ?? NSPasteboard.general

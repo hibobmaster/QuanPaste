@@ -1,6 +1,6 @@
 import AppKit
 
-struct PinState: Codable {
+struct PinState: Codable, Sendable {
   let id: UUID
   var group: String
   var rank: Int?
@@ -64,7 +64,7 @@ struct PinState: Codable {
   }
 }
 
-struct PinArchive {
+struct PinArchive: Sendable {
   let directory: URL
   static let live = PinArchive(directory: dataRoot.appendingPathComponent("pins"))
   private func url(_ id: UUID, _ ext: String) -> URL {
@@ -151,7 +151,7 @@ extension PinManager {
       pin.needsArchiveImage = false
       disk.async { [weak pin] in
         do { try archive.write(state, image: picture) } catch {
-          DispatchQueue.main.async { [weak pin] in
+          Task { @MainActor [weak pin] in
             pin?.needsArchiveImage = true
             alert(error.localizedDescription)
           }

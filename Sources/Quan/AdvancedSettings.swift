@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct KeyChord: Codable, Equatable {
   let key: String, mask: UInt

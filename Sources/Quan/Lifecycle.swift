@@ -1,4 +1,5 @@
 import AppKit
+public import Foundation
 
 extension Notification.Name { static let shotsChanged = Notification.Name("QuanPasteShotsChanged") }
 let defaultKeys = ["A", "S", "H", "C", "R"]
@@ -114,7 +115,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
         app.status.button?.toolTip = "QuanPaste · UI Test"
         let line = "UI test session " + scope.session.uuidString + "\n"
         FileHandle.standardOutput.write(Data(line.utf8))
-        DispatchQueue.main.asyncAfter(deadline: .now() + 900) { NSApp.terminate(nil) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 900) {
+          MainActor.assumeIsolated { NSApp.terminate(nil) }
+        }
         return
       }
       Task { @MainActor in
@@ -198,7 +201,7 @@ private final class MenuApplication: NSApplication {
   }
 }
 
-public func runApplication(verifyIntent: IntentVerification? = nil) {
+@MainActor public func runApplication(verifyIntent: IntentVerification? = nil) {
   let application = MenuApplication.shared
   let delegate = Delegate()
   delegate.verifyIntent = verifyIntent

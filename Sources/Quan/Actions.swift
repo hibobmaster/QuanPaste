@@ -1,6 +1,6 @@
 import AppKit
 
-enum ShortcutAction: Int, CaseIterable {
+enum ShortcutAction: Int, CaseIterable, Sendable {
   case capture, pin, toggle, color, history, previous, active, delay, scroll, ocr, search
   var id: String { String(describing: self) }
   var name: String {
@@ -74,19 +74,19 @@ extension Agent {
   }
 }
 
-final class CornerMonitor {
+@MainActor final class CornerMonitor {
   var local: Any?
   var global: Any?
   var pending: DispatchWorkItem?
   var current: Int?
-  static let modifiers: [NSEvent.ModifierFlags] = [[], .option, .command, .control, .shift]
-  static func corner(at p: CGPoint, in f: CGRect) -> Int? {
+  nonisolated static let modifiers: [NSEvent.ModifierFlags] = [[], .option, .command, .control, .shift]
+  nonisolated static func corner(at p: CGPoint, in f: CGRect) -> Int? {
     guard f.insetBy(dx: -0.5, dy: -0.5).contains(p) else { return nil }
     let horizontal = p.x <= f.minX + 2 ? 0 : p.x >= f.maxX - 2 ? 1 : -1
     let vertical = p.y >= f.maxY - 2 ? 0 : p.y <= f.minY + 2 ? 2 : -1
     return horizontal >= 0 && vertical >= 0 ? horizontal + vertical : nil
   }
-  static func value(_ i: Int) -> ShortcutAction? {
+  nonisolated static func value(_ i: Int) -> ShortcutAction? {
     ShortcutAction.allCases.first { $0.id == defaults.string(forKey: "corner\(i)") }
   }
   func install() {
@@ -98,11 +98,11 @@ final class CornerMonitor {
     current = nil
     guard (0..<4).contains(where: { Self.value($0) != nil }) else { return }
     global = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .flagsChanged]) {
-      [weak self] _ in self?.track()
+      [weak self] _ in Task { @MainActor in self?.track() }
     }
     local = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .flagsChanged]) {
       [weak self] e in
-      self?.track()
+      MainActor.assumeIsolated { self?.track() }
       return e
     }
   }
@@ -121,8 +121,10 @@ final class CornerMonitor {
     current = corner
     guard let corner, let action = Self.value(corner) else { return }
     let work = DispatchWorkItem { [weak self] in
-      guard self?.location() == corner else { return }
-      Task { @MainActor in ActionRegistry.run(action) }
+      MainActor.assumeIsolated {
+        guard self?.location() == corner else { return }
+        ActionRegistry.run(action)
+      }
     }
     pending = work
     let dwell = defaults.object(forKey: "dwell") as? Double ?? 0.5

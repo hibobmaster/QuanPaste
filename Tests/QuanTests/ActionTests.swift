@@ -4,7 +4,7 @@ import XCTest
 @testable import Quan
 
 final class ActionTests: XCTestCase {
-  func testGlobalMigrationAndTemporaryRelease() {
+  @MainActor func testGlobalMigrationAndTemporaryRelease() {
     let name = UUID().uuidString
     let prefs = UserDefaults(suiteName: name)!
     defer { prefs.removePersistentDomain(forName: name) }
@@ -72,7 +72,7 @@ final class ActionTests: XCTestCase {
 }
 
 extension ActionTests {
-  func testExclusionsMatchOnlyTheirOwnHotkey() throws {
+  @MainActor func testExclusionsMatchOnlyTheirOwnHotkey() throws {
     let suite = UUID().uuidString
     let prefs = UserDefaults(suiteName: suite)!
     defer { prefs.removePersistentDomain(forName: suite) }
@@ -109,7 +109,7 @@ extension ActionTests {
     manager.setRules([], for: "capture")
     XCTAssertNil(manager.rules["capture"])
   }
-  func testRecipeBindingsRollbackAndStableIDs() throws {
+  @MainActor func testRecipeBindingsRollbackAndStableIDs() throws {
     let name = UUID().uuidString
     let prefs = UserDefaults(suiteName: name)!
     defer { prefs.removePersistentDomain(forName: name) }

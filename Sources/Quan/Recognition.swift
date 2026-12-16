@@ -1,8 +1,9 @@
 import AppKit
 import Vision
 
-struct RecognizedItem {
-  enum Kind { case text, barcode }
+// `VNRecognizedText` is an immutable Vision recognition output.
+struct RecognizedItem: @unchecked Sendable {
+  enum Kind: Sendable { case text, barcode }
   let kind: Kind
   let value: String
   let rect: CGRect  // image pixels, bottom left origin
@@ -27,7 +28,7 @@ struct RecognizedItem {
     return sub.isEmpty ? rect : sub
   }
 }
-struct RecognitionResult {
+struct RecognitionResult: Sendable {
   var items = [RecognizedItem]()
   var codes: String {
     items.filter { $0.kind == .barcode }.map(\.value).filter { !$0.isEmpty }.joined(separator: "\n")

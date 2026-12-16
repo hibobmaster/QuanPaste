@@ -22,7 +22,7 @@ trap cleanup EXIT
 name=QPScrollReceiver
 bundle="$work/$name.app"
 mkdir -p "$bundle/Contents/MacOS"
-xcrun swiftc -target arm64-apple-macosx14.0 packaging/macos/fixtures/ScrollReceiver.swift \
+xcrun swiftc -swift-version 6 -target arm64-apple-macosx14.0 packaging/macos/fixtures/ScrollReceiver.swift \
   -o "$bundle/Contents/MacOS/$name"
 cat >"$bundle/Contents/Info.plist" <<PLIST
 <plist version="1.0"><dict>

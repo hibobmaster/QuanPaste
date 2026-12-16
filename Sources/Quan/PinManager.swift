@@ -10,7 +10,7 @@ import AppKit
   return a.runModal() == .alertFirstButtonReturn
 }
 
-final class PinManager: NSObject, NSMenuDelegate {
+@MainActor final class PinManager: NSObject, NSMenuDelegate {
   var archive: PinArchive?
   var redacting = Set<UUID>()
   let disk = DispatchQueue(label: "QuanPaste.pins", qos: .utility)
@@ -20,7 +20,7 @@ final class PinManager: NSObject, NSMenuDelegate {
   // Persist ranks with opt-in pin archives only. Never copy group names to preferences.
   private(set) var groupOrder = [String]()
   var groups: [String] {
-    let active = Set(items.map(\.groupName))
+    let active = Set(items.map { $0.groupName })
     return groupOrder.filter(active.contains) + active.subtracting(groupOrder).sorted()
   }
   func restoreOrder(_ states: [PinState]) {
@@ -32,7 +32,7 @@ final class PinManager: NSObject, NSMenuDelegate {
   }
   func pruneOrder() {
     guard !groupOrder.isEmpty else { return }
-    let active = Set(items.map(\.groupName))
+    let active = Set(items.map { $0.groupName })
     groupOrder.removeAll { !active.contains($0) }
   }
   func reorder(_ name: String, to index: Int) {

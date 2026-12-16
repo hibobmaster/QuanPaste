@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Keep the press and latest point while ScreenCaptureKit prepares the editor.
 /// Quartz uses a top-left origin; screen frames and editor pixels are bottom-left.
-final class CaptureDrag {
+@MainActor final class CaptureDrag {
   let display: CGDirectDisplayID
   let frame: CGRect
   let anchor: CGPoint
@@ -19,11 +19,11 @@ final class CaptureDrag {
     point = anchor
   }
 
-  static func desktopPoint(_ quartz: CGPoint, mainTop: CGFloat) -> CGPoint {
+  nonisolated static func desktopPoint(_ quartz: CGPoint, mainTop: CGFloat) -> CGPoint {
     CGPoint(x: quartz.x, y: mainTop - quartz.y)
   }
 
-  @MainActor func update(_ location: CGPoint, released: Bool) -> Bool {
+  func update(_ location: CGPoint, released: Bool) -> Bool {
     guard !finished else { return false }
     point = CGPoint(
       x: min(frame.maxX, max(frame.minX, location.x)),
@@ -35,7 +35,7 @@ final class CaptureDrag {
     return begin
   }
 
-  @MainActor func present(in editor: Editor) {
+  func present(in editor: Editor) {
     self.editor = editor
     func local(_ p: CGPoint) -> CGPoint {
       CGPoint(
@@ -53,13 +53,13 @@ final class CaptureDrag {
   }
 }
 
-final class SuperCapture {
-  static let options: [(String, CGEventFlags)] = [
+@MainActor final class SuperCapture {
+  nonisolated static let options: [(String, CGEventFlags)] = [
     ("⌥⇧", [.maskAlternate, .maskShift]), ("⌃⌥", [.maskControl, .maskAlternate]),
     ("⇧⌘", [.maskShift, .maskCommand]), ("⌥", .maskAlternate), ("⌃", .maskControl),
     ("⌘", .maskCommand), ("⇧", .maskShift),
   ]
-  static func matches(_ flags: CGEventFlags, option: String) -> Bool {
+  nonisolated static func matches(_ flags: CGEventFlags, option: String) -> Bool {
     guard let match = options.first(where: { $0.0 == option }) else { return false }
     return flags.intersection([.maskAlternate, .maskShift, .maskCommand, .maskControl]) == match.1
   }
@@ -68,7 +68,7 @@ final class SuperCapture {
   private var drag: CaptureDrag?
   var installed: Bool { tap != nil }
 
-  @MainActor func install() {
+  func install() {
     if let tap { CFMachPortInvalidate(tap) }
     tap = nil
     if let drag { _ = drag.update(drag.point, released: true) }
@@ -84,9 +84,12 @@ final class SuperCapture {
         tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
         eventsOfInterest: mask,
         callback: { _, type, event, _ in
-          MainActor.assumeIsolated {
-            app.superCapture.handle(type, event) ? nil : Unmanaged.passUnretained(event)
+          let flags = event.flags
+          let location = event.location
+          let consumed = MainActor.assumeIsolated {
+            app.superCapture.handle(type, flags: flags, location: location)
           }
+          return consumed ? nil : Unmanaged.passUnretained(event)
         }, userInfo: nil),
       let source = CFMachPortCreateRunLoopSource(nil, port, 0)
     else { return }
@@ -95,7 +98,7 @@ final class SuperCapture {
     CGEvent.tapEnable(tap: port, enable: true)
   }
 
-  @MainActor private func handle(_ type: CGEventType, _ event: CGEvent) -> Bool {
+  private func handle(_ type: CGEventType, flags: CGEventFlags, location: CGPoint) -> Bool {
     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
       if let drag { _ = drag.update(drag.point, released: true) }
       drag = nil
@@ -104,7 +107,7 @@ final class SuperCapture {
     }
     if type == .leftMouseDown {
       drag = nil
-      guard Self.matches(event.flags, option: defaults.string(forKey: "superModifier") ?? "⌥⇧"),
+      guard Self.matches(flags, option: defaults.string(forKey: "superModifier") ?? "⌥⇧"),
         !app.busy, app.panels.isEmpty, app.interactive == nil, app.scrolling == nil,
         NSApp.modalWindow == nil, CGPreflightScreenCaptureAccess(),
         !(defaults.stringArray(forKey: "excludedApps") ?? []).contains(
@@ -114,7 +117,7 @@ final class SuperCapture {
       return false
     }
     guard let top = NSScreen.screens.first?.frame.maxY else { return false }
-    let p = CaptureDrag.desktopPoint(event.location, mainTop: top)
+    let p = CaptureDrag.desktopPoint(location, mainTop: top)
     if type == .leftMouseDown {
       guard let screen = NSScreen.screens.first(where: { $0.frame.contains(p) }) else {
         return false

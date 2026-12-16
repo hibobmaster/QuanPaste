@@ -11,7 +11,7 @@ if [[ ! -s "$const" || "$const" -ot Sources/QuanPaste/Intents.swift ]]; then
   # Legacy SwiftPM does not request constant extraction when compiling an executable.
   const="$work/intents.swiftconstvalues"
   printf '%s\n' '["AppIntent","AppShortcutsProvider"]' >"$work/protocols.json"
-  xcrun swiftc -c -o "$work/Intents.o" -module-name QuanPaste -target arm64-apple-macosx14.0 \
+  xcrun swiftc -c -swift-version 6 -o "$work/Intents.o" -module-name QuanPaste -target arm64-apple-macosx14.0 \
     -I "$bin" -I "$bin/Modules" \
     -Xcc "-fmodule-map-file=$PWD/Sources/CWebP/module.modulemap" \
     -const-gather-protocols-list "$work/protocols.json" -emit-const-values-path "$const" \

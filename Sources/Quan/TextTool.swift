@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-final class SystemFontCatalog {
-  struct FontEntry: Identifiable, Equatable {
+final class SystemFontCatalog: Sendable {
+  struct FontEntry: Identifiable, Equatable, Sendable {
     let family: String
     let displayName: String
     var id: String { family }

@@ -1,3 +1,4 @@
+import Combine
 import SQLite3
 import SwiftUI
 
@@ -185,7 +186,7 @@ extension Store {
   @Published var progress = IndexProgress()
   @Published var error: String?
   var task: Task<Void, Never>?
-  private var observer: NSObjectProtocol?
+  private var observer: (any NSObjectProtocol)?
   private var active = false
   private var requested = false
   init(store: Store) { self.store = store }

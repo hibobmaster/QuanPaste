@@ -64,7 +64,7 @@ view.borderType = .noBorder
 let page = Page(frame: CGRect(x: 0, y: 0, width: 620, height: 1600))
 view.documentView = page
 window.contentView!.addSubview(view)
-func label(_ text: String, frame: CGRect) {
+@MainActor func label(_ text: String, frame: CGRect) {
   let field = NSTextField(labelWithString: text)
   field.frame = frame
   field.font = NSFont.monospacedSystemFont(ofSize: 16, weight: .medium)
@@ -75,7 +75,7 @@ label("QuanPaste 8355    Native scroll test", frame: CGRect(x: 16, y: 434, width
 label("Stationary footer", frame: CGRect(x: 16, y: 1, width: 520, height: 22))
 let reset = NSButton(title: "Top", target: nil, action: nil)
 reset.frame = CGRect(x: 504, y: 434, width: 96, height: 32)
-final class Reset: NSObject {
+@MainActor final class Reset: NSObject {
   @objc func run() { page.scroll(.zero) }
 }
 let handle = Reset()
@@ -85,9 +85,9 @@ window.contentView!.addSubview(reset)
 view.contentView.postsBoundsChangedNotifications = true
 let observer = NotificationCenter.default.addObserver(
   forName: NSView.boundsDidChangeNotification, object: view.contentView, queue: .main
-) { _ in record("position=\(view.documentVisibleRect.minY)") }
+) { _ in MainActor.assumeIsolated { record("position=\(view.documentVisibleRect.minY)") } }
 window.makeKeyAndOrderFront(nil)
-func addBar(_ offset: CGFloat, _ height: CGFloat) {
+@MainActor func addBar(_ offset: CGFloat, _ height: CGFloat) {
   let toolbar = NSWindow(
     contentRect: CGRect(x: rect.minX, y: rect.maxY + offset, width: rect.width, height: height),
     styleMask: .borderless, backing: .buffered, defer: false)
@@ -110,14 +110,16 @@ let pixels = CGRect(
   height: rect.height
 ).applying(CGAffineTransform(scaleX: factor, y: factor))
 // Do not let the driver send input until this exact window is ready.
-func signalWhenActive(_ remaining: Int) {
+@MainActor func signalWhenActive(_ remaining: Int) {
   let front = NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid()
   if application.isActive && window.isKeyWindow && window.isVisible && front {
     record(
       "ready pid=\(getpid()) window=\(window.windowNumber) select=\(pixels) scale=\(factor) stalls=\(view.stalls)"
     )
   } else if remaining > 0 {
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { signalWhenActive(remaining - 1) }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+      MainActor.assumeIsolated { signalWhenActive(remaining - 1) }
+    }
   } else {
     record("not ready: active=\(application.isActive) key=\(window.isKeyWindow) front=\(front)")
     NSApp.terminate(nil)
@@ -125,7 +127,7 @@ func signalWhenActive(_ remaining: Int) {
 }
 // A main-queue block can run before AppKit finishes launching. Request focus
 // once after launch, never after the test deliberately switches applications.
-final class ReceiverDelegate: NSObject, NSApplicationDelegate {
+@MainActor final class ReceiverDelegate: NSObject, NSApplicationDelegate {
   func applicationDidFinishLaunching(_ notification: Notification) {
     NSApp.activate(ignoringOtherApps: true)
     signalWhenActive(80)
@@ -133,5 +135,7 @@ final class ReceiverDelegate: NSObject, NSApplicationDelegate {
 }
 let receiverDelegate = ReceiverDelegate()
 application.delegate = receiverDelegate
-DispatchQueue.main.asyncAfter(deadline: .now() + 600) { NSApp.terminate(nil) }
+DispatchQueue.main.asyncAfter(deadline: .now() + 600) {
+  MainActor.assumeIsolated { NSApp.terminate(nil) }
+}
 withExtendedLifetime(receiverDelegate) { application.run() }

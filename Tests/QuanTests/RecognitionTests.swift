@@ -5,7 +5,7 @@ import XCTest
 @testable import Quan
 
 final class RecognitionTests: XCTestCase {
-  @MainActor func sample(_ text: String, height: Int = 160, offset: CGFloat = 55) -> CGImage {
+  @MainActor static func sample(_ text: String, height: Int = 160, offset: CGFloat = 55) -> CGImage {
     let c = RenderPipeline.bitmap(1100, height)!
     c.setFillColor(CGColor.white)
     c.fill(CGRect(x: 0, y: 0, width: 1100, height: height))
@@ -18,7 +18,7 @@ final class RecognitionTests: XCTestCase {
     return c.makeImage()!
   }
   func testMixedLocalRecognitionAndTileOverlap() async throws {
-    let image = await sample("截图工具 QuanPaste 2026", height: 3300, offset: 240)
+    let image = await Self.sample("截图工具 QuanPaste 2026", height: 3300, offset: 240)
     let result = try await RecognitionService.shared.recognize(image)
     XCTAssertTrue(result.text.contains("截图"), result.text)
     XCTAssertTrue(result.text.lowercased().contains("quanpaste"), result.text)
@@ -27,7 +27,7 @@ final class RecognitionTests: XCTestCase {
   }
   func testSmallMixedScriptAndTraditionalChinese() async throws {
     for value in ["繁體中文 測試", "简体中文 测试", "QuanPaste 截图 8355"] {
-      let sample = await sample(value)
+      let sample = await Self.sample(value)
       let result = try await RecognitionService.shared.recognize(sample, codes: false)
       XCTAssertEqual(result.text.filter { !$0.isWhitespace }, value.filter { !$0.isWhitespace })
       for item in result.items {
@@ -60,7 +60,7 @@ final class RecognitionTests: XCTestCase {
     }
   }
   func testRecognizeThenSeal() async throws {
-    let image = await sample("qa@example.test")
+    let image = await Self.sample("qa@example.test")
     let result = try await RecognitionService.shared.recognize(image, locations: true)
     let marks = SensitiveDetector(enabled: [.email]).masks(in: result, region: image.pixelBounds)
     XCTAssertFalse(marks.isEmpty)
@@ -77,7 +77,7 @@ final class RecognitionTests: XCTestCase {
     let image = try await MainActor.run {
       let c = try XCTUnwrap(RenderPipeline.bitmap(1100, 160 * values.count))
       for (i, value) in values.enumerated() {
-        let line = sample(value)
+        let line = Self.sample(value)
         c.draw(line, in: line.pixelBounds.offsetBy(dx: 0, dy: CGFloat(i * 160)))
       }
       return try XCTUnwrap(c.makeImage())
@@ -94,7 +94,7 @@ final class RecognitionTests: XCTestCase {
     XCTAssertTrue(final.text.isEmpty, final.text)
   }
   func testCancellation() async {
-    let image = await sample("Do not persist")
+    let image = await Self.sample("Do not persist")
     let work = Task { try await RecognitionService.shared.recognize(image, background: true) }
     work.cancel()
     do {

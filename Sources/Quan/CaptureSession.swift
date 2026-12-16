@@ -97,7 +97,7 @@ struct CaptureRegion: Codable {
   }
 }
 
-final class CaptureSession {
+@MainActor final class CaptureSession {
   enum Start {
     case normal, previous
     case active(pid_t)

@@ -1,8 +1,8 @@
 import AppKit
 import CoreImage
 
-struct PinTransform: Codable, Equatable {
-  enum Effect: String, Codable, CaseIterable {
+struct PinTransform: Codable, Equatable, Sendable {
+  enum Effect: String, Codable, CaseIterable, Sendable {
     case normal, gray, invert
     var label: String {
       switch self {
@@ -12,7 +12,7 @@ struct PinTransform: Codable, Equatable {
       }
     }
   }
-  enum Backdrop: String, Codable, CaseIterable {
+  enum Backdrop: String, Codable, CaseIterable, Sendable {
     case transparent, checker, dark, light
     var label: String {
       switch self {

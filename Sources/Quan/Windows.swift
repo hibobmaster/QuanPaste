@@ -1,7 +1,7 @@
 import ServiceManagement
 import SwiftUI
 
-final class Windows: NSObject, NSWindowDelegate {
+@MainActor final class Windows: NSObject, NSWindowDelegate {
   private var windows: [Bool: NSWindow] = [:]
   func theme() {
     switch defaults.string(forKey: "theme") {

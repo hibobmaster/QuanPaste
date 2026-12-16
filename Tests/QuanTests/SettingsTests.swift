@@ -21,7 +21,7 @@ final class SettingsTests: XCTestCase {
     XCTAssertNil(missing)
   }
 
-  func testShortcutChangesInIsolatedDefaults() throws {
+  @MainActor func testShortcutChangesInIsolatedDefaults() throws {
     let suite = UUID().uuidString
     let prefs = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { prefs.removePersistentDomain(forName: suite) }

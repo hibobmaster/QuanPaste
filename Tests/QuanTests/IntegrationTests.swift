@@ -66,7 +66,10 @@ final class IntegrationTests: XCTestCase {
     let source = repo.appendingPathComponent("packaging/macos/fixtures/ReceivePNG.swift")
     let build = Process()
     build.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
-    build.arguments = ["swiftc", source.path, "-o", folder.appendingPathComponent("Receiver").path]
+    build.arguments = [
+      "swiftc", "-swift-version", "6", source.path, "-o",
+      folder.appendingPathComponent("Receiver").path,
+    ]
     try build.run()
     build.waitUntilExit()
     guard build.terminationStatus == 0 else { throw CocoaError(.fileReadUnknown) }

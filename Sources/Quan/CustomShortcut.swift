@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct ShortcutTarget {
+struct ShortcutTarget: Sendable {
   var bundle = ""
   var paths: [String] = []
 
@@ -50,8 +50,8 @@ struct ShortcutTarget {
   }
 }
 
-struct CaptureRecipe: Codable, Identifiable, Equatable {
-  enum Source: String, CaseIterable, Codable {
+struct CaptureRecipe: Codable, Identifiable, Equatable, Sendable {
+  enum Source: String, CaseIterable, Codable, Sendable {
     case region, previous, active, sized, display
     var title: String {
       switch self {

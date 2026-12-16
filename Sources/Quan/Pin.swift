@@ -246,8 +246,8 @@ class Pin: NSView {
     }
     return m
   }
-  override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { .copy }
-  override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+  override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { .copy }
+  override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
     app.pinInput(sender.draggingPasteboard, allowText: false) != nil
   }
 }

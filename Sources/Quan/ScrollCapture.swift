@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import OSLog
 import ScreenCaptureKit
 import SwiftUI
@@ -303,10 +304,19 @@ private final class NonKeyPanel: Panel {
         eventsOfInterest: mask,
         callback: { _, type, event, userInfo in
           guard let userInfo else { return Unmanaged.passUnretained(event) }
+          let tag = event.getIntegerValueField(.eventSourceUserData)
+          let dy = event.getIntegerValueField(.scrollWheelEventPointDeltaAxis1)
+          let lines = event.getIntegerValueField(.scrollWheelEventDeltaAxis1)
+          let location = event.location
+          let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+          let flags = event.flags
           let monitor = Unmanaged<ScrollInputMonitor>.fromOpaque(userInfo).takeUnretainedValue()
-          return MainActor.assumeIsolated {
-            monitor.handleTap(type: type, event: event)
+          let consumed = MainActor.assumeIsolated {
+            monitor.handleTap(
+              type: type, tag: tag, dy: dy, lines: lines, location: location, keyCode: keyCode,
+              flags: flags)
           }
+          return consumed ? nil : Unmanaged.passUnretained(event)
         }, userInfo: unmanaged),
         let runLoopSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0)
       {
@@ -319,10 +329,14 @@ private final class NonKeyPanel: Panel {
     }
     // Fallback when Accessibility is unavailable (manual mode only): observe global/local keys.
     globalFallback = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-      Task { @MainActor in _ = self?.handleKey(keyCode: Int64(event.keyCode), flags: event.modifierFlags) }
+      let keyCode = Int64(event.keyCode)
+      let flags = event.modifierFlags
+      Task { @MainActor in _ = self?.handleKey(keyCode: keyCode, flags: flags) }
     }
     localFallback = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-      let consumed = self?.handleKey(keyCode: Int64(event.keyCode), flags: event.modifierFlags) ?? false
+      let consumed = MainActor.assumeIsolated {
+        self?.handleKey(keyCode: Int64(event.keyCode), flags: event.modifierFlags) ?? false
+      }
       return consumed ? nil : event
     }
   }
@@ -344,34 +358,31 @@ private final class NonKeyPanel: Panel {
     owner = nil
   }
 
-  private func handleTap(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+  private func handleTap(
+    type: CGEventType, tag: Int64, dy: Int64, lines: Int64, location: CGPoint, keyCode: Int64,
+    flags: CGEventFlags
+  ) -> Bool {
     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
       if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
-      return Unmanaged.passUnretained(event)
+      return false
     }
     if type == .scrollWheel {
-      let tag = event.getIntegerValueField(.eventSourceUserData)
-      let dy = event.getIntegerValueField(.scrollWheelEventPointDeltaAxis1)
-      let lines = event.getIntegerValueField(.scrollWheelEventDeltaAxis1)
       if tag != ScrollTarget.syntheticWheelTag, dy != 0 || lines != 0,
-        owner?.containsQuartzPoint(event.location) == true
+        owner?.containsQuartzPoint(location) == true
       {
         owner?.handoverToManual()
       }
-      return Unmanaged.passUnretained(event)
+      return false
     }
     if type == .keyDown {
-      let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
       var mods: NSEvent.ModifierFlags = []
-      if event.flags.contains(.maskCommand) { mods.insert(.command) }
-      if event.flags.contains(.maskControl) { mods.insert(.control) }
-      if event.flags.contains(.maskAlternate) { mods.insert(.option) }
-      if event.flags.contains(.maskShift) { mods.insert(.shift) }
-      if handleKey(keyCode: keyCode, flags: mods) {
-        return nil
-      }
+      if flags.contains(.maskCommand) { mods.insert(.command) }
+      if flags.contains(.maskControl) { mods.insert(.control) }
+      if flags.contains(.maskAlternate) { mods.insert(.option) }
+      if flags.contains(.maskShift) { mods.insert(.shift) }
+      return handleKey(keyCode: keyCode, flags: mods)
     }
-    return Unmanaged.passUnretained(event)
+    return false
   }
 
   private func handleKey(keyCode: Int64, flags: NSEvent.ModifierFlags) -> Bool {

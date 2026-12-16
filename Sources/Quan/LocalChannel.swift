@@ -1,9 +1,10 @@
 import Darwin
 import Foundation
+import os
 
 /// One login user, one menu-bar owner. The UNIX socket carries one JSON
 /// request and one response per connection. EOF delimits each direction.
-final class LocalChannel {
+final class LocalChannel: @unchecked Sendable {
   enum Failure: Error { case unavailable, invalid, occupied }
   let root: URL
   static func verification(_ id: UUID) -> LocalChannel {
@@ -11,8 +12,9 @@ final class LocalChannel {
       root: FileManager.default.temporaryDirectory.appendingPathComponent(
         "qp-" + id.uuidString.prefix(12)))
   }
+  private let lock = OSAllocatedUnfairLock()
   private var owner: Int32 = -1
-  private var listener: DispatchSourceRead?
+  private var listener: (any DispatchSourceRead)?
   private let queue = DispatchQueue(label: "QuanPaste.automation", qos: .userInitiated)
   private var endpoint: String { root.appendingPathComponent("command.sock").path }
   init(
@@ -86,20 +88,28 @@ final class LocalChannel {
   // An interactive test must exclude normal instances without serving normal
   // commands. Reserve only the lock, never unlink or bind the real socket.
   func reserve() throws {
-    guard owner < 0 else { throw Failure.occupied }
+    guard lock.withLock({ owner < 0 }) else { throw Failure.occupied }
     let fm = FileManager.default
     try fm.createDirectory(
       at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-    let lock = root.appendingPathComponent("owner").path
-    let fd = open(lock, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+    let lockPath = root.appendingPathComponent("owner").path
+    let fd = open(lockPath, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
     guard fd >= 0 else { throw Failure.unavailable }
     guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
       Darwin.close(fd)
       throw Failure.occupied
     }
-    owner = fd
+    let stored = lock.withLock { () -> Bool in
+      guard owner < 0 else { return false }
+      owner = fd
+      return true
+    }
+    if !stored {
+      Darwin.close(fd)
+      throw Failure.occupied
+    }
   }
-  func serve(_ action: @escaping (Data, @escaping (Data) -> Void) -> Void) throws {
+  func serve(_ action: @escaping @Sendable (Data, @escaping @Sendable (Data) -> Void) -> Void) throws {
     try reserve()
     unlink(endpoint)
     let server = try socketFD()
@@ -136,15 +146,21 @@ final class LocalChannel {
         }
       } catch { Darwin.close(client) }
     }
-    listener = source
+    lock.withLock { listener = source }
     source.resume()
     listening = true
   }
   deinit {
-    listener?.cancel()
-    if owner >= 0 {
-      if listener != nil { unlink(endpoint) }
-      Darwin.close(owner)
+    let (currentOwner, currentListener) = lock.withLock { () -> (Int32, (any DispatchSourceRead)?) in
+      let state = (owner, listener)
+      owner = -1
+      listener = nil
+      return state
+    }
+    currentListener?.cancel()
+    if currentOwner >= 0 {
+      if currentListener != nil { unlink(endpoint) }
+      Darwin.close(currentOwner)
     }
   }
 }

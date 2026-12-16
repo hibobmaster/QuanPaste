@@ -1,12 +1,12 @@
 import AppKit
 
-enum AutoScrollAccess: Equatable {
+enum AutoScrollAccess: Equatable, Sendable {
   case granted
   case missingAccessibility
   case needsPostEventRelaunch
 }
 
-enum PrivacyPane: String {
+enum PrivacyPane: String, Sendable {
   case screen = "Privacy_ScreenCapture"
   case accessibility = "Privacy_Accessibility"
 
@@ -25,7 +25,7 @@ enum PrivacyPane: String {
     }
   }
 
-  func open() {
+  @MainActor func open() {
     if !NSWorkspace.shared.open(url) {
       alert(
         tr(
@@ -35,7 +35,7 @@ enum PrivacyPane: String {
     }
   }
 
-  func prompt() {
+  @MainActor func prompt() {
     let dialog = NSAlert()
     switch self {
     case .screen:

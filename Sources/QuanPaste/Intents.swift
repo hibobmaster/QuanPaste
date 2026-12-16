@@ -4,23 +4,23 @@ import Quan
 import UniformTypeIdentifiers
 
 struct CaptureIntent: AppIntent {
-  static var title: LocalizedStringResource = "Capture with QuanPaste"
-  static var openAppWhenRun: Bool = true
+  static let title: LocalizedStringResource = "Capture with QuanPaste"
+  static let openAppWhenRun: Bool = true
   func perform() async throws -> some IntentResult & ReturnsValue<IntentFile> {
     let path = try await performQuanAction("capture")
     return .result(value: IntentFile(fileURL: URL(fileURLWithPath: path), type: .png))
   }
 }
 struct ColorIntent: AppIntent {
-  static var title: LocalizedStringResource = "Pick a color with QuanPaste"
-  static var openAppWhenRun: Bool = true
+  static let title: LocalizedStringResource = "Pick a color with QuanPaste"
+  static let openAppWhenRun: Bool = true
   func perform() async throws -> some IntentResult & ReturnsValue<String> {
     .result(value: try await performQuanAction("color"))
   }
 }
 struct PinImageIntent: AppIntent {
-  static var title: LocalizedStringResource = "Pin an image with QuanPaste"
-  static var openAppWhenRun: Bool = true
+  static let title: LocalizedStringResource = "Pin an image with QuanPaste"
+  static let openAppWhenRun: Bool = true
   @Parameter(title: "Image") var input: IntentFile
   func perform() async throws -> some IntentResult & ReturnsValue<IntentFile> {
     let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -31,8 +31,8 @@ struct PinImageIntent: AppIntent {
   }
 }
 struct TextIntent: AppIntent {
-  static var title: LocalizedStringResource = "Recognize text with QuanPaste"
-  static var openAppWhenRun: Bool = true
+  static let title: LocalizedStringResource = "Recognize text with QuanPaste"
+  static let openAppWhenRun: Bool = true
   @Parameter(title: "Image") var input: IntentFile?
   func perform() async throws -> some IntentResult & ReturnsValue<String> {
     guard let input else { return .result(value: try await performQuanAction("ocr")) }
@@ -45,14 +45,12 @@ struct TextIntent: AppIntent {
 
 // Opt into system Stop and timeout notifications on SDKs that support them.
 // The underlying task also observes Swift cancellation on macOS 14 and later.
-#if compiler(>=6.3)
-  @available(macOS 26.4, *)
-  extension CaptureIntent: CancellableIntent {}
-  @available(macOS 26.4, *)
-  extension ColorIntent: CancellableIntent {}
-  @available(macOS 26.4, *)
-  extension TextIntent: CancellableIntent {}
-#endif
+@available(macOS 26.4, *)
+extension CaptureIntent: CancellableIntent {}
+@available(macOS 26.4, *)
+extension ColorIntent: CancellableIntent {}
+@available(macOS 26.4, *)
+extension TextIntent: CancellableIntent {}
 
 // Execute each actual handler with isolated inputs. This tests the return value
 // types and application bridge, independently of the Shortcuts system catalog.

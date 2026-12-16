@@ -231,12 +231,15 @@ final class ScrollTests: XCTestCase {
 
   @MainActor func testSetAutomaticAfterGrantingPermissionStartsAutoWithoutReprompting() throws {
     let screen = try XCTUnwrap(NSScreen.screens.first, "No screen available")
-    var granted = false
+    @MainActor final class PermissionState {
+      var granted = false
+    }
+    let state = PermissionState()
     var promptCount = 0
     let driver = ScrollDriver(
-      available: { _, _ in granted },
+      available: { _, _ in state.granted },
       advance: { _, _, _ in true },
-      accessState: { granted ? .granted : .missingAccessibility },
+      accessState: { state.granted ? .granted : .missingAccessibility },
       promptPermission: { _ in
         promptCount += 1
         return true
@@ -250,7 +253,7 @@ final class ScrollTests: XCTestCase {
     XCTAssertFalse(model.automatic)
     XCTAssertTrue(model.paused)
 
-    granted = true
+    state.granted = true
     model.setAutomatic(true)
     XCTAssertEqual(promptCount, 1)
     XCTAssertTrue(model.automatic)

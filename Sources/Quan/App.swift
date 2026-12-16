@@ -3,9 +3,9 @@ import Carbon
 import ScreenCaptureKit
 import ServiceManagement
 
-let defaults = VerificationScope.current?.preferences ?? UserDefaults.standard
-let app = Agent()
-func alert(_ message: String) {
+nonisolated(unsafe) let defaults = VerificationScope.current?.preferences ?? UserDefaults.standard
+@MainActor let app = Agent()
+@MainActor func alert(_ message: String) {
   let a = NSAlert()
   a.messageText = "QuanPaste"
   a.informativeText = message
@@ -13,7 +13,7 @@ func alert(_ message: String) {
   NSApp.activate(ignoringOtherApps: true)
   a.runModal()
 }
-func item(_ title: String, _ target: AnyObject, _ action: Selector, _ tag: Int = 0) -> NSMenuItem {
+@MainActor func item(_ title: String, _ target: AnyObject, _ action: Selector, _ tag: Int = 0) -> NSMenuItem {
   let i = NSMenuItem(title: title, action: action, keyEquivalent: "")
   i.target = target
   i.tag = tag
@@ -31,7 +31,7 @@ class Panel: NSPanel {
     level = .floating
   }
 }
-class Agent: NSObject {
+@MainActor class Agent: NSObject {
   var channel: LocalChannel?
   var interactive: InteractiveRequest?
   var ocrTask: Task<Void, Never>?
@@ -76,7 +76,8 @@ class Agent: NSObject {
         GetEventParameter(
           e, UInt32(kEventParamDirectObject), UInt32(typeEventHotKeyID), nil,
           MemoryLayout.size(ofValue: id), nil, &id)
-        app.hotkeys.pressed(id.id)
+        let hotKeyID = id.id
+        MainActor.assumeIsolated { app.hotkeys.pressed(hotKeyID) }
         return noErr
       }, 1, &spec, nil, nil)
     hotkeys.start()
@@ -162,17 +163,8 @@ class Agent: NSObject {
     return pin
   }
   func end(preserveRequest: Bool = false) {
-    if Thread.isMainThread {
-      MainActor.assumeIsolated {
-        ToolbarCustomizerPanel.shared.close()
-        StyleColorPanelController.shared.close()
-      }
-    } else {
-      DispatchQueue.main.async {
-        ToolbarCustomizerPanel.shared.close()
-        StyleColorPanelController.shared.close()
-      }
-    }
+    ToolbarCustomizerPanel.shared.close()
+    StyleColorPanelController.shared.close()
     ocrTask?.cancel()
     ocrTask = nil
     if !preserveRequest { complete(CommandReply(error: CommandFailure.cancelled)) }

@@ -1,11 +1,18 @@
-// swift-tools-version: 5.10
+// swift-tools-version: 6.4
 import Foundation
 import PackageDescription
 
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().standardizedFileURL.path
 let webp = root + "/build/webp/libwebp-1.6.0"
 let settings: [SwiftSetting] = [
-  .unsafeFlags(["-Osize"], .when(configuration: .release))
+  .enableUpcomingFeature("NonisolatedNonsendingByDefault"),
+  .enableUpcomingFeature("InferIsolatedConformances"),
+  .enableUpcomingFeature("MemberImportVisibility"),
+  .enableUpcomingFeature("ExistentialAny"),
+  .enableUpcomingFeature("InternalImportsByDefault"),
+  .enableUpcomingFeature("ImmutableWeakCaptures"),
+  .treatAllWarnings(as: .error),
+  .unsafeFlags(["-Osize"], .when(configuration: .release)),
 ]
 let links: [LinkerSetting] = [
   .unsafeFlags([

@@ -1,7 +1,8 @@
 import AppKit
+public import Foundation
 
-struct CommandRequest: Codable, Equatable {
-  enum Verb: String, Codable { case capture, pin, color, ocr, history, settings }
+struct CommandRequest: Codable, Equatable, Sendable {
+  enum Verb: String, Codable, Sendable { case capture, pin, color, ocr, history, settings }
   let verb: Verb
   var file: URL?
   var output: URL?
@@ -52,7 +53,7 @@ struct CommandRequest: Codable, Equatable {
     return req
   }
 }
-enum CommandFailure: Int32, Error, LocalizedError {
+enum CommandFailure: Int32, Error, LocalizedError, Sendable {
   case failed = 1
   case usage = 2
   case cancelled = 3
@@ -68,20 +69,20 @@ enum CommandFailure: Int32, Error, LocalizedError {
     }
   }
 }
-struct CommandReply: Codable {
+struct CommandReply: Codable, Sendable {
   let code: Int32
   let value: String
   init(_ value: String) {
     self.value = value
     code = 0
   }
-  init(error: Error) {
+  init(error: any Error) {
     code = (error as? CommandFailure)?.rawValue ?? CommandFailure.failed.rawValue
     value = error.localizedDescription
   }
 }
 
-final class InteractiveRequest {
+@MainActor final class InteractiveRequest {
   let request: CommandRequest
   let completion: (CommandReply) -> Void
   init(_ request: CommandRequest, completion: @escaping (CommandReply) -> Void) {
@@ -266,7 +267,7 @@ public func runCommandLine(_ arguments: [String]) async -> Int32 {
         config.activates = false
         config.createsNewApplicationInstance = true
         try await withCheckedThrowingContinuation {
-          (continuation: CheckedContinuation<Void, Error>) in
+          (continuation: CheckedContinuation<Void, any Error>) in
           NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config) {
             _, error in
             if let error { continuation.resume(throwing: error) } else { continuation.resume() }

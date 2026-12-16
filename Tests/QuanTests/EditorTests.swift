@@ -166,8 +166,12 @@ final class EditorTests: XCTestCase {
     }
   }
 }
-func onMain(_ work: () -> Void) {
-  if Thread.isMainThread { work() } else { DispatchQueue.main.sync(execute: work) }
+func onMain(_ work: @MainActor @Sendable () -> Void) {
+  if Thread.isMainThread {
+    MainActor.assumeIsolated(work)
+  } else {
+    DispatchQueue.main.sync { MainActor.assumeIsolated(work) }
+  }
 }
 
 extension EditorTests {

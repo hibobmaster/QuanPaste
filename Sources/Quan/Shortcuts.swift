@@ -1,7 +1,8 @@
 import Carbon
+import Combine
 import SwiftUI
 
-struct Shortcut {
+struct Shortcut: Sendable {
   static let names =
     Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789").map(String.init) + (1...12).map { "F\($0)" }
   static let codes: [UInt32] = [
@@ -26,7 +27,7 @@ struct Shortcut {
   }
 }
 
-final class HotKeyManager: ObservableObject {
+@MainActor final class HotKeyManager: ObservableObject {
   @Published var values = ActionRegistry.baseline
   @Published var errors = [Int: String]()
   var recording: ((String) -> Void)?
@@ -36,7 +37,7 @@ final class HotKeyManager: ObservableObject {
   var count: Int { active.count }
   var register: ((String, UInt32) -> Bool)?
   var unregister: ((UInt32) -> Void)?
-  private var activation: NSObjectProtocol?
+  private var activation: (any NSObjectProtocol)?
   private var suspended = false
   @Published private(set) var recipes = [CaptureRecipe]()
   @Published private(set) var rules = [String: [String]]()
@@ -105,7 +106,9 @@ final class HotKeyManager: ObservableObject {
     ActionRegistry.save(values, defaults)
     activation = NSWorkspace.shared.notificationCenter.addObserver(
       forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
-    ) { [weak self] _ in self?.checkFrontmost() }
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.checkFrontmost() }
+    }
     checkFrontmost()
   }
   func checkFrontmost(_ front: ShortcutTarget = .current) {

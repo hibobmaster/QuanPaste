@@ -4,7 +4,7 @@ import XCTest
 @testable import Quan
 
 final class InteractionTests: XCTestCase {
-  func testRecordingAndRollback() {
+  @MainActor func testRecordingAndRollback() {
     XCTAssertEqual(Shortcut.recorded(0, .option), "A")
     XCTAssertNil(Shortcut.recorded(0, .shift))
     XCTAssertEqual(Shortcut.recorded(18, [.command, .shift]), "SHIFT+CMD+1")
