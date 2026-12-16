@@ -303,7 +303,7 @@ private struct RedactionRuleCell: View {
   }
 }
 
-private struct PrimaryAccentButton: View {
+struct PrimaryAccentButton: View {
   let title: String
   let action: () -> Void
   @State private var hovered = false
@@ -326,7 +326,7 @@ private struct PrimaryAccentButton: View {
   }
 }
 
-private struct QuietCapsuleButton: View {
+struct QuietCapsuleButton: View {
   let title: String
   let action: () -> Void
   @Environment(\.colorScheme) private var colorScheme

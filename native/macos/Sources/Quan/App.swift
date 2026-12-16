@@ -162,6 +162,11 @@ class Agent: NSObject {
     return pin
   }
   func end(preserveRequest: Bool = false) {
+    if Thread.isMainThread {
+      MainActor.assumeIsolated { ToolbarCustomizerPanel.shared.close() }
+    } else {
+      DispatchQueue.main.async { ToolbarCustomizerPanel.shared.close() }
+    }
     ocrTask?.cancel()
     ocrTask = nil
     if !preserveRequest { complete(CommandReply(error: CommandFailure.cancelled)) }

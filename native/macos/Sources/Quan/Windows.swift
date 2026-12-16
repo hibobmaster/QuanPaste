@@ -132,12 +132,14 @@ struct Preferences: View {
   @State var integrations = false
   @State var showLicense = false
   @State var showRedactionRules = false
+  @State var customizeToolbar = false
   @State var section = 0
   @State var screen = CGPreflightScreenCaptureAccess()
   @State var access = AXIsProcessTrusted()
   @State var posting = CGPreflightPostEventAccess()
   @State var login = SMAppService.mainApp.status
   @State var redactionCount = SensitiveCategory.enabled().count
+  @State var toolbarPinnedCount = ToolbarConfig.load().pinned.count
   var titles: [String] {
     [
       tr("通用", "一般", "General"),
@@ -225,6 +227,12 @@ struct Preferences: View {
       NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
     ) { _ in
       redactionCount = SensitiveCategory.enabled().count
+      toolbarPinnedCount = ToolbarConfig.load().pinned.count
+    }
+    .onReceive(
+      NotificationCenter.default.publisher(for: .captureToolbarDidChange)
+    ) { _ in
+      toolbarPinnedCount = ToolbarConfig.load().pinned.count
     }
     .onReceive(
       NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
@@ -234,6 +242,7 @@ struct Preferences: View {
       posting = CGPreflightPostEventAccess()
       login = SMAppService.mainApp.status
       redactionCount = SensitiveCategory.enabled().count
+      toolbarPinnedCount = ToolbarConfig.load().pinned.count
     }
   }
   private var general: some View {
@@ -291,6 +300,25 @@ struct Preferences: View {
       SettingsControl(tr("剪贴板、外部应用与菜单栏", "剪貼簿、外部 App 與選單列", "Clipboard, external app and menu bar")) {
         Button(tr("配置…", "設定…", "Configure…")) { integrations = true }
           .sheet(isPresented: $integrations) { IntegrationSettings() }
+      }
+      Divider()
+      SettingsControl(tr("截图工具栏", "截圖工具列", "Capture toolbar")) {
+        HStack(spacing: 10) {
+          Text(
+            tr(
+              "\(toolbarPinnedCount) 项常驻", "\(toolbarPinnedCount) 項常駐",
+              "\(toolbarPinnedCount) pinned"
+            )
+          )
+          .font(.system(size: 12))
+          .foregroundStyle(.secondary)
+          Button(tr("自定义…", "自訂…", "Customize…")) { customizeToolbar = true }
+            .sheet(isPresented: $customizeToolbar) {
+              ToolbarSettingsSheet(prefs: defaults) { saved in
+                toolbarPinnedCount = saved.pinned.count
+              }
+            }
+        }
       }
       if login == .requiresApproval {
         Divider()

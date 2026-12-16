@@ -107,21 +107,42 @@ final class CaptureInteractionTests: XCTestCase {
   func testToolbarMappings() {
     onMain {
       let e = editor()
+      e.toolbarConfig = .default
       XCTAssertTrue(e.toolbarIndices.contains(-1))
-      for (slot, index) in e.toolbarIndices.enumerated() {
-        let p = CGPoint(x: e.bar.minX + (CGFloat(slot) + 0.5) * e.cellWidth, y: e.bar.midY)
-        XCTAssertEqual(e.button(at: p), index)
+      XCTAssertEqual(e.toolbarIndices.count, ToolbarConfig.defaultPinnedIDs.count + 1)
+      let copyIdx = CaptureTool.indexByID["copy"]!
+      let cancelIdx = CaptureTool.indexByID["cancel"]!
+      XCTAssertEqual(Array(e.toolbarIndices.suffix(2)), [copyIdx, cancelIdx])
+      for index in e.toolbarIndices {
+        let rect = e.slotRect(for: index)!
+        XCTAssertEqual(e.button(at: CGPoint(x: rect.midX, y: rect.midY)), index)
       }
+
+      // Narrow width overflows left sections into ••• while preserving copy and cancel.
+      e.setFrameSize(NSSize(width: 320, height: 800))
+      XCTAssertTrue(e.toolbarIndices.contains(-1))
+      XCTAssertLessThan(e.toolbarIndices.count, ToolbarConfig.defaultPinnedIDs.count + 1)
+      XCTAssertEqual(Array(e.toolbarIndices.suffix(2)), [copyIdx, cancelIdx])
+
+      // Wide frame with all tools pinned hides ••• and maps every tool slot.
       e.setFrameSize(NSSize(width: 1280, height: 800))
-      XCTAssertEqual(e.toolbarIndices, Array(CaptureTool.all.indices))
+      e.toolbarConfig = .allPinned
+      XCTAssertFalse(e.toolbarIndices.contains(-1))
+      XCTAssertEqual(e.toolbarIndices.count, CaptureTool.all.count)
+      XCTAssertEqual(Set(e.toolbarIndices), Set(CaptureTool.all.indices))
       XCTAssertEqual(Set(CaptureTool.all.compactMap(\.tool)), Set(AnnotationTool.allCases))
+      for index in e.toolbarIndices {
+        let rect = e.slotRect(for: index)!
+        XCTAssertEqual(e.button(at: CGPoint(x: rect.midX, y: rect.midY)), index)
+      }
+
+      // Reset to default and verify all 29 shortcuts work (both pinned and folded).
+      e.toolbarConfig = .default
       for (i, item) in CaptureTool.all.enumerated() {
         XCTAssertNotNil(
           NSImage(systemSymbolName: item.icon, accessibilityDescription: nil), item.icon)
         XCTAssertTrue(item.hint.contains(item.key))
         XCTAssertEqual(CaptureTool.index(item.code, item.flags), i)
-        let point = CGPoint(x: e.bar.minX + (CGFloat(i) + 0.5) * e.cellWidth, y: e.bar.midY)
-        XCTAssertEqual(e.button(at: point), i)
         if let tool = item.tool {
           e.keyDown(with: self.key(item.code))
           XCTAssertEqual(e.tool, tool)

@@ -32,6 +32,10 @@ class Editor: NSView {
   }
   var lensOptions = LensOptions()
   var palette = StylePalette()
+  var toolbarPrefs: UserDefaults = defaults {
+    didSet { toolbarConfig = ToolbarConfig.load(from: toolbarPrefs) }
+  }
+  var toolbarConfig: ToolbarConfig = ToolbarConfig.load()
   weak var sourcePin: Pin?
   var sourceID: String?
   var maskTask: Task<Void, Never>?
@@ -158,9 +162,12 @@ class Editor: NSView {
     }
   }
   required init?(coder: NSCoder) { fatalError() }
+  deinit { NotificationCenter.default.removeObserver(self) }
   override func viewDidMoveToWindow() {
     NotificationCenter.default.removeObserver(
       self, name: NSWindow.didResignKeyNotification, object: nil)
+    NotificationCenter.default.removeObserver(
+      self, name: .captureToolbarDidChange, object: nil)
     guard let window else {
       axWork?.cancel()
       axWork = nil
@@ -170,6 +177,8 @@ class Editor: NSView {
     NotificationCenter.default.addObserver(
       self, selector: #selector(stopRefresh), name: NSWindow.didResignKeyNotification,
       object: window)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(reloadToolbarConfig), name: .captureToolbarDidChange, object: nil)
     window.makeFirstResponder(self)
   }
   override func keyUp(with e: NSEvent) {
@@ -302,12 +311,19 @@ class Editor: NSView {
   var hover: CGRect { hoverChoice.rect }
   var bar: CGRect {
     let r = selection ?? hover
-    let width = min(CGFloat(CaptureTool.all.count) * 34, bounds.width)
+    let width = min(toolbarLayout.totalWidth, bounds.width)
     if canvas != nil { return CGRect(x: bounds.midX - width / 2, y: 50, width: width, height: 38) }
     return CGRect(
       x: max(0, min(bounds.width - width, r.maxX / scale - width)),
       y: r.minY / scale > 48 ? r.minY / scale - 44 : min(bounds.height - 40, r.maxY / scale + 6),
       width: width, height: 38)
+  }
+  override func rightMouseDown(with e: NSEvent) {
+    if barVisible, bar.contains(e.locationInWindow) {
+      toolbarContextMenu().popUp(positioning: nil, at: e.locationInWindow, in: self)
+      return
+    }
+    super.rightMouseDown(with: e)
   }
   override func mouseExited(with e: NSEvent) {
     pointerInside = false

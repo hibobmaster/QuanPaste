@@ -74,6 +74,10 @@ final class VisualTests: XCTestCase {
         "redaction-rules",
         AnyView(RedactionRulesSheet(initialSelection: SensitiveCategory.defaultEnabledSet))
       ),
+      (
+        "toolbar-settings",
+        AnyView(ToolbarSettingsSheet(prefs: defaults, initialConfig: .default))
+      ),
     ] {
       for dark in [false, true] {
         let host = NSHostingView(
