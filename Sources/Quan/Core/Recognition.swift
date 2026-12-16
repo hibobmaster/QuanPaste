@@ -114,10 +114,12 @@ package actor RecognitionService {
           throw CocoaError(.fileReadCorruptFile)
         }
         // Small strips of mixed Chinese and Latin text benefit from a larger
-        // raster. The aspect ratio stays fixed, so Vision's normalized boxes
+        // raster. For redaction, keep the native pixels: interpolation can
+        // change punctuation such as @ into letters and prevent a match.
+        // The aspect ratio stays fixed, so Vision's normalized boxes
         // still map directly to the original tile. Keep the longest edge <= 3072.
         let tile: CGImage
-        if min(cut.width, cut.height) < 360, max(cut.width, cut.height) <= 1536,
+        if !locations, min(cut.width, cut.height) < 360, max(cut.width, cut.height) <= 1536,
           let ctx = RenderPipeline.bitmap(2 * cut.width, 2 * cut.height)
         {
           ctx.interpolationQuality = .high
