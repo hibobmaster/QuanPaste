@@ -119,6 +119,7 @@ struct Preferences: View {
   static let width: CGFloat = 540
   var fit: (CGFloat) -> Void
   var store: Store = .shared
+  var aboutInfo: AboutMetadata = AboutMetadata()
   @AppStorage("restorePins") var restorePins = false
   @AppStorage("theme") var theme = "Auto"
   @AppStorage(AppLanguage.preferenceKey) var language = AppLanguage.system.rawValue
@@ -130,7 +131,7 @@ struct Preferences: View {
   @State var hoveredTab: Int?
   @State var folderHovered = false
   @State var integrations = false
-  @State var showLicense = false
+  @State var activeAboutDocument: AboutDocument?
   @State var showRedactionRules = false
   @State var customizeToolbar = false
   @State var section = 0
@@ -514,31 +515,262 @@ struct Preferences: View {
   }
 
   private var about: some View {
-    let version =
-      Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0"
-    let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "10"
-    return VStack(spacing: 6) {
-      Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 72, height: 72)
-        .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
-      Text("QuanPaste").font(.title.bold())
-      Text(
-        tr("版本 ", "版本 ", "Version ") + version + " (Build " + build + ") · "
-          + tr("MIT 许可", "MIT 授權條款", "MIT License")
-      )
-      .foregroundStyle(.secondary)
-      if let url = Bundle.main.url(forResource: "LICENSE", withExtension: nil),
-        let license = try? String(contentsOf: url, encoding: .utf8)
-      {
-        Button(tr("查看许可", "檢視授權條款", "View License")) { showLicense = true }
-          .padding(.top, 8)
-          .sheet(isPresented: $showLicense) {
-            VStack(alignment: .trailing, spacing: 16) {
-              ScrollView { Text(license).textSelection(.enabled) }
-              Button(tr("完成", "完成", "Done")) { showLicense = false }.keyboardShortcut(.defaultAction)
-            }.padding(20).frame(width: 480, height: 400)
-          }
+    VStack(spacing: 14) {
+      VStack(spacing: 6) {
+        Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 72, height: 72)
+          .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
+        Text("QuanPaste").font(.title.bold())
+        Text(aboutInfo.versionSummary)
+          .font(.system(size: 12.5))
+          .foregroundStyle(.secondary)
       }
+
+      VStack(spacing: 0) {
+        AboutActionRow(
+          title: tr("项目仓库", "專案倉庫", "Repository"),
+          subtitle: "github.com/hibobmaster/QuanPaste",
+          buttonTitle: tr("打开", "打開", "Open"),
+          externalLink: true
+        ) {
+          NSWorkspace.shared.open(AboutMetadata.repositoryURL)
+        }
+        Divider()
+        AboutActionRow(
+          title: tr("问题反馈", "問題回報", "Report an Issue"),
+          subtitle: "GitHub Issues",
+          buttonTitle: tr("打开", "打開", "Open"),
+          externalLink: true
+        ) {
+          NSWorkspace.shared.open(AboutMetadata.issuesURL)
+        }
+        if aboutInfo.licenseText != nil {
+          Divider()
+          AboutActionRow(
+            title: tr("软件许可", "軟體授權條款", "License"),
+            subtitle: "MIT License",
+            buttonTitle: tr("查看许可", "檢視授權條款", "View License")
+          ) {
+            activeAboutDocument = .license
+          }
+        }
+        if aboutInfo.webpLicenseText != nil {
+          Divider()
+          AboutActionRow(
+            title: tr("第三方许可", "第三方授權條款", "Third-Party Notices"),
+            subtitle: "libwebp · BSD-3-Clause",
+            buttonTitle: tr("查看声明", "檢視聲明", "View Notices")
+          ) {
+            activeAboutDocument = .thirdParty
+          }
+        }
+      }
+      .settingsCard(padding: 16)
     }
+    .sheet(item: $activeAboutDocument) { document in
+      AboutDocumentSheet(
+        document: document,
+        licenseText: aboutInfo.licenseText,
+        webpLicenseText: aboutInfo.webpLicenseText
+      )
+    }
+  }
+}
+
+struct AboutMetadata: Equatable {
+  static let repositoryURL = URL(string: "https://github.com/hibobmaster/QuanPaste")!
+  static let issuesURL = URL(string: "https://github.com/hibobmaster/QuanPaste/issues")!
+  static let libwebpURL = URL(string: "https://chromium.googlesource.com/webm/libwebp")!
+  static let fallbackVersion = "dev"
+  static let fallbackBuild = "unknown"
+
+  let version: String
+  let build: String
+  let licenseText: String?
+  let webpLicenseText: String?
+
+  init(bundle: Bundle = .main) {
+    let license = bundle.url(forResource: "LICENSE", withExtension: nil).flatMap {
+      try? String(contentsOf: $0, encoding: .utf8)
+    }
+    let webp = bundle.url(forResource: "WebP-LICENSE", withExtension: nil).flatMap {
+      try? String(contentsOf: $0, encoding: .utf8)
+    }
+    self.init(
+      infoDictionary: bundle.infoDictionary,
+      licenseText: license,
+      webpLicenseText: webp
+    )
+  }
+
+  init(
+    infoDictionary: [String: Any]?,
+    licenseText: String? = nil,
+    webpLicenseText: String? = nil
+  ) {
+    self.version = Self.normalizedInfoValue(
+      infoDictionary?["CFBundleShortVersionString"],
+      fallback: Self.fallbackVersion
+    )
+    self.build = Self.normalizedInfoValue(
+      infoDictionary?["CFBundleVersion"],
+      fallback: Self.fallbackBuild
+    )
+    self.licenseText = licenseText
+    self.webpLicenseText = webpLicenseText
+  }
+
+  var versionSummary: String {
+    tr("版本 ", "版本 ", "Version ") + version + " (Build " + build + ") · "
+      + tr("MIT 许可", "MIT 授權條款", "MIT License")
+  }
+
+  private static func normalizedInfoValue(_ raw: Any?, fallback: String) -> String {
+    guard let value = (raw as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+      !value.isEmpty
+    else {
+      return fallback
+    }
+    return value
+  }
+}
+
+enum AboutDocument: String, Identifiable {
+  case license
+  case thirdParty
+
+  var id: String { rawValue }
+}
+
+private struct AboutActionRow: View {
+  let title: String
+  let subtitle: String
+  let buttonTitle: String
+  var externalLink = false
+  let action: () -> Void
+
+  var body: some View {
+    HStack(alignment: .center, spacing: 0) {
+      VStack(alignment: .leading, spacing: 2) {
+        Text(title)
+          .font(.system(size: 13, weight: .semibold))
+          .foregroundStyle(.primary)
+        Text(subtitle)
+          .font(.system(size: 11.5))
+          .foregroundStyle(.secondary)
+          .lineLimit(1)
+      }
+      Spacer(minLength: 16)
+      SecondaryBorderedButton(
+        title: buttonTitle,
+        trailingSymbol: externalLink ? "arrow.up.right" : nil,
+        action: action
+      )
+      .fixedSize()
+    }
+    .padding(.vertical, 9)
+  }
+}
+
+struct AboutDocumentSheet: View {
+  let document: AboutDocument
+  let licenseText: String?
+  let webpLicenseText: String?
+  @Environment(\.dismiss) private var dismiss
+
+  private var title: String {
+    switch document {
+    case .license:
+      return tr("QuanPaste 许可", "QuanPaste 授權條款", "QuanPaste License")
+    case .thirdParty:
+      return tr("第三方开源许可", "第三方開源授權條款", "Third-Party Notices")
+    }
+  }
+
+  private var subtitle: String {
+    switch document {
+    case .license:
+      return "MIT License"
+    case .thirdParty:
+      return tr(
+        "QuanPaste 使用以下开源组件",
+        "QuanPaste 使用以下開源元件",
+        "QuanPaste includes the following open-source software"
+      )
+    }
+  }
+
+  var body: some View {
+    VStack(spacing: 0) {
+      VStack(alignment: .leading, spacing: 3) {
+        Text(title)
+          .font(.system(size: 15.5, weight: .bold))
+          .foregroundStyle(.primary)
+        Text(subtitle)
+          .font(.system(size: 12))
+          .foregroundStyle(.secondary)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.horizontal, 18)
+      .padding(.top, 16)
+      .padding(.bottom, 12)
+
+      Divider()
+
+      ScrollView {
+        VStack(alignment: .leading, spacing: 12) {
+          switch document {
+          case .license:
+            Text(licenseText ?? "")
+              .font(.system(size: 12, design: .monospaced))
+              .textSelection(.enabled)
+              .frame(maxWidth: .infinity, alignment: .leading)
+          case .thirdParty:
+            VStack(alignment: .leading, spacing: 6) {
+              HStack(spacing: 8) {
+                Text("libwebp")
+                  .font(.system(size: 13.5, weight: .semibold))
+                Text("BSD-3-Clause")
+                  .font(.system(size: 11, weight: .medium))
+                  .foregroundStyle(.secondary)
+                  .padding(.horizontal, 7)
+                  .padding(.vertical, 2)
+                  .background(Color.primary.opacity(0.06), in: Capsule())
+              }
+              Button {
+                NSWorkspace.shared.open(AboutMetadata.libwebpURL)
+              } label: {
+                HStack(spacing: 3) {
+                  Text("chromium.googlesource.com/webm/libwebp")
+                  Image(systemName: "arrow.up.right")
+                    .font(.system(size: 10, weight: .medium))
+                }
+                .font(.system(size: 11.5))
+                .foregroundStyle(Color.accentColor)
+              }
+              .buttonStyle(.plain)
+            }
+            Divider()
+            Text(webpLicenseText ?? "")
+              .font(.system(size: 12, design: .monospaced))
+              .textSelection(.enabled)
+              .frame(maxWidth: .infinity, alignment: .leading)
+          }
+        }
+        .padding(18)
+      }
+
+      Divider()
+
+      HStack {
+        Spacer()
+        Button(tr("完成", "完成", "Done")) { dismiss() }
+          .keyboardShortcut(.defaultAction)
+      }
+      .padding(.horizontal, 18)
+      .padding(.vertical, 12)
+    }
+    .frame(width: 500, height: 420)
+    .background(Color(nsColor: .windowBackgroundColor))
   }
 }
 
@@ -637,6 +869,7 @@ struct PermissionActionButton: View {
 
 struct SecondaryBorderedButton: View {
   let title: String
+  var trailingSymbol: String? = nil
   let action: () -> Void
   @Environment(\.colorScheme) private var colorScheme
   @State private var hovered = false
@@ -654,11 +887,17 @@ struct SecondaryBorderedButton: View {
 
   var body: some View {
     Button(action: action) {
-      Text(title)
-        .font(.system(size: 12.5))
-        .foregroundStyle(.primary)
-        .padding(.vertical, 5)
-        .padding(.horizontal, 12)
+      HStack(spacing: 4) {
+        Text(title)
+        if let trailingSymbol {
+          Image(systemName: trailingSymbol)
+            .font(.system(size: 10, weight: .medium))
+        }
+      }
+      .font(.system(size: 12.5))
+      .foregroundStyle(.primary)
+      .padding(.vertical, 5)
+      .padding(.horizontal, 12)
         .background(fill, in: RoundedRectangle(cornerRadius: 7))
         .overlay(
           RoundedRectangle(cornerRadius: 7).strokeBorder(border, lineWidth: 1)

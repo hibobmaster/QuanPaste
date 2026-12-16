@@ -19,7 +19,7 @@ app="$dest/QuanPaste.app"
 mkdir -p "$app/Contents/"{MacOS,Resources}
 cp "$bin/QuanPaste" "$app/Contents/MacOS/"
 strip -x "$app/Contents/MacOS/QuanPaste"
-cp build/libs/WebP-LICENSE LICENSE "$app/Contents/Resources/"
+cp build/libs/WebP-LICENSE LICENSE THIRD_PARTY_NOTICES.md "$app/Contents/Resources/"
 cat >"$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>

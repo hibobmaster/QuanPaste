@@ -168,4 +168,100 @@ final class SettingsTests: XCTestCase {
       window.contentView = nil
     }
   }
+
+  func testAboutMetadataFallbackAndBundleLoading() throws {
+    let missing = AboutMetadata(infoDictionary: nil)
+    XCTAssertEqual(missing.version, "dev")
+    XCTAssertEqual(missing.build, "unknown")
+    XCTAssertNotEqual(missing.version, "1.0.0")
+    XCTAssertNotEqual(missing.build, "10")
+    XCTAssertTrue(missing.versionSummary.contains("dev (Build unknown)"))
+
+    let empty = AboutMetadata(infoDictionary: [
+      "CFBundleShortVersionString": "   \n",
+      "CFBundleVersion": "",
+    ])
+    XCTAssertEqual(empty.version, "dev")
+    XCTAssertEqual(empty.build, "unknown")
+
+    let custom = AboutMetadata(infoDictionary: [
+      "CFBundleShortVersionString": " 2.3.4 ",
+      "CFBundleVersion": "42",
+    ])
+    XCTAssertEqual(custom.version, "2.3.4")
+    XCTAssertEqual(custom.build, "42")
+    XCTAssertTrue(custom.versionSummary.contains("2.3.4 (Build 42)"))
+
+    XCTAssertEqual(
+      AboutMetadata.repositoryURL.absoluteString,
+      "https://github.com/hibobmaster/QuanPaste"
+    )
+    XCTAssertEqual(
+      AboutMetadata.issuesURL.absoluteString,
+      "https://github.com/hibobmaster/QuanPaste/issues"
+    )
+
+    let bundleURL = FileManager.default.temporaryDirectory
+      .appendingPathComponent("AboutTest-\(UUID().uuidString).bundle", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: bundleURL) }
+    let contentsURL = bundleURL.appendingPathComponent("Contents", isDirectory: true)
+    let resourcesURL = contentsURL.appendingPathComponent("Resources", isDirectory: true)
+    try FileManager.default.createDirectory(at: resourcesURL, withIntermediateDirectories: true)
+
+    let plist: [String: Any] = [
+      "CFBundleIdentifier": "com.bobmaster.quanpaste.test",
+      "CFBundlePackageType": "BNDL",
+      "CFBundleShortVersionString": "1.2.3",
+      "CFBundleVersion": "99",
+    ]
+    let plistData = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+    try plistData.write(to: contentsURL.appendingPathComponent("Info.plist"))
+    try "MIT Test License".write(
+      to: resourcesURL.appendingPathComponent("LICENSE"), atomically: true, encoding: .utf8)
+    try "BSD-3-Clause WebP Test License".write(
+      to: resourcesURL.appendingPathComponent("WebP-LICENSE"), atomically: true, encoding: .utf8)
+
+    let testBundle = try XCTUnwrap(Bundle(url: bundleURL))
+    let loaded = AboutMetadata(bundle: testBundle)
+    XCTAssertEqual(loaded.version, "1.2.3")
+    XCTAssertEqual(loaded.build, "99")
+    XCTAssertEqual(loaded.licenseText, "MIT Test License")
+    XCTAssertEqual(loaded.webpLicenseText, "BSD-3-Clause WebP Test License")
+  }
+
+  @MainActor func testAboutTabWithNoticesLayout() async throws {
+    _ = NSApplication.shared
+    let window = NSWindow(
+      contentRect: NSRect(x: 40, y: 250, width: Preferences.width, height: 200),
+      styleMask: [.titled, .closable], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+
+    let metadata = AboutMetadata(
+      infoDictionary: ["CFBundleShortVersionString": "1.0.0", "CFBundleVersion": "10"],
+      licenseText: "MIT License",
+      webpLicenseText: "Copyright (c) 2010, Google Inc. All rights reserved."
+    )
+    for dark in [false, true] {
+      window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+      let view = Preferences(
+        fit: { [weak window] in window?.fitPreferences($0) },
+        aboutInfo: metadata,
+        section: 5
+      )
+      let host = NSHostingView(rootView: view.defaultAppStorage(defaults))
+      let initial = host.intrinsicContentSize.height
+      host.sizingOptions = []
+      window.contentView = host
+      window.fitPreferences(initial)
+      window.orderBack(nil)
+      try await Task.sleep(for: .milliseconds(120))
+      host.layoutSubtreeIfNeeded()
+      XCTAssertEqual(host.bounds.width, Preferences.width)
+      XCTAssertGreaterThan(host.bounds.height, 200)
+      XCTAssertLessThan(host.bounds.height, 550)
+      try checkViewSnapshot(host, "about-notices-" + (dark ? "dark" : "light"))
+      window.contentView = nil
+    }
+  }
 }

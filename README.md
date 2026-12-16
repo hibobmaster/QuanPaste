@@ -4,7 +4,7 @@
 
 QuanPaste 是一款常驻菜单栏的 macOS 原生截图与贴图工具，支持选区/圆角窗口截图、纵向滚动长截图、富文本与图形标注、桌面贴图、离线敏感信息遮挡、本地 OCR 与条码识别，以及历史截图全文搜索。全程离线运行，无需账号、遥测或云端服务。
 
-[更新日志](CHANGELOG.md)
+[更新日志](CHANGELOG.md) · [第三方许可](THIRD_PARTY_NOTICES.md) · [问题反馈](https://github.com/hibobmaster/QuanPaste/issues)
 
 ## 核心功能
 
@@ -83,3 +83,8 @@ bash packaging/macos/webp.sh
 swift test --package-path native/macos
 bash packaging/macos/build.sh local
 ```
+
+## 许可与致谢
+
+- QuanPaste 基于 [MIT License](LICENSE) 开源，源代码与发布说明见 [GitHub 仓库](https://github.com/hibobmaster/QuanPaste)，欢迎在 [Issue 反馈](https://github.com/hibobmaster/QuanPaste/issues) 提交问题或建议。
+- WebP 图片编解码使用静态链接的 [libwebp](https://chromium.googlesource.com/webm/libwebp)（BSD-3-Clause），完整第三方许可声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

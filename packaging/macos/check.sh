@@ -13,6 +13,9 @@ for path in "$@"; do
     [[ $(plutil -extract CFBundleVersion raw "$info") == "$QUANPASTE_BUILD" ]]
     [[ $(plutil -extract LSMinimumSystemVersion raw "$info") == 14.0 ]]
     [[ $(plutil -extract CFBundleIdentifier raw "$info") == com.bobmaster.quanpaste ]]
+    for notice in LICENSE WebP-LICENSE THIRD_PARTY_NOTICES.md; do
+      test -s "$path/Contents/Resources/$notice"
+    done
     for intent in CaptureIntent ColorIntent PinImageIntent TextIntent; do
       grep -q "$intent" "$path/Contents/Resources/Metadata.appintents/extract.actionsdata"
     done

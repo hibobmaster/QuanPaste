@@ -78,6 +78,15 @@ final class VisualTests: XCTestCase {
         "toolbar-settings",
         AnyView(ToolbarSettingsSheet(prefs: defaults, initialConfig: .default))
       ),
+      (
+        "third-party-notices",
+        AnyView(
+          AboutDocumentSheet(
+            document: .thirdParty,
+            licenseText: "MIT",
+            webpLicenseText: "Copyright (c) 2010, Google Inc."
+          ))
+      ),
     ] {
       for dark in [false, true] {
         let host = NSHostingView(
