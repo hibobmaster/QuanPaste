@@ -53,7 +53,7 @@ class Editor: NSView {
   var nextNumber = 1
   var lasso: Lasso?
   var erasing = false
-  var draggingColor: Int?
+  var colorPopover: NSPopover?
   var highlighted: Int?
   private var pressedButton: Int?
   var showHint = false
@@ -171,6 +171,7 @@ class Editor: NSView {
     guard let window else {
       axWork?.cancel()
       axWork = nil
+      closeColorPicker()
       stopRefresh()
       return
     }
@@ -363,6 +364,7 @@ class Editor: NSView {
     }
     if let r = selection {
       if pressStyle(at: e.locationInWindow) { return }
+      closeColorPicker()
       if let i = button(at: e.locationInWindow) {
         if i == -1 || CaptureTool.all[i].action == .region {
           performTool(i)
@@ -511,7 +513,6 @@ class Editor: NSView {
       hoverButton(button(at: e.locationInWindow))
       return
     }
-    if draggingColor != nil { return }
     guard !app.busy, maskTask == nil else { return }
     cursor = point(e)
     let dx = cursor.x - start.x
@@ -594,10 +595,6 @@ class Editor: NSView {
     }
     erasing = false
     if draft?.tool == .polyline { return }
-    if draggingColor != nil {
-      finishColorDrag(at: e.locationInWindow)
-      return
-    }
     if initial != nil {
       if selection?.isEmpty != false { selection = hover }
       lockedAnchor = nil
@@ -667,12 +664,15 @@ class Editor: NSView {
       // Only a gesture in this editor should suppress an isolated Shift tap.
       shiftAlone =
         mods == .shift && initial == nil && moving == nil && draft == nil && !erasing
-        && draggingColor == nil
     } else {
       shiftAlone = false
     }
   }
   override func keyDown(with e: NSEvent) {
+    if e.keyCode == 53 && colorPopover?.isShown == true {
+      closeColorPicker()
+      return
+    }
     if e.keyCode == 53 && refreshTask != nil {
       stopRefresh()
       return

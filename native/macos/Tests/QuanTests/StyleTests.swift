@@ -39,4 +39,77 @@ final class StyleTests: XCTestCase {
       XCTAssertEqual(color.greenComponent, 1, accuracy: 0.01)
     }
   }
+
+  @MainActor func testSingleColorPickerButtonReplacesDefaultSwatches() throws {
+    _ = NSApplication.shared
+    let suite = UUID().uuidString
+    let prefs = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { prefs.removePersistentDomain(forName: suite) }
+
+    let bitmap = try XCTUnwrap(RenderPipeline.bitmap(800, 400)?.makeImage())
+    let editor = Editor(bitmap, CGRect(x: 0, y: 0, width: 800, height: 400), false)
+    editor.palette = StylePalette(prefs)
+    editor.selection = CGRect(x: 40, y: 40, width: 600, height: 280)
+
+    let coloredTools: [AnnotationTool] = [
+      .rectangle, .ellipse, .rounded, .arrow, .line, .brush, .polyline, .highlighter, .text, .number,
+    ]
+    for tool in coloredTools {
+      editor.tool = tool
+      let cells = editor.styleCells()
+      let colorCells = cells.filter { $0.rgb != nil }
+      XCTAssertEqual(colorCells.count, 1, tool.rawValue)
+      XCTAssertEqual(colorCells.first?.rgb, editor.style.rgb, tool.rawValue)
+      XCTAssertFalse(cells.contains { $0.title == "+" }, tool.rawValue)
+    }
+
+    editor.tool = .rectangle
+    let rep = NSBitmapImageRep(
+      bitmapDataPlanes: nil, pixelsWide: 800, pixelsHigh: 400, bitsPerSample: 8,
+      samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+      bytesPerRow: 0, bitsPerPixel: 0)!
+    let gfx = NSGraphicsContext(bitmapImageRep: rep)!
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = gfx
+    editor.drawStyles()
+    NSGraphicsContext.restoreGraphicsState()
+  }
+
+  @MainActor func testLastSelectedColorRememberedAcrossToolsAndSessions() throws {
+    _ = NSApplication.shared
+    let suite = UUID().uuidString
+    let prefs = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { prefs.removePersistentDomain(forName: suite) }
+
+    let bitmap = try XCTUnwrap(RenderPipeline.bitmap(800, 400)?.makeImage())
+    let first = Editor(bitmap, CGRect(x: 0, y: 0, width: 800, height: 400), false)
+    first.palette = StylePalette(prefs)
+    first.selection = CGRect(x: 40, y: 40, width: 600, height: 280)
+    first.tool = .rectangle
+    first.setRGB(0x22AA88)
+
+    XCTAssertEqual(first.palette.lastColor, 0x22AA88)
+    XCTAssertEqual(first.palette.load(.rectangle).rgb, 0x22AA88)
+
+    let second = Editor(bitmap, CGRect(x: 0, y: 0, width: 800, height: 400), false)
+    second.palette = StylePalette(prefs)
+    second.selection = CGRect(x: 40, y: 40, width: 600, height: 280)
+    second.tool = .rectangle
+    XCTAssertEqual(second.style.rgb, 0x22AA88)
+
+    // Uncustomized tools inherit lastColor on next use.
+    second.tool = .arrow
+    XCTAssertEqual(second.style.rgb, 0x22AA88)
+
+    // Highlighter keeps its dedicated translucent yellow default until customized.
+    second.tool = .highlighter
+    XCTAssertEqual(second.style.rgb, 0xFFDD00)
+  }
+
+  func testHSBColorConversionRoundTrip() {
+    for rgb in [0x000000, 0xFFFFFF, 0xFF0000, 0x00FF00, 0x0000FF, 0x22AA88, 0xFF3B30, 0x7F7F7F] {
+      let hsb = HSBColor.fromRGB(rgb)
+      XCTAssertEqual(hsb.rgb, rgb, String(format: "0x%06X", rgb))
+    }
+  }
 }

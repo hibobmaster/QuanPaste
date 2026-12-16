@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 struct AnnotationStyle: Codable, Equatable {
   var rgb = 0xFF3B30
@@ -32,6 +33,65 @@ extension NSColor {
   }
 }
 
+struct HSBColor: Equatable {
+  var h: Double
+  var s: Double
+  var b: Double
+
+  static func fromRGB(_ rgb: Int) -> HSBColor {
+    let r = Double((rgb >> 16) & 0xFF) / 255.0
+    let g = Double((rgb >> 8) & 0xFF) / 255.0
+    let bl = Double(rgb & 0xFF) / 255.0
+    let maxV = max(r, max(g, bl))
+    let minV = min(r, min(g, bl))
+    let delta = maxV - minV
+    var h = 0.0
+    if delta > 0 {
+      if maxV == r {
+        h = ((g - bl) / delta).truncatingRemainder(dividingBy: 6)
+      } else if maxV == g {
+        h = (bl - r) / delta + 2
+      } else {
+        h = (r - g) / delta + 4
+      }
+      h /= 6.0
+      if h < 0 { h += 1.0 }
+    }
+    let s = maxV > 0 ? delta / maxV : 0.0
+    return HSBColor(h: h, s: s, b: maxV)
+  }
+
+  var rgb: Int {
+    let h6 = (h - floor(h)) * 6.0
+    let sector = Int(floor(h6)) % 6
+    let f = h6 - floor(h6)
+    let p = b * (1.0 - s)
+    let q = b * (1.0 - s * f)
+    let t = b * (1.0 - s * (1.0 - f))
+    let (r, g, bl): (Double, Double, Double)
+    switch sector {
+    case 0: (r, g, bl) = (b, t, p)
+    case 1: (r, g, bl) = (q, b, p)
+    case 2: (r, g, bl) = (p, b, t)
+    case 3: (r, g, bl) = (p, q, b)
+    case 4: (r, g, bl) = (t, p, b)
+    default: (r, g, bl) = (b, p, q)
+    }
+    let ri = max(0, min(255, Int((r * 255.0).rounded())))
+    let gi = max(0, min(255, Int((g * 255.0).rounded())))
+    let bi = max(0, min(255, Int((bl * 255.0).rounded())))
+    return (ri << 16) | (gi << 8) | bi
+  }
+
+  static func rgb(from color: NSColor) -> Int? {
+    guard let srgb = color.usingColorSpace(.sRGB) else { return nil }
+    let r = max(0, min(255, Int((srgb.redComponent * 255.0).rounded())))
+    let g = max(0, min(255, Int((srgb.greenComponent * 255.0).rounded())))
+    let b = max(0, min(255, Int((srgb.blueComponent * 255.0).rounded())))
+    return (r << 16) | (g << 8) | b
+  }
+}
+
 struct StylePalette {
   let prefs: UserDefaults
   init(_ prefs: UserDefaults = defaults) { self.prefs = prefs }
@@ -56,8 +116,10 @@ struct StylePalette {
     prefs.set(values, forKey: "palette")
     return true
   }
+  var lastColor: Int? { (prefs.object(forKey: "lastColor") as? Int) ?? recent.first }
   var recent: [Int] { prefs.array(forKey: "recentColors") as? [Int] ?? [] }
   func remember(_ rgb: Int) {
+    prefs.set(rgb, forKey: "lastColor")
     prefs.set([rgb] + recent.filter { $0 != rgb }.prefix(7), forKey: "recentColors")
   }
   func move(_ source: Int, _ target: Int) {
@@ -77,7 +139,7 @@ struct StylePalette {
       return style
     }
     if tool == .highlighter { return AnnotationStyle(rgb: 0xFFDD00, opacity: 0.4, width: 16) }
-    return AnnotationStyle()
+    return AnnotationStyle(rgb: lastColor ?? 0xFF3B30)
   }
   func save(_ style: AnnotationStyle, for tool: AnnotationTool) {
     prefs.set(try? JSONEncoder().encode(style), forKey: "style." + tool.rawValue)
@@ -117,13 +179,230 @@ struct StyleCell {
   var tip: Int?
   var width: CGFloat {
     rgb != nil
-      ? 24
+      ? 40
       : max(
         34,
         ceil((title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12)]).width)
           + 20)
   }
   var run: (NSMenu) -> Void
+}
+
+@MainActor final class StyleColorPanelController: NSObject {
+  static let shared = StyleColorPanelController()
+  private var onChange: ((Int) -> Void)?
+  private var active = false
+
+  func show(initialRGB: Int, onChange: @escaping (Int) -> Void) {
+    let panel = NSColorPanel.shared
+    self.onChange = onChange
+    active = true
+    panel.showsAlpha = false
+    panel.isContinuous = true
+    panel.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
+    panel.color = NSColor(rgb: initialRGB)
+    panel.setTarget(self)
+    panel.setAction(#selector(colorChanged(_:)))
+    panel.orderFront(nil)
+  }
+
+  @objc private func colorChanged(_ sender: NSColorPanel) {
+    guard active, let rgb = HSBColor.rgb(from: sender.color) else { return }
+    onChange?(rgb)
+  }
+
+  func close() {
+    guard active else { return }
+    active = false
+    onChange = nil
+    let panel = NSColorPanel.shared
+    panel.setTarget(nil)
+    panel.setAction(nil)
+    panel.orderOut(nil)
+  }
+}
+
+struct StyleColorPickerView: View {
+  let recent: [Int]
+  let onPreview: (Int) -> Void
+  let onCommit: (Int) -> Void
+  let onOpenSystemPanel: (Int) -> Void
+
+  @State private var hsb: HSBColor
+  @State private var hexInput: String
+  @State private var activeRGB: Int
+
+  init(
+    initialRGB: Int,
+    recent: [Int],
+    onPreview: @escaping (Int) -> Void,
+    onCommit: @escaping (Int) -> Void,
+    onOpenSystemPanel: @escaping (Int) -> Void
+  ) {
+    self.recent = recent
+    self.onPreview = onPreview
+    self.onCommit = onCommit
+    self.onOpenSystemPanel = onOpenSystemPanel
+    _hsb = State(initialValue: HSBColor.fromRGB(initialRGB))
+    _hexInput = State(initialValue: String(format: "#%06X", initialRGB))
+    _activeRGB = State(initialValue: initialRGB)
+  }
+
+  private static let hueColors: [Color] = (0...6).map {
+    Color(hue: Double($0) / 6.0, saturation: 1, brightness: 1)
+  }
+
+  private func update(hsb next: HSBColor, commit: Bool) {
+    hsb = next
+    let rgb = next.rgb
+    activeRGB = rgb
+    hexInput = String(format: "#%06X", rgb)
+    if commit {
+      onCommit(rgb)
+    } else {
+      onPreview(rgb)
+    }
+  }
+
+  private func select(rgb: Int) {
+    hsb = HSBColor.fromRGB(rgb)
+    activeRGB = rgb
+    hexInput = String(format: "#%06X", rgb)
+    onCommit(rgb)
+  }
+
+  private func commitHexInput() {
+    let hex = hexInput.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
+    guard hex.count == 6, hex.allSatisfy(\.isHexDigit), let rgb = Int(hex, radix: 16) else {
+      hexInput = String(format: "#%06X", activeRGB)
+      NSSound.beep()
+      return
+    }
+    select(rgb: rgb)
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      GeometryReader { proxy in
+        let size = proxy.size
+        ZStack(alignment: .topLeading) {
+          Color(hue: hsb.h, saturation: 1, brightness: 1)
+          LinearGradient(colors: [.white, .clear], startPoint: .leading, endPoint: .trailing)
+          LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+
+          Circle()
+            .strokeBorder(.white, lineWidth: 2)
+            .background(Circle().stroke(.black.opacity(0.45), lineWidth: 1))
+            .frame(width: 12, height: 12)
+            .position(
+              x: min(max(0, hsb.s), 1) * size.width,
+              y: (1 - min(max(0, hsb.b), 1)) * size.height
+            )
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.16), lineWidth: 0.5))
+        .contentShape(Rectangle())
+        .gesture(
+          DragGesture(minimumDistance: 0)
+            .onChanged { value in
+              let s = min(max(0, value.location.x / max(1, size.width)), 1)
+              let b = min(max(0, 1 - value.location.y / max(1, size.height)), 1)
+              update(hsb: HSBColor(h: hsb.h, s: s, b: b), commit: false)
+            }
+            .onEnded { value in
+              let s = min(max(0, value.location.x / max(1, size.width)), 1)
+              let b = min(max(0, 1 - value.location.y / max(1, size.height)), 1)
+              update(hsb: HSBColor(h: hsb.h, s: s, b: b), commit: true)
+            }
+        )
+      }
+      .frame(width: 212, height: 132)
+
+      GeometryReader { proxy in
+        let width = proxy.size.width
+        ZStack(alignment: .leading) {
+          LinearGradient(colors: Self.hueColors, startPoint: .leading, endPoint: .trailing)
+            .clipShape(Capsule())
+            .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 0.5))
+
+          Circle()
+            .fill(Color(hue: hsb.h, saturation: 1, brightness: 1))
+            .overlay(Circle().strokeBorder(.white, lineWidth: 2))
+            .shadow(color: .black.opacity(0.35), radius: 1.5, y: 0.5)
+            .frame(width: 14, height: 14)
+            .position(x: min(max(0, hsb.h), 1) * width, y: proxy.size.height / 2)
+        }
+        .contentShape(Rectangle())
+        .gesture(
+          DragGesture(minimumDistance: 0)
+            .onChanged { value in
+              let h = min(max(0, value.location.x / max(1, width)), 1)
+              update(hsb: HSBColor(h: h, s: hsb.s, b: hsb.b), commit: false)
+            }
+            .onEnded { value in
+              let h = min(max(0, value.location.x / max(1, width)), 1)
+              update(hsb: HSBColor(h: h, s: hsb.s, b: hsb.b), commit: true)
+            }
+        )
+      }
+      .frame(width: 212, height: 14)
+
+      HStack(spacing: 8) {
+        Circle()
+          .fill(Color(nsColor: NSColor(rgb: activeRGB)))
+          .overlay(Circle().strokeBorder(.primary.opacity(0.2), lineWidth: 1))
+          .frame(width: 22, height: 22)
+
+        TextField("#RRGGBB", text: $hexInput)
+          .textFieldStyle(.roundedBorder)
+          .font(.system(size: 12, design: .monospaced))
+          .onSubmit { commitHexInput() }
+
+        Button {
+          onOpenSystemPanel(activeRGB)
+        } label: {
+          Image(systemName: "paintpalette")
+            .font(.system(size: 13))
+            .frame(width: 26, height: 22)
+        }
+        .buttonStyle(.bordered)
+        .help(tr("系统颜色面板…", "系統顏色面板…", "System Color Panel…"))
+        .accessibilityLabel(tr("系统颜色面板…", "系統顏色面板…", "System Color Panel…"))
+      }
+
+      if !recent.isEmpty {
+        VStack(alignment: .leading, spacing: 5) {
+          Text(tr("最近使用", "最近使用", "Recent"))
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(.secondary)
+          HStack(spacing: 7) {
+            ForEach(recent.prefix(8), id: \.self) { color in
+              Button {
+                select(rgb: color)
+              } label: {
+                ZStack {
+                  Circle()
+                    .fill(Color(nsColor: NSColor(rgb: color)))
+                    .frame(width: 18, height: 18)
+                    .overlay(Circle().strokeBorder(.primary.opacity(0.18), lineWidth: 0.75))
+                  if color == activeRGB {
+                    Circle()
+                      .strokeBorder(Color.accentColor, lineWidth: 2)
+                      .frame(width: 22, height: 22)
+                  }
+                }
+                .frame(width: 20, height: 22)
+              }
+              .buttonStyle(.plain)
+              .help(String(format: "#%06X", color))
+            }
+          }
+        }
+      }
+    }
+    .padding(12)
+    .frame(width: 236)
+  }
 }
 
 extension Editor {
@@ -145,6 +424,47 @@ extension Editor {
   func setRGB(_ rgb: Int) {
     palette.remember(rgb)
     updateStyle { $0.rgb = rgb }
+  }
+  func closeColorPicker() {
+    colorPopover?.performClose(nil)
+    colorPopover = nil
+  }
+  func toggleColorPicker(at rect: CGRect) {
+    if let popover = colorPopover, popover.isShown {
+      closeColorPicker()
+      return
+    }
+    openColorPicker(at: rect)
+  }
+  func openColorPicker(at rect: CGRect) {
+    closeColorPicker()
+    window?.makeKey()
+    let popover = NSPopover()
+    popover.behavior = .transient
+    popover.animates = true
+    let picker = StyleColorPickerView(
+      initialRGB: style.rgb,
+      recent: palette.recent,
+      onPreview: { [weak self] rgb in
+        self?.updateStyle { $0.rgb = rgb }
+      },
+      onCommit: { [weak self] rgb in
+        self?.setRGB(rgb)
+      },
+      onOpenSystemPanel: { [weak self] rgb in
+        self?.closeColorPicker()
+        StyleColorPanelController.shared.show(initialRGB: rgb) { [weak self] picked in
+          self?.setRGB(picked)
+        }
+      }
+    )
+    let controller = NSHostingController(rootView: picker)
+    controller.view.layoutSubtreeIfNeeded()
+    popover.contentSize = controller.view.fittingSize
+    popover.contentViewController = controller
+    let edge: NSRectEdge = rect.minY < bar.minY ? .minY : .maxY
+    colorPopover = popover
+    popover.show(relativeTo: rect, of: self, preferredEdge: edge)
   }
   func styleCells() -> [StyleCell] {
     let tool = styleTool
@@ -187,76 +507,12 @@ extension Editor {
       option(tr("强度", "強度", "Strength"), \.strength, [2, 4, 6, 8, 12, 16, 24, 32, 48, 64])
       return items
     }
-    for rgb in palette.favorites {
-      items.append(
-        StyleCell(title: String(format: "#%06X", rgb), rgb: rgb) { [weak self] _ in
-          self?.setRGB(rgb)
-        })
-    }
     items.append(
-      StyleCell(title: "+") { [weak self] menu in
-        guard let self else { return }
-        menu.addItem(
-          MenuCommand(tr("自定义颜色…", "自訂顏色…", "Custom color…")) { [weak self] in
-            guard
-              let value = askText(
-                tr("输入颜色", "輸入顏色", "Enter color"), String(format: "#%06X", current.rgb),
-                hint: "#RRGGBB")
-            else { return }
-            let hex = value.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
-            guard hex.count == 6, hex.allSatisfy(\.isHexDigit), let rgb = Int(hex, radix: 16) else {
-              NSSound.beep()
-              return
-            }
-            self?.setRGB(rgb)
-          })
-        menu.addItem(
-          MenuCommand(tr("将当前颜色加入常用", "將目前顏色加入常用", "Add to favorites")) { [weak self] in
-            self?.palette.add(current.rgb)
-            self?.needsDisplay = true
-          })
-        menu.addItem(
-          MenuCommand(tr("重置常用颜色", "重設常用顏色", "Reset favorites")) { [weak self] in
-            self?.palette.prefs.removeObject(forKey: "palette")
-            self?.needsDisplay = true
-          })
-        menu.addItem(
-          MenuCommand(tr("复制调色板", "複製調色盤", "Copy palette")) { [weak self] in
-            guard let code = self?.palette.shareCode else { return }
-            actionPasteboard.clearContents()
-            actionPasteboard.setString(code, forType: .string)
-          })
-        menu.addItem(
-          MenuCommand(tr("导入调色板…", "匯入調色盤…", "Import palette…")) { [weak self] in
-            guard let self,
-              let code = askText(
-                tr("替换常用颜色", "取代常用顏色", "Replace favorites"),
-                hint: tr(
-                  "粘贴 8 个不同的 #RRGGBB 色值，用空格分隔。",
-                  "貼上 8 個不同的 #RRGGBB 色碼，以空格分隔。",
-                  "Paste eight unique #RRGGBB values separated by spaces."))
-            else { return }
-            guard self.palette.importCode(code) else {
-              alert(
-                tr(
-                  "需要 8 个不同的 #RRGGBB 色值。", "需要 8 個不同的 #RRGGBB 色碼。",
-                  "Expected eight unique #RRGGBB values."))
-              return
-            }
-            self.needsDisplay = true
-          })
-        if !palette.recent.isEmpty { menu.addItem(.separator()) }
-        for color in palette.recent {
-          let item = MenuCommand(String(format: "#%06X", color), checked: color == current.rgb) {
-            [weak self] in self?.setRGB(color)
-          }
-          item.image = NSImage(size: CGSize(width: 15, height: 15), flipped: false) { rect in
-            NSColor(rgb: color).setFill()
-            NSBezierPath(ovalIn: rect).fill()
-            return true
-          }
-          menu.addItem(item)
+      StyleCell(title: String(format: "#%06X", current.rgb), rgb: current.rgb) { [weak self] _ in
+        guard let self, let rect = self.styleLayout().first(where: { $0.0.rgb != nil })?.1 else {
+          return
         }
+        self.toggleColorPicker(at: rect)
       })
     if tool == .text || tool == .number {
       option(
@@ -404,17 +660,25 @@ extension Editor {
     NSColor(white: 0.12, alpha: 0.97).setFill()
     NSBezierPath(roundedRect: first.1.union(last.1).insetBy(dx: -5, dy: 0), xRadius: 9, yRadius: 9)
       .fill()
-    let active = style.rgb
     for (cell, rect) in cells {
       if let rgb = cell.rgb {
+        let swatch = CGRect(x: rect.minX + 6, y: rect.midY - 8, width: 16, height: 16)
         NSColor(rgb: rgb).setFill()
-        NSBezierPath(ovalIn: rect.insetBy(dx: 4, dy: 10)).fill()
-        if rgb == active {
-          NSColor.white.setStroke()
-          let path = NSBezierPath(ovalIn: rect.insetBy(dx: 2, dy: 8))
-          path.lineWidth = 1.5
-          path.stroke()
-        }
+        NSBezierPath(ovalIn: swatch).fill()
+        NSColor.white.withAlphaComponent(0.85).setStroke()
+        let ring = NSBezierPath(ovalIn: swatch.insetBy(dx: -0.5, dy: -0.5))
+        ring.lineWidth = 1.25
+        ring.stroke()
+
+        let chevronAttrs: [NSAttributedString.Key: Any] = [
+          .font: NSFont.systemFont(ofSize: 11, weight: .medium),
+          .foregroundColor: NSColor.white.withAlphaComponent(0.85),
+        ]
+        let chevron = "▾"
+        let cSize = chevron.size(withAttributes: chevronAttrs)
+        chevron.draw(
+          at: CGPoint(x: rect.maxX - 4 - cSize.width, y: rect.midY - cSize.height / 2),
+          withAttributes: chevronAttrs)
       } else {
         let attrs: [NSAttributedString.Key: Any] = [
           .font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: NSColor.white,
@@ -431,32 +695,16 @@ extension Editor {
     guard let i = cells.firstIndex(where: { $0.1.contains(point) }) else { return false }
     let cell = cells[i]
     if cell.0.rgb != nil {
-      draggingColor = i
+      toggleColorPicker(at: cell.1)
       return true
     }
+    closeColorPicker()
     let menu = NSMenu()
     cell.0.run(menu)
     if !menu.items.isEmpty {
       menu.popUp(positioning: nil, at: CGPoint(x: cell.1.minX, y: cell.1.minY), in: self)
     }
     return true
-  }
-  func finishColorDrag(at point: CGPoint) {
-    guard let i = draggingColor else { return }
-    draggingColor = nil
-    let cells = styleLayout()
-    guard let j = cells.firstIndex(where: { $0.1.contains(point) }), cells[j].0.rgb != nil else {
-      return
-    }
-    if i == j {
-      cells[j].0.run(NSMenu())
-    } else {
-      let swatches = cells.indices.filter { cells[$0].0.rgb != nil }
-      if let from = swatches.firstIndex(of: i), let to = swatches.firstIndex(of: j) {
-        palette.move(from, to)
-      }
-    }
-    needsDisplay = true
   }
 }
 

@@ -163,9 +163,15 @@ class Agent: NSObject {
   }
   func end(preserveRequest: Bool = false) {
     if Thread.isMainThread {
-      MainActor.assumeIsolated { ToolbarCustomizerPanel.shared.close() }
+      MainActor.assumeIsolated {
+        ToolbarCustomizerPanel.shared.close()
+        StyleColorPanelController.shared.close()
+      }
     } else {
-      DispatchQueue.main.async { ToolbarCustomizerPanel.shared.close() }
+      DispatchQueue.main.async {
+        ToolbarCustomizerPanel.shared.close()
+        StyleColorPanelController.shared.close()
+      }
     }
     ocrTask?.cancel()
     ocrTask = nil
