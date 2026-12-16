@@ -319,6 +319,9 @@ extension RedactionTests {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let store = Store(root)
     let archive = PinArchive(directory: root.appendingPathComponent("pins"))
+    let env = AppEnvironment.current
+    let app = env.agent
+    let actionPasteboard = env.pasteboard
     let manager = app.pinManager
     XCTAssertNil(manager.archive)
     manager.enableRestoration(true, archive: archive)

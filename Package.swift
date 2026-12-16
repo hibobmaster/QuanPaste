@@ -21,10 +21,16 @@ let links: [LinkerSetting] = [
   ])
 ]
 let package = Package(
-  name: "QuanPaste", platforms: [.macOS(.v14)],
+  name: "QuanPaste", defaultLocalization: "en", platforms: [.macOS(.v14)],
   targets: [
     .systemLibrary(name: "CWebP"),
-    .target(name: "Quan", dependencies: ["CWebP"], swiftSettings: settings, linkerSettings: links),
+    .target(
+      name: "Quan", dependencies: ["CWebP"], resources: [.process("Resources")],
+      swiftSettings: settings, linkerSettings: links),
+    .target(name: "QuanVerification", dependencies: ["Quan"], swiftSettings: settings),
     .executableTarget(name: "QuanPaste", dependencies: ["Quan"], swiftSettings: settings),
-    .testTarget(name: "QuanTests", dependencies: ["Quan"], swiftSettings: settings),
+    .executableTarget(
+      name: "QuanVerify", dependencies: ["Quan", "QuanVerification"], swiftSettings: settings),
+    .testTarget(
+      name: "QuanTests", dependencies: ["Quan", "QuanVerification"], swiftSettings: settings),
   ])

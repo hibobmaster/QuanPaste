@@ -148,6 +148,7 @@ extension CaptureModeTests {
       XCTFail("overlap")
       return image
     }
+    let app = AppEnvironment.current.agent
     await editor.refreshTask?.value
     XCTAssertEqual(count, 2)
     XCTAssertEqual(editor.selection, image.pixelBounds)

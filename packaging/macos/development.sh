@@ -24,6 +24,7 @@ else
   dest=$(mktemp -d "$PWD/build/dev.XXXXXXXX")
   ditto "$(cat build/last-dist)/QuanPaste.app" "$dest/QuanPaste.app"
 fi
+verify_dest=${2:-}
 app="$dest/QuanPaste.app"
 bash packaging/macos/sign.sh "$app"
 if [[ -d "$previous" ]]; then
@@ -34,7 +35,14 @@ if [[ -d "$previous" ]]; then
     exit 1
   fi
 fi
-"$app/Contents/MacOS/QuanPaste" --test
+"$app/Contents/MacOS/QuanPaste" --help >/dev/null
+if "$app/Contents/MacOS/QuanPaste" --test >/dev/null 2>&1; then exit 1; fi
+if "$app/Contents/MacOS/QuanPaste" --verify-ui >/dev/null 2>&1; then exit 1; fi
+if [[ -n "$verify_dest" && -d "$verify_dest/QuanVerify.app" ]]; then
+  bash packaging/macos/sign.sh "$verify_dest/QuanVerify.app"
+  "$verify_dest/QuanVerify.app/Contents/MacOS/QuanVerify" --test
+  echo "$verify_dest" >build/last-verify
+fi
 ln -s /Applications "$dest/Applications"
 version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
 dmg="build/QuanPaste-$version-development.dmg"

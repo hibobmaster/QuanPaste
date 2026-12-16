@@ -25,6 +25,11 @@ for path in "$@"; do
         [[ -n $(plutil -extract "$key" raw "$strings") ]]
       done
     done
+    res_bundle="$path/Contents/Resources/QuanPaste_Quan.bundle"
+    test -d "$res_bundle"
+    for lang in en zh-Hans zh-Hant; do
+      test -s "$res_bundle/$lang.lproj/Localizable.strings" || test -s "$res_bundle/Contents/Resources/$lang.lproj/Localizable.strings"
+    done
     [[ $(lipo -archs "$bin") == arm64 ]]
     [[ $(xcrun vtool -show-build "$bin" | awk '/minos/ {print $2}') == 14.0 ]]
     [[ -z $(find "$path" -iname '*.dylib' -print) ]]

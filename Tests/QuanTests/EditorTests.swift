@@ -1,4 +1,5 @@
 import AppKit
+import QuanVerification
 import XCTest
 
 @testable import Quan

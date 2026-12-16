@@ -163,11 +163,11 @@ final class ToolbarTests: XCTestCase {
     XCTAssertEqual(headers.count, 4)
     let redactItem = menu.items.first { $0.title.contains(CaptureTool.all.first { $0.tool == .redact }!.title) }
     XCTAssertEqual(redactItem?.state, .on)
-    XCTAssertEqual(menu.items.last?.title, tr("自定义工具栏…", "自訂工具列…", "Customize Toolbar…"))
+    XCTAssertEqual(menu.items.last?.title, tr("toolbar.customize_toolbar"))
 
     let ctx = e.toolbarContextMenu()
     XCTAssertEqual(ctx.items.count, 2)
-    XCTAssertEqual(ctx.items[0].title, tr("自定义工具栏…", "自訂工具列…", "Customize Toolbar…"))
-    XCTAssertEqual(ctx.items[1].title, tr("恢复默认工具栏", "恢復預設工具列", "Reset Toolbar to Defaults"))
+    XCTAssertEqual(ctx.items[0].title, tr("toolbar.customize_toolbar"))
+    XCTAssertEqual(ctx.items[1].title, tr("toolbar.reset_toolbar_to_defaults"))
   }
 }

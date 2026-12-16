@@ -102,6 +102,7 @@ extension AutomationTests {
     } catch {
       XCTAssertTrue(error is CancellationError)
     }
+    let app = AppEnvironment.current.agent
     XCTAssertNil(app.interactive)
     XCTAssertTrue(app.panels.isEmpty)
   }

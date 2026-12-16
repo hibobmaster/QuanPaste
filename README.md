@@ -81,8 +81,10 @@ macOS「快捷指令」内置四个动作：
 ```bash
 bash packaging/macos/webp.sh
 swift test
-bash packaging/macos/build.sh local
+bash packaging/macos/build.sh development
 ```
+
+> `development` 模式会使用本地 `Apple Development` 证书签名，便于在多次重编测试之间保留系统权限；若无本地开发证书，可改用 `bash packaging/macos/build.sh local` 生成 ad-hoc 签名包。
 
 ## 许可与致谢
 

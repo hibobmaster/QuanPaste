@@ -68,6 +68,9 @@ final class CaptureInteractionTests: XCTestCase {
   }
 
   @MainActor func testColorKeyboardConfirmationOnlyReturnsText() throws {
+    let env = AppEnvironment.current
+    let app = env.agent
+    let actionPasteboard = env.pasteboard
     let picker = Editor(editor().image, CGRect(x: 0, y: 0, width: 700, height: 400), true)
     picker.cursor = CGPoint(x: 50, y: 50)
     let count = actionPasteboard.changeCount
@@ -86,6 +89,9 @@ final class CaptureInteractionTests: XCTestCase {
     }
   }
   @MainActor func testRecognizeSelectionIsCancellableAndDoesNotExport() async {
+    let env = AppEnvironment.current
+    let app = env.agent
+    let actionPasteboard = env.pasteboard
     let e = editor()
     let count = actionPasteboard.changeCount
     var replies: [CommandReply] = []
@@ -151,6 +157,7 @@ final class CaptureInteractionTests: XCTestCase {
 
   @MainActor func testPinPositionAndClose() {
     _ = NSApplication.shared
+    let app = AppEnvironment.current.agent
     let count = app.pins.count
     let origin = CGPoint(x: 100, y: 120)
     let image = NSImage(size: CGSize(width: 150, height: 90))

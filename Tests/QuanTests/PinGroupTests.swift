@@ -7,6 +7,7 @@ final class PinGroupTests: XCTestCase {
   func testSoloSelectionAndMovement() {
     onMain {
       _ = NSApplication.shared
+      let app = AppEnvironment.current.agent
       let manager = app.pinManager
       for x in [50, 200, 350] {
         app.pin(NSImage(size: CGSize(width: 80, height: 80)), at: CGPoint(x: x, y: 120))
@@ -41,6 +42,7 @@ final class PinGroupTests: XCTestCase {
 
 extension PinGroupTests {
   @MainActor func testCustomOrderFollowsRenameMergeArchiveAndClose() throws {
+    let app = AppEnvironment.current.agent
     let manager = app.pinManager
     for x in [10, 90, 170, 250] {
       app.pin(NSImage(size: CGSize(width: 70, height: 70)), at: CGPoint(x: x, y: 130))

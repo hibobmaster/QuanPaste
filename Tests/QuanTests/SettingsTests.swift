@@ -59,7 +59,10 @@ final class SettingsTests: XCTestCase {
     let suite = UUID().uuidString
     let prefs = UserDefaults(suiteName: suite)!
     defer { prefs.removePersistentDomain(forName: suite) }
-    prefs.set(pictures + String(repeating: "/Long folder", count: 12) + "/Final", forKey: "path")
+    let app = AppEnvironment.current.agent
+    prefs.set(
+      AppEnvironment.current.picturesPath + String(repeating: "/Long folder", count: 12) + "/Final",
+      forKey: "path")
     for dark in [false, true] {
       window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
       prefs.set(dark ? "WEBP" : "PNG", forKey: "format")
@@ -153,7 +156,7 @@ final class SettingsTests: XCTestCase {
         posting: state.granted,
         redactionCount: state.redactionCount
       )
-      let host = NSHostingView(rootView: view.defaultAppStorage(defaults))
+      let host = NSHostingView(rootView: view.defaultAppStorage(AppEnvironment.current.preferences))
       let initial = host.intrinsicContentSize.height
       host.sizingOptions = []
       window.contentView = host
@@ -249,7 +252,7 @@ final class SettingsTests: XCTestCase {
         aboutInfo: metadata,
         section: 5
       )
-      let host = NSHostingView(rootView: view.defaultAppStorage(defaults))
+      let host = NSHostingView(rootView: view.defaultAppStorage(AppEnvironment.current.preferences))
       let initial = host.intrinsicContentSize.height
       host.sizingOptions = []
       window.contentView = host

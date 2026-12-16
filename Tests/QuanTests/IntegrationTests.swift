@@ -1,5 +1,6 @@
 import AppKit
 import CryptoKit
+import QuanVerification
 import XCTest
 
 @testable import Quan
@@ -112,6 +113,7 @@ final class IntegrationTests: XCTestCase {
     view.otherMouseDown(with: try event(.otherMouseDown))
     view.otherMouseUp(with: try event(.otherMouseUp))
     XCTAssertEqual(buttons, [1, 2])
+    let defaults = AppEnvironment.current.preferences
     let binding = try XCTUnwrap(LocalBinding.all.first { $0.id == "pin.save" })
     let previous = defaults.data(forKey: binding.id)
     defer { defaults.set(previous, forKey: binding.id) }
@@ -135,6 +137,7 @@ final class IntegrationTests: XCTestCase {
     let image = try XCTUnwrap(context.makeImage())
     let file = try ImageTransfer(image, in: dir)
     XCTAssertTrue(pb.setString(file.url.absoluteString, forType: .fileURL))
+    let app = AppEnvironment.current.agent
     let local = try XCTUnwrap(app.pinInput(pb, allowText: false))
     XCTAssertEqual(local.base?.width, 92)
     local.closePin()

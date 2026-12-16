@@ -3,7 +3,7 @@
 # Keep the foreground test window unobstructed. No permission skips in this check.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-app=${1:-"$(cat build/last-dev)/QuanPaste.app"}
+app=${1:-"$(cat build/last-verify)/QuanVerify.app"}
 codesign --verify --deep --strict "$app"
 work=$(mktemp -d "$PWD/build/scroll-test.XXXXXXXX")
 pid=

@@ -8,7 +8,9 @@ app="$1/QuanPaste.app"
 version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
 dmg="build/QuanPaste-$version-macos-arm64.dmg"
 bash packaging/macos/sign.sh "$app"
-"$app/Contents/MacOS/QuanPaste" --test
+"$app/Contents/MacOS/QuanPaste" --help >/dev/null
+if "$app/Contents/MacOS/QuanPaste" --test >/dev/null 2>&1; then exit 1; fi
+if "$app/Contents/MacOS/QuanPaste" --verify-ui >/dev/null 2>&1; then exit 1; fi
 hdiutil create -ov -volname QuanPaste -srcfolder "$1" -format UDZO "$dmg"
 codesign --force --timestamp --sign "$SIGN_IDENTITY" "$dmg"
 xcrun notarytool submit "$dmg" --keychain-profile "$NOTARY_PROFILE" --wait --output-format json >build/notary.json

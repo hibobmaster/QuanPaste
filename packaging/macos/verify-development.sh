@@ -32,7 +32,10 @@ cleanup
 trap - EXIT
 QUANPASTE_VERIFY_HANDOFF=1 swift test \
   --filter IntegrationTests.testCompositeTransferAndExpiry
-"$bin" --test
-"$bin" --help
-"$bin" --verify-workflow
-"$bin" --verify-ui --measure --idle-minute
+"$bin" --help >/dev/null
+if "$bin" --test >/dev/null 2>&1; then exit 1; fi
+if "$bin" --verify-ui >/dev/null 2>&1; then exit 1; fi
+verify_bin="$(cat build/last-verify)/QuanVerify.app/Contents/MacOS/QuanVerify"
+"$verify_bin" --test
+"$verify_bin" --verify-workflow
+"$verify_bin" --verify-ui --measure --idle-minute

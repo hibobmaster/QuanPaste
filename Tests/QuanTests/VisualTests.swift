@@ -1,3 +1,4 @@
+import QuanVerification
 import SwiftUI
 import XCTest
 
@@ -58,6 +59,7 @@ final class VisualTests: XCTestCase {
         XCTAssertEqual(options.items.count, tool.regions.count)
       }
     }
+    let defaults = AppEnvironment.current.preferences
     let recipe = CaptureRecipe(name: "Region", source: .sized, command: "editor.copy")
     let row = ShortcutRow(
       id: "capture", index: 0, name: ShortcutAction.capture.name, icon: "viewfinder")

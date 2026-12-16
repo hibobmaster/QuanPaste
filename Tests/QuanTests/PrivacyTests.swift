@@ -29,6 +29,7 @@ final class PrivacyTests: XCTestCase {
   }
 
   @MainActor func testRedactionSubtitleCountsAcrossLocales() throws {
+    let defaults = AppEnvironment.current.preferences
     let previous = defaults.object(forKey: AppLanguage.preferenceKey)
     defer {
       if let previous {
@@ -118,6 +119,7 @@ final class PrivacyTests: XCTestCase {
     let prefs = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { prefs.removePersistentDomain(forName: suite) }
 
+    let defaults = AppEnvironment.current.preferences
     let previous = defaults.object(forKey: AppLanguage.preferenceKey)
     defer {
       if let previous {

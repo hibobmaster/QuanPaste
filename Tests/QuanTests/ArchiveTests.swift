@@ -1,4 +1,5 @@
 import AppKit
+import QuanVerification
 import XCTest
 
 @testable import Quan
@@ -40,6 +41,7 @@ final class ArchiveTests: XCTestCase {
     }
     _ = NSApplication.shared
     _ = try XCTUnwrap(VerificationScope.current)
+    let app = AppEnvironment.current.agent
     let manager = app.pinManager
     XCTAssertNil(manager.archive)
     XCTAssertTrue(manager.items.isEmpty)
@@ -106,7 +108,7 @@ final class ArchiveTests: XCTestCase {
     let pb = NSPasteboard.withUniqueName()
     defer { pb.releaseGlobally() }
     pb.setString("#AABBCC", forType: .string)
-    let pin = try XCTUnwrap(app.pinInput(pb))
+    let pin = try XCTUnwrap(AppEnvironment.current.agent.pinInput(pb))
     defer { pin.closePin() }
     XCTAssertEqual(pin.card, 0xAABBCC)
     pin.groupName = "Colors"
@@ -127,11 +129,11 @@ final class ArchiveTests: XCTestCase {
   @MainActor func testClosingPinRemovesRecoveryFiles() throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let archive = PinArchive(directory: dir)
-    let manager = app.pinManager
+    let manager = AppEnvironment.current.agent.pinManager
     XCTAssertNil(manager.archive)
     manager.enableRestoration(true, archive: archive)
     defer { manager.enableRestoration(false, archive: archive) }
-    let p = app.pin(Pin.swatch(0xaabbcc))
+    let p = AppEnvironment.current.agent.pin(Pin.swatch(0xaabbcc))
     p.groupName = "Design"
     manager.saveSession()
     manager.disk.sync {}

@@ -127,9 +127,7 @@ final class StyleTests: XCTestCase {
     editor.palette = StylePalette(prefs)
     editor.selection = CGRect(x: 40, y: 40, width: 600, height: 280)
 
-    let forbidden = [
-      tr("笔尖 ▾", "筆尖 ▾", "Tips ▾"), "笔尖 ▾", "筆尖 ▾", "Tips ▾",
-    ]
+    let forbidden = ["笔尖 ▾", "筆尖 ▾", "Tips ▾"]
     for tool in AnnotationTool.allCases {
       editor.tool = tool
       let cells = editor.styleCells()
@@ -138,7 +136,7 @@ final class StyleTests: XCTestCase {
 
     // No tool shows quick-switch preset pills (even with legacy tips.<tool> saved)
     // or a Quick presets submenu inside the Width menu.
-    let widthPrefix = tr("粗细", "粗細", "Width")
+    let widthPrefix = tr("style.width")
     editor.palette.saveTips(PenTips(widths: [3, 1, 6], active: 0), for: .brush)
     editor.palette.saveTips(PenTips(widths: [2, 1, 3], active: 1), for: .rectangle)
     for strokeTool in [
@@ -177,7 +175,7 @@ final class StyleTests: XCTestCase {
     editor.tool = .arrow
     let arrowCells = editor.styleCells()
     XCTAssertFalse(arrowCells.contains { $0.title == "↔ ▾" })
-    let arrowStyleTitle = tr("箭头样式 ▾", "箭頭樣式 ▾", "Arrow ▾")
+    let arrowStyleTitle = tr("style.arrow")
     let arrowStyleCell = try XCTUnwrap(arrowCells.first { $0.title == arrowStyleTitle })
     let arrowMenu = NSMenu()
     arrowStyleCell.run(arrowMenu)
@@ -191,14 +189,14 @@ final class StyleTests: XCTestCase {
     // Text shows [Color, Font, Size, B, I, Opacity, Effects] with no outer Stroke cell.
     editor.tool = .text
     let textCells = editor.styleCells()
-    let strokePrefix = tr("描边", "外框", "Stroke")
+    let strokePrefix = tr("style.stroke")
     XCTAssertFalse(textCells.contains { $0.title.hasPrefix(strokePrefix) })
     XCTAssertEqual(textCells.count, 7)
     XCTAssertEqual(textCells[0].popoverKind, .color)
     XCTAssertEqual(textCells[1].popoverKind, .font)
     XCTAssertEqual(textCells[3].title, "B")
     XCTAssertEqual(textCells[4].title, "I")
-    let effectsTitle = tr("效果 ▾", "效果 ▾", "Effects ▾")
+    let effectsTitle = tr("style.effects")
     let effectsCell = try XCTUnwrap(textCells.first { $0.title == effectsTitle })
     XCTAssertEqual(effectsCell.popoverKind, .effects)
     let effectsMenu = NSMenu()
@@ -217,7 +215,7 @@ final class StyleTests: XCTestCase {
     editor.palette = StylePalette(prefs)
     editor.selection = CGRect(x: 40, y: 40, width: 600, height: 280)
 
-    let widthPrefix = tr("粗细", "粗細", "Width")
+    let widthPrefix = tr("style.width")
     for shapeTool in [AnnotationTool.rectangle, .ellipse, .rounded] {
       editor.tool = shapeTool
       editor.updateStyle { $0.filled = false }

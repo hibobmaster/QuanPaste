@@ -50,6 +50,7 @@ final class LocalizationTests: XCTestCase {
   }
 
   @MainActor func testDynamicLanguageSwitchingUpdatesStrings() {
+    let defaults = AppEnvironment.current.preferences
     let previous = defaults.object(forKey: AppLanguage.preferenceKey)
     defer {
       if let previous {
@@ -61,7 +62,7 @@ final class LocalizationTests: XCTestCase {
 
     defaults.set(AppLanguage.zhHans.rawValue, forKey: AppLanguage.preferenceKey)
     XCTAssertEqual(currentLanguage, .zhHans)
-    XCTAssertEqual(tr("设置", "設定", "Settings"), "设置")
+    XCTAssertEqual(tr("menu.settings"), "设置")
     XCTAssertEqual(quantity(2), "2 张")
     XCTAssertEqual(ShortcutAction.capture.name, "截图")
     XCTAssertEqual(CaptureTool.all.first?.title, "移动")
@@ -69,7 +70,7 @@ final class LocalizationTests: XCTestCase {
 
     defaults.set(AppLanguage.zhHant.rawValue, forKey: AppLanguage.preferenceKey)
     XCTAssertEqual(currentLanguage, .zhHant)
-    XCTAssertEqual(tr("设置", "設定", "Settings"), "設定")
+    XCTAssertEqual(tr("menu.settings"), "設定")
     XCTAssertEqual(quantity(2), "2 張")
     XCTAssertEqual(ShortcutAction.capture.name, "截圖")
     XCTAssertEqual(CaptureTool.all.first?.title, "移動")
@@ -77,7 +78,7 @@ final class LocalizationTests: XCTestCase {
 
     defaults.set(AppLanguage.en.rawValue, forKey: AppLanguage.preferenceKey)
     XCTAssertEqual(currentLanguage, .en)
-    XCTAssertEqual(tr("设置", "設定", "Settings"), "Settings")
+    XCTAssertEqual(tr("menu.settings"), "Settings")
     XCTAssertEqual(quantity(1), "1 screenshot")
     XCTAssertEqual(quantity(2), "2 screenshots")
     XCTAssertEqual(ShortcutAction.capture.name, "Capture")
@@ -92,5 +93,34 @@ final class LocalizationTests: XCTestCase {
     defaults.set(AppLanguage.zhHant.rawValue, forKey: AppLanguage.preferenceKey)
     agent.rebuildStatusMenu()
     XCTAssertEqual(agent.statusMenu?.items.first?.title, "截圖")
+  }
+
+  func testLocalizableStringsParityAndFallback() throws {
+    let en = try XCTUnwrap(L10n.strings(for: "en"))
+    let hans = try XCTUnwrap(L10n.strings(for: "zh-Hans"))
+    let hant = try XCTUnwrap(L10n.strings(for: "zh-Hant"))
+    XCTAssertGreaterThan(en.count, 400)
+    XCTAssertEqual(Set(en.keys), Set(hans.keys))
+    XCTAssertEqual(Set(en.keys), Set(hant.keys))
+
+    let regex = try NSRegularExpression(pattern: "%(?:ld|lld|@|d|f)")
+    func specifiers(_ s: String) -> [String] {
+      let range = NSRange(s.startIndex..<s.endIndex, in: s)
+      return regex.matches(in: s, range: range).compactMap {
+        Range($0.range, in: s).map { String(s[$0]) }
+      }
+    }
+    for (key, enVal) in en {
+      let hansVal = try XCTUnwrap(hans[key])
+      let hantVal = try XCTUnwrap(hant[key])
+      XCTAssertFalse(enVal.isEmpty, key)
+      XCTAssertFalse(hansVal.isEmpty, key)
+      XCTAssertFalse(hantVal.isEmpty, key)
+      XCTAssertEqual(specifiers(enVal), specifiers(hansVal), key)
+      XCTAssertEqual(specifiers(enVal), specifiers(hantVal), key)
+    }
+    // Missing language code falls back to English; unknown key returns the key itself.
+    XCTAssertEqual(L10n.tr("menu.settings", language: .init(rawValue: "zz")), "Settings")
+    XCTAssertEqual(L10n.tr("nonexistent.l10n.key", language: .en), "nonexistent.l10n.key")
   }
 }

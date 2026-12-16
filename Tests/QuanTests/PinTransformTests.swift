@@ -10,6 +10,7 @@ final class PinTransformTests: XCTestCase {
     c.setFillColor(NSColor.red.cgColor)
     c.fill(CGRect(x: 0, y: 0, width: 50, height: 60))
     let img = NSImage(cgImage: c.makeImage()!, size: CGSize(width: 100, height: 60))
+    let app = AppEnvironment.current.agent
     app.pin(img)
     let pin = app.pins.last!.contentView as! Pin
     defer { pin.closePin() }
