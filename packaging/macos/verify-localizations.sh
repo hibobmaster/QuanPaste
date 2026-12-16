@@ -2,7 +2,7 @@
 # Run after swift test. A separate process is required for each preferred language.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-bin=$(swift build --package-path native/macos --show-bin-path)
+bin=$(swift build --show-bin-path)
 bundle="$bin/QuanTests.xctest"
 if [[ ! -d "$bundle" ]]; then bundle="$bin/QuanPastePackageTests.xctest"; fi
 test -d "$bundle"

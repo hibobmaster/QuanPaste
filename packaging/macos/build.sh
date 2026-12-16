@@ -9,9 +9,9 @@ case "$mode" in
 esac
 mkdir -p build
 bash packaging/macos/webp.sh
-swift test --package-path native/macos
-swift build --package-path native/macos -c release
-bin=$(swift build --package-path native/macos -c release --show-bin-path)
+swift test
+swift build -c release
+bin=$(swift build -c release --show-bin-path)
 prefix=dist
 if [[ "$mode" == development ]]; then prefix=dev; fi
 dest=$(mktemp -d "$PWD/build/$prefix.XXXXXXXX")

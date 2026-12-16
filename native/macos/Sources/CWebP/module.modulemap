@@ -1,5 +1,0 @@
-module CWebP [system] {
-  header "../../../../build/webp/libwebp-1.6.0/src/webp/encode.h"
-  header "../../../../build/webp/libwebp-1.6.0/src/webp/decode.h"
-  export *
-}

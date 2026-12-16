@@ -2,9 +2,7 @@
 import Foundation
 import PackageDescription
 
-let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent(
-  "../.."
-).standardizedFileURL.path
+let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().standardizedFileURL.path
 let webp = root + "/build/webp/libwebp-1.6.0"
 let settings: [SwiftSetting] = [
   .unsafeFlags(["-Osize"], .when(configuration: .release))

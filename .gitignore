@@ -1,5 +1,12 @@
 **/build/
 .build/
+.swiftpm/
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+DerivedData/
+.vscode/
+.idea/
 .DS_Store
 *.p12
 *.p8

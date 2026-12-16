@@ -80,7 +80,7 @@ macOS「快捷指令」内置四个动作：
 
 ```bash
 bash packaging/macos/webp.sh
-swift test --package-path native/macos
+swift test
 bash packaging/macos/build.sh local
 ```
 

@@ -5,17 +5,17 @@ output="$1"
 bin="$2"
 work=$(mktemp -d "$PWD/build/intent.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
-printf '%s\n' "$PWD"/native/macos/Sources/QuanPaste/*.swift >"$work/sources"
-const="$PWD/native/macos/.build/out/Intermediates.noindex/QuanPaste.build/Release/QuanPaste-p.build/Objects-normal/arm64/QuanPaste-primary.swiftconstvalues"
-if [[ ! -s "$const" || "$const" -ot native/macos/Sources/QuanPaste/Intents.swift ]]; then
+printf '%s\n' "$PWD"/Sources/QuanPaste/*.swift >"$work/sources"
+const="$PWD/.build/out/Intermediates.noindex/QuanPaste.build/Release/QuanPaste-p.build/Objects-normal/arm64/QuanPaste-primary.swiftconstvalues"
+if [[ ! -s "$const" || "$const" -ot Sources/QuanPaste/Intents.swift ]]; then
   # Legacy SwiftPM does not request constant extraction when compiling an executable.
   const="$work/intents.swiftconstvalues"
   printf '%s\n' '["AppIntent","AppShortcutsProvider"]' >"$work/protocols.json"
   xcrun swiftc -c -o "$work/Intents.o" -module-name QuanPaste -target arm64-apple-macosx14.0 \
     -I "$bin" -I "$bin/Modules" \
-    -Xcc "-fmodule-map-file=$PWD/native/macos/Sources/CWebP/module.modulemap" \
+    -Xcc "-fmodule-map-file=$PWD/Sources/CWebP/module.modulemap" \
     -const-gather-protocols-list "$work/protocols.json" -emit-const-values-path "$const" \
-    native/macos/Sources/QuanPaste/Intents.swift
+    Sources/QuanPaste/Intents.swift
 fi
 printf '%s\n' "$const" >"$work/constants"
 xcrun appintentsmetadataprocessor --output "$output" --module-name QuanPaste \

@@ -30,7 +30,7 @@ diff -qr "$app" "$mountpoint/QuanPaste.app"
 [[ "$(readlink "$mountpoint/Applications")" == /Applications ]]
 cleanup
 trap - EXIT
-QUANPASTE_VERIFY_HANDOFF=1 swift test --package-path native/macos \
+QUANPASTE_VERIFY_HANDOFF=1 swift test \
   --filter IntegrationTests.testCompositeTransferAndExpiry
 "$bin" --test
 "$bin" --help

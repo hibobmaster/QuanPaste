@@ -60,7 +60,7 @@ final class IntegrationTests: XCTestCase {
     ]
     try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0).write(
       to: contents.appendingPathComponent("Info.plist"))
-    let repo = (0..<5).reduce(URL(fileURLWithPath: #filePath)) { url, _ in
+    let repo = (0..<3).reduce(URL(fileURLWithPath: #filePath)) { url, _ in
       url.deletingLastPathComponent()
     }
     let source = repo.appendingPathComponent("packaging/macos/fixtures/ReceivePNG.swift")
