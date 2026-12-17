@@ -1,28 +1,31 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 · 2026-12-17
 
-### Capture and redaction fixes
+### Capture, redaction, and Shortcuts
 
 - **Multi-display capture** — Fixed a crash when starting a screenshot on a Mac with multiple displays. Region detection follows the pointer across displays and selects only the part of a spanning window visible on the current display.
 - **Multilingual redaction** — Improved detection of passwords, keys, and tokens when a label immediately follows Chinese, Japanese, or Korean text. Password detection also handles common OCR errors (`passwora`, `passw0rd`, and `passw0ra`) when the label has an explicit separator.
+- **Shortcuts** — The Capture action now passes PNG data directly to the next action and cleans up its temporary file.
+- **Privacy** — Open the privacy policy from Settings → About, even when no website is configured.
 
-### Mac App Store submission · 1.1.0 (11) · 2026-12-17
-
-The sandboxed build submitted for review includes both fixes above. They were made after the `v1.1.0` tag used for the DMG release.
+### Mac App Store sandbox support
 
 - **Control selection** — QuanPaste uses visible edges to detect controls in the sandbox. Press Tab or use the scroll wheel to cycle through candidate regions.
 - **Input permissions** — Automatic scrolling and Super Capture use optional Input Events access. Manual scrolling remains available without it.
 - **Export folders and external editors** — QuanPaste remembers user-selected folders and apps across launches and follows renamed export folders.
-- **Shortcuts** — The Capture action now passes PNG data directly to the next action and cleans up its temporary file.
-- **Privacy** — Added an in-app privacy policy and localized guidance on screen recording, input permissions, and local storage.
-- **Packaging** — Added [sandbox tests and Mac App Store builds](docs/mac-app-store.md) with a privacy manifest and signed installer checks. Automatic signing now verifies that the app signature covers the localization files and rejects a separate development signature on the resource bundle.
+- **Privacy** — Added localized guidance on screen recording, input permissions, and local storage.
+- **Packaging** — Added sandbox tests, a privacy manifest, and signed installer checks that verify the app signature covers the localization files.
 
 ## 1.1.0 · 2026-12-17
 
 - **Natural Region Auto-Targeting**: Automatically selects the most natural capture target while hovering (full window along title bars, window borders, and compact windows; nested modals, media, cards, and panes inside large windows) and prevents same-app dialogs or secondary windows from being swallowed by background windows.
 - **Rounded Card, Pill & Web Detection**: Upgraded visual edge detection with full-ray run-length scanning, endpoint and max-gap continuity checks, and corner-arc/cap validation to accurately hug large rounded cards, widgets, pill controls, and dense web containers without merging stacked sibling controls or overflowing onto scrollbars.
 - **Smarter `Tab` Tracking & Hover Performance**: Added batched 36-level Accessibility probing with scroll-viewport clipping and wrapper deduplication, preserved `Tab` granularity while moving the pointer within the same window, and introduced fail-fast border checks with frozen-screen spatial caching for responsive hover tracking.
+
+### Mac App Store submission · 1.1.0 (11) · 2026-12-17
+
+The [sandboxed build](docs/mac-app-store.md) submitted for review included the multi-display capture and multilingual redaction fixes made after the `v1.1.0` DMG release. Both fixes reached the DMG in 1.2.0.
 
 ## 1.0.0 · 2026-12-16
 

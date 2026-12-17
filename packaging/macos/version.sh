@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Shared by local, development and distribution packaging.
-export QUANPASTE_VERSION=1.1.0
-export QUANPASTE_BUILD=11
+export QUANPASTE_VERSION=1.2.0
+export QUANPASTE_BUILD=12
 export QUANPASTE_BUNDLE_ID="${QUANPASTE_BUNDLE_ID:-com.bobmaster.quanpaste}"
 export LIBWEBP_VERSION=1.6.0
 export LIBWEBP_SHA256=e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564
