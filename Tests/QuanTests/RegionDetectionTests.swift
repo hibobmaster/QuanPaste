@@ -359,6 +359,66 @@ final class RegionDetectionTests: XCTestCase {
     XCTAssertTrue(prunedSubs.contains { $0.rect == CGRect(x: 460, y: 500, width: 300, height: 200) })
   }
 
+  @MainActor func testMultiDisplayDetectionIgnoresRemoteCursorAndResumesOnEntry() throws {
+    _ = NSApplication.shared
+    let env = AppEnvironment.ephemeral(prefix: "MultiDisplayDetection")
+    defer { env.cleanup() }
+    let top = NSScreen.screens.first?.frame.maxY ?? 240
+    let primary = CGRect(x: 0, y: top - 240, width: 320, height: 240)
+    let image = try XCTUnwrap(RenderPipeline.bitmap(640, 480)?.makeImage())
+    let edges = Edges(image)
+    let window = DetectedWindow(
+      pid: 9001, windowID: 101, layer: 0, bounds: CGRect(x: 80, y: 60, width: 160, height: 120),
+      kind: .window)
+    for frame in [
+      primary.offsetBy(dx: 320, dy: 0), primary.offsetBy(dx: -320, dy: 0),
+      primary.offsetBy(dx: 0, dy: 240), primary.offsetBy(dx: 0, dy: -240),
+    ] {
+      env.agent.detectedWindows = []
+      let editor = Editor(image, frame, false, environment: env)
+      env.agent.detectedWindows = [window]
+      editor.cursor = CGPoint(
+        x: (primary.midX - frame.minX) * editor.scale,
+        y: (primary.midY - frame.minY) * editor.scale)
+      // Re-run detection just as the asynchronous edge map becomes available.
+      editor.edges = edges
+      editor.detect()
+      XCTAssertEqual(editor.detectedChoices, [DetectedChoice(rect: editor.full, kind: .screen)])
+
+      // A spanning window should only be selectable on the display under the pointer.
+      let spanning = DetectedWindow(
+        pid: window.pid, windowID: 102, layer: 0,
+        bounds: window.bounds.union(window.bounds.offsetBy(dx: frame.minX, dy: primary.minY - frame.minY)),
+        kind: .window)
+      env.agent.detectedWindows = [spanning]
+      editor.detect()
+      XCTAssertEqual(editor.detectedChoices, [DetectedChoice(rect: editor.full, kind: .screen)])
+      editor.cursor = CGPoint(x: 320, y: 240)
+      editor.axProbedCells[window.pid] = [editor.cellKey(for: editor.cursor)]
+      editor.detect()
+      let expected = CGRect(
+        x: (spanning.bounds.minX - frame.minX) * editor.scale,
+        y: (top - spanning.bounds.maxY - frame.minY) * editor.scale,
+        width: spanning.bounds.width * editor.scale, height: spanning.bounds.height * editor.scale)
+      XCTAssertEqual(editor.hoverChoice, DetectedChoice(rect: expected.intersection(editor.full), kind: .window))
+    }
+  }
+
+  func testEdgeDetectionRejectsInvalidWindowClips() throws {
+    let context = try XCTUnwrap(RenderPipeline.bitmap(320, 240))
+    context.setFillColor(CGColor(gray: 1, alpha: 1))
+    context.fill(CGRect(x: 80, y: 60, width: 160, height: 120))
+    let edges = Edges(try XCTUnwrap(context.makeImage()))
+    let center = CGPoint(x: 160, y: 120)
+    XCTAssertFalse(edges.boxes(center).isEmpty)
+    XCTAssertTrue(edges.boxes(CGPoint(x: CGFloat.infinity, y: 120)).isEmpty)
+    XCTAssertTrue(edges.boxes(CGPoint(x: 160, y: CGFloat.nan)).isEmpty)
+    for rect in [CGRect.null, .zero, .infinite, CGRect(x: 10, y: CGFloat.nan, width: 100, height: 60)] {
+      XCTAssertTrue(edges.boxes(center, in: rect).isEmpty)
+      XCTAssertFalse(edges.hasEdgeSupport(for: rect))
+    }
+  }
+
   @MainActor func testTabScopeContinuityAcrossMouseMovementAndSelectionReset() throws {
     _ = NSApplication.shared
     let env = AppEnvironment.ephemeral(prefix: "RegionContinuity")

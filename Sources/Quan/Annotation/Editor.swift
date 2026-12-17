@@ -364,11 +364,22 @@ package class Editor: NSView {
     pendingTabStep = 0
     pendingTabBaseRect = nil
     lockedAnchor = nil
+    detectGeneration += 1
+    let generation = detectGeneration
+    // Capture creates one editor per display, all initialized with the same global pointer.
+    guard full.contains(cursor) else {
+      resetPreferredScope()
+      currentPrimaryWindowID = nil
+      currentPrimaryRect = nil
+      lastDetectedCursor = nil
+      detectedChoices = [DetectedChoice(rect: full, kind: .screen)]
+      candidate = 0
+      axResolvedGeneration = generation
+      return
+    }
     if !preserveScope {
       resetPreferredScope()
     }
-    detectGeneration += 1
-    let generation = detectGeneration
     let revision = edgeRevision
     let top = NSScreen.screens.first?.frame.maxY ?? screen.maxY
     let pos = CGPoint(x: cursor.x / scale + screen.minX, y: top - screen.minY - cursor.y / scale)

@@ -445,20 +445,37 @@ package struct Edges {
     return nil
   }
 
-  /// Checks whether a rectangle (in image pixel coordinates) aligns with continuous visual borders.
-  func hasEdgeSupport(for rect: CGRect) -> Bool {
-    guard width > 8, height > 8, step > 0 else { return false }
+  // A window on a different display can produce CGRect.null, whose origin is infinite.
+  // Bound coordinates in pixel space before converting to integer sample indices.
+  private func gridBounds(for rect: CGRect) -> (l: Int, r: Int, t: Int, b: Int)? {
+    guard !rect.isEmpty, !rect.isInfinite, rect.minX.isFinite, rect.maxX.isFinite,
+      rect.minY.isFinite, rect.maxY.isFinite
+    else { return nil }
+    let bounds = CGRect(x: 0, y: 0, width: CGFloat(width) * step, height: CGFloat(height) * step)
+    let rect = rect.intersection(bounds)
+    guard !rect.isEmpty else { return nil }
     let l = min(width - 1, max(0, Int((rect.minX / step).rounded())))
     let r = min(width - 1, max(0, Int((rect.maxX / step).rounded()) - 1))
     let b = min(height - 1, max(0, height - 1 - Int((rect.minY / step).rounded())))
     let t = min(height - 1, max(0, height - 1 - (Int((rect.maxY / step).rounded()) - 1)))
+    return (l, r, t, b)
+  }
+
+  /// Checks whether a rectangle (in image pixel coordinates) aligns with continuous visual borders.
+  func hasEdgeSupport(for rect: CGRect) -> Bool {
+    guard width > 8, height > 8, step > 0, let (l, r, t, b) = gridBounds(for: rect) else {
+      return false
+    }
     guard r - l >= 14, b - t >= 10 else { return false }
     return rectSupport(l: l, r: r, t: t, b: b, allowThreeSides: true) != nil
   }
 
   /// Finds up to 4 continuous bordered visual boxes around `point` (optionally clipped to a window rect).
   func boxes(_ point: CGPoint, in clip: CGRect? = nil) -> [CGRect] {
-    guard width > 8, height > 8, step > 0 else { return [] }
+    guard width > 8, height > 8, step > 0,
+      point.x >= 0, point.x < CGFloat(width) * step,
+      point.y >= 0, point.y < CGFloat(height) * step
+    else { return [] }
     let gx = Int(point.x / step)
     let gy = height - 1 - Int(point.y / step)
 
@@ -467,10 +484,8 @@ package struct Edges {
     let clipMinY: Int
     let clipMaxY: Int
     if let clip {
-      clipMinX = min(width - 1, max(0, Int((clip.minX / step).rounded())))
-      clipMaxX = min(width - 1, max(0, Int((clip.maxX / step).rounded()) - 1))
-      clipMaxY = min(height - 1, max(0, height - 1 - Int((clip.minY / step).rounded())))
-      clipMinY = min(height - 1, max(0, height - 1 - (Int((clip.maxY / step).rounded()) - 1)))
+      guard let limits = gridBounds(for: clip) else { return [] }
+      (clipMinX, clipMaxX, clipMinY, clipMaxY) = limits
     } else {
       clipMinX = 0
       clipMaxX = width - 1

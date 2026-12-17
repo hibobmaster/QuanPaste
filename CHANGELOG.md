@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Multi-Display Capture** — Fixed a crash when starting a screenshot on a Mac with multiple displays. Region detection now follows the pointer across displays and selects only the visible portion of a spanning window on the display under the pointer.
+
 ## 1.1.0 · 2026-12-17
 
 - **Natural Region Auto-Targeting**: Automatically selects the most natural capture target while hovering (full window along title bars, window borders, and compact windows; nested modals, media, cards, and panes inside large windows) and prevents same-app dialogs or secondary windows from being swallowed by background windows.
