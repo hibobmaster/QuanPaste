@@ -80,7 +80,32 @@ package class Editor: NSView {
   private static let axQueue = DispatchQueue(
     label: "\(AppIdentity.bundleIdentifier).ax-detect", qos: .userInitiated)
   private var axWork: DispatchWorkItem?
+  private var axDebounce: DispatchWorkItem?
+  private var pendingAXLauncher: (() -> Void)?
   private var detectGeneration = 0
+  private var axResolvedGeneration = 0
+  private var pendingTabStep = 0
+  private var pendingTabBaseRect: CGRect?
+  private struct RectKey: Hashable {
+    let x, y, w, h: Int
+    init(_ r: CGRect) {
+      x = Int(r.minX.rounded())
+      y = Int(r.minY.rounded())
+      w = Int(r.width.rounded())
+      h = Int(r.height.rounded())
+    }
+  }
+  var axCache = [pid_t: [AXRegionSample]]()
+  var axProbedCells = [pid_t: Set<Int64>]()
+  private var edgeBoxCache = [Int64: [CGRect]]()
+  private var edgeSupportCache = [RectKey: Bool]()
+  private var lastDetectedCursor: CGPoint?
+  private var currentPrimaryWindowID: CGWindowID?
+  private var currentPrimaryRect: CGRect?
+  var preferredScope: DetectionScope = .auto
+  var preferredWindowID: CGWindowID?
+  var preferredAreaRatio: CGFloat?
+  var lockedBehindRect: CGRect?
   var lockedAnchor: CGPoint?
   var scrollAccumulator: CGFloat = 0
   package var edges: Edges?
@@ -125,6 +150,13 @@ package class Editor: NSView {
     edges = nil
     edgeRevision += 1
     let current = edgeRevision
+    axCache.removeAll()
+    axProbedCells.removeAll()
+    edgeBoxCache.removeAll()
+    edgeSupportCache.removeAll()
+    axDebounce?.cancel()
+    axDebounce = nil
+    pendingAXLauncher = nil
     if !picker {
       detect()
     } else {
@@ -136,9 +168,11 @@ package class Editor: NSView {
       DispatchQueue.main.async { [weak self = self] in
         guard self?.edgeRevision == current else { return }
         self?.edges = edges
-        if self?.candidate == 0 && self?.lockedAnchor == nil && self?.selection == nil {
-          self?.detect()
-          self?.needsDisplay = true
+        self?.edgeBoxCache.removeAll()
+        self?.edgeSupportCache.removeAll()
+        if let self, self.lockedAnchor == nil && self.selection == nil {
+          self.detect(preserveScope: self.preferredScope != .auto)
+          self.needsDisplay = true
         }
       }
     }
@@ -151,8 +185,15 @@ package class Editor: NSView {
     NotificationCenter.default.removeObserver(
       self, name: .captureToolbarDidChange, object: nil)
     guard let window else {
+      axDebounce?.cancel()
+      axDebounce = nil
+      pendingAXLauncher = nil
       axWork?.cancel()
       axWork = nil
+      axCache.removeAll()
+      axProbedCells.removeAll()
+      edgeBoxCache.removeAll()
+      edgeSupportCache.removeAll()
       cancelInlineText()
       closeColorPicker()
       clearSizeHint()
@@ -183,11 +224,149 @@ package class Editor: NSView {
       x: Rules.coordinate(position: p.x - offset.x, scale: scale, bound: full.width),
       y: Rules.coordinate(position: p.y - offset.y, scale: scale, bound: full.height))
   }
-  package func detect(immediateAX: Bool = false) {
+
+  func cellKey(for point: CGPoint) -> Int64 {
+    let cellSize = max(8, 8 * scale)
+    let cx = Int64(floor(point.x / cellSize))
+    let cy = Int64(floor(point.y / cellSize))
+    return (cx << 32) ^ (cy & 0xFFFF_FFFF)
+  }
+
+  private func resetPreferredScope() {
+    preferredScope = .auto
+    preferredWindowID = nil
+    preferredAreaRatio = nil
+    lockedBehindRect = nil
+  }
+
+  private func updateScopeFromChoice() {
+    preferredWindowID = currentPrimaryWindowID
+    let choice = hoverChoice
+    switch choice.kind {
+    case .window, .floating, .menuBar, .widget:
+      preferredScope = .window
+      preferredAreaRatio = nil
+      lockedBehindRect = nil
+    case .scrollArea, .region, .visual:
+      preferredScope = .container
+      if let win = currentPrimaryRect, win.width > 0, win.height > 0 {
+        preferredAreaRatio = (choice.rect.width * choice.rect.height) / (win.width * win.height)
+      } else {
+        preferredAreaRatio = nil
+      }
+      lockedBehindRect = nil
+    case .element:
+      preferredScope = .element
+      preferredAreaRatio = nil
+      lockedBehindRect = nil
+    case .behindWindow:
+      preferredScope = .behindWindow
+      preferredAreaRatio = nil
+      lockedBehindRect = choice.rect
+    case .screen:
+      preferredScope = .screen
+      preferredAreaRatio = nil
+      lockedBehindRect = nil
+    }
+  }
+
+  private func mergeAXSamples(_ fresh: [AXRegionSample], for pid: pid_t) {
+    let tol = max(3, 4 * scale)
+    var cached = axCache[pid] ?? []
+    for sample in fresh {
+      if let idx = cached.firstIndex(where: {
+        $0.role == sample.role && RegionDetector.nearlyEqual($0.rect, sample.rect, tolerance: tol)
+      }) {
+        cached[idx] = sample
+      } else {
+        cached.append(sample)
+      }
+    }
+    if cached.count > 80 {
+      cached = Array(cached.suffix(80))
+    }
+    axCache[pid] = cached
+  }
+
+  private func cachedEdgeBoxes(
+    at point: CGPoint, windowID: CGWindowID?, clip: CGRect?
+  ) -> [CGRect] {
+    guard let edges else { return [] }
+    let key =
+      cellKey(for: point)
+      ^ (Int64(windowID ?? 0) &* Int64(bitPattern: 0x9E37_79B9_7F4A_7C15))
+    if let hit = edgeBoxCache[key] { return hit }
+    let boxes = edges.boxes(point, in: clip)
+    if edgeBoxCache.count >= 512 { edgeBoxCache.removeAll() }
+    edgeBoxCache[key] = boxes
+    return boxes
+  }
+
+  private func enrichedSamples(_ raw: [AXRegionSample]) -> [AXRegionSample] {
+    guard let edges else { return raw }
+    return raw.map { sample in
+      if sample.edgeConfirmed { return sample }
+      let key = RectKey(sample.rect)
+      let confirmed: Bool
+      if let cached = edgeSupportCache[key] {
+        confirmed = cached
+      } else {
+        let value = edges.hasEdgeSupport(for: sample.rect)
+        if edgeSupportCache.count >= 512 { edgeSupportCache.removeAll() }
+        edgeSupportCache[key] = value
+        confirmed = value
+      }
+      return AXRegionSample(
+        rect: sample.rect, role: sample.role, subrole: sample.subrole, edgeConfirmed: confirmed)
+    }
+  }
+
+  nonisolated private static func fetchAXAttributes(_ element: AXUIElement) -> (
+    frame: CGRect?, role: String, subrole: String, parent: AXUIElement?
+  ) {
+    let attrs =
+      [
+        kAXPositionAttribute, kAXSizeAttribute, kAXRoleAttribute, kAXSubroleAttribute,
+        kAXParentAttribute,
+      ] as CFArray
+    var valuesRef: CFArray?
+    guard
+      AXUIElementCopyMultipleAttributeValues(element, attrs, [], &valuesRef) == .success,
+      let values = valuesRef as? [AnyObject], values.count == 5
+    else {
+      return (nil, "", "", nil)
+    }
+    var origin = CGPoint.zero
+    var size = CGSize.zero
+    let frame: CGRect?
+    if CFGetTypeID(values[0]) == AXValueGetTypeID(),
+      CFGetTypeID(values[1]) == AXValueGetTypeID(),
+      AXValueGetValue(values[0] as! AXValue, .cgPoint, &origin),
+      AXValueGetValue(values[1] as! AXValue, .cgSize, &size)
+    {
+      frame = CGRect(origin: origin, size: size)
+    } else {
+      frame = nil
+    }
+    let role = values[2] as? String ?? ""
+    let subrole = values[3] as? String ?? ""
+    let parent: AXUIElement? =
+      CFGetTypeID(values[4]) == AXUIElementGetTypeID() ? (values[4] as! AXUIElement) : nil
+    return (frame, role, subrole, parent)
+  }
+
+  package func detect(immediateAX: Bool = false, preserveScope: Bool = false) {
+    axDebounce?.cancel()
+    axDebounce = nil
+    pendingAXLauncher = nil
     axWork?.cancel()
     axWork = nil
+    pendingTabStep = 0
+    pendingTabBaseRect = nil
     lockedAnchor = nil
-    candidate = 0
+    if !preserveScope {
+      resetPreferredScope()
+    }
     detectGeneration += 1
     let generation = detectGeneration
     let revision = edgeRevision
@@ -210,83 +389,183 @@ package class Editor: NSView {
       }
       : environment.agent.detectedWindows
     let resolved = RegionDetector.windows(at: pos, in: snapshot)
+    if preserveScope && resolved.primary?.windowID != preferredWindowID {
+      resetPreferredScope()
+    }
+    currentPrimaryWindowID = resolved.primary?.windowID
     let primaryLocal = resolved.primaryBounds.map(local)
+    currentPrimaryRect = primaryLocal
+    lastDetectedCursor = cursor
     let auxLocal = resolved.auxSubRect.map(local)
     let behindLocal = resolved.behind.map { local($0.bounds) }
-    let edgeBox = preferScroll ? nil : edges?.box(cursor)
-    detectedChoices = RegionDetector.buildChoices(
+    let edgeBoxes =
+      preferScroll
+      ? [] : cachedEdgeBoxes(at: cursor, windowID: resolved.primary?.windowID, clip: primaryLocal)
+
+    let cachedSamples: [AXRegionSample]
+    if let primary = resolved.primary, primary.kind != .menuBar {
+      let matching = (axCache[primary.pid] ?? []).filter { $0.rect.contains(cursor) }.sorted {
+        ($0.rect.width * $0.rect.height) < ($1.rect.width * $1.rect.height)
+      }
+      cachedSamples = enrichedSamples(matching)
+    } else {
+      cachedSamples = []
+    }
+
+    let initialPlan = RegionDetector.plan(
       cursor: cursor, full: full, scale: scale, preferScroll: preferScroll,
       primaryKind: resolved.primary?.kind, primaryRect: primaryLocal, auxSubRect: auxLocal,
-      behindRects: behindLocal, axSamples: [], edgeBox: edgeBox)
+      behindRects: behindLocal, axSamples: cachedSamples, edgeBoxes: edgeBoxes,
+      scope: preferredScope, preferredAreaRatio: preferredAreaRatio,
+      lockedBehindRect: lockedBehindRect)
+    detectedChoices = initialPlan.choices
+    candidate = initialPlan.defaultIndex
 
     guard let primary = resolved.primary, primary.kind != .menuBar, AXIsProcessTrusted() else {
+      axResolvedGeneration = generation
       return
     }
     let pid = primary.pid
     let old = cursor
-    let work = DispatchWorkItem { [weak self] in
-      let target = AXUIElementCreateApplication(pid)
-      AXUIElementSetMessagingTimeout(target, 0.08)
-      var element: AXUIElement?
-      guard
-        AXUIElementCopyElementAtPosition(target, Float(pos.x), Float(pos.y), &element) == .success,
-        let el = element
-      else { return }
-      var samples = [AXRegionSample]()
-      var current = el
-      for _ in 0..<(preferScroll ? 14 : 10) {
-        if let frame = current.captureFrame {
-          let r = local(frame)
-          if !r.isEmpty && r.contains(old) {
-            var roleRef: CFTypeRef?
-            let role =
-              AXUIElementCopyAttributeValue(current, kAXRoleAttribute as CFString, &roleRef)
-                == .success ? (roleRef as? String ?? "") : ""
-            samples.append(AXRegionSample(rect: r, role: role))
-          }
-        }
-        var parent: CFTypeRef?
-        guard
-          AXUIElementCopyAttributeValue(current, kAXParentAttribute as CFString, &parent)
-            == .success, let parent, CFGetTypeID(parent) == AXUIElementGetTypeID()
-        else { break }
-        current = parent as! AXUIElement
-      }
-      DispatchQueue.main.async { [weak self] in
-        guard let self, self.edgeRevision == revision, self.detectGeneration == generation,
-          self.selection == nil
-        else { return }
-        let previousRect = self.hover
-        let updated = RegionDetector.buildChoices(
-          cursor: old, full: full, scale: scale, preferScroll: preferScroll,
-          primaryKind: primary.kind, primaryRect: primaryLocal, auxSubRect: auxLocal,
-          behindRects: behindLocal, axSamples: samples,
-          edgeBox: preferScroll ? nil : self.edges?.box(old))
-        guard !updated.isEmpty else { return }
-        if self.candidate == 0 {
-          self.detectedChoices = updated
-        } else if let idx = updated.firstIndex(where: {
-          RegionDetector.nearlyEqual($0.rect, previousRect, tolerance: max(3, 4 * scale))
-        }) {
-          self.detectedChoices = updated
-          self.candidate = idx
-        }
-        self.needsDisplay = true
-      }
+    let cell = cellKey(for: old)
+    if !immediateAX && axProbedCells[pid]?.contains(cell) == true {
+      axResolvedGeneration = generation
+      return
     }
-    axWork = work
-    if immediateAX {
+
+    let launchProbe: () -> Void = { [weak self] in
+      guard let self, self.detectGeneration == generation, self.edgeRevision == revision else {
+        return
+      }
+      let work = DispatchWorkItem { [weak self] in
+        let target = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(target, 0.15)
+        var element: AXUIElement?
+        guard
+          AXUIElementCopyElementAtPosition(target, Float(pos.x), Float(pos.y), &element)
+            == .success,
+          let el = element
+        else {
+          DispatchQueue.main.async { [weak self] in
+            guard let self, self.detectGeneration == generation else { return }
+            self.axResolvedGeneration = generation
+          }
+          return
+        }
+        var samples = [AXRegionSample]()
+        var current = el
+        for _ in 0..<36 {
+          AXUIElementSetMessagingTimeout(current, 0.08)
+          let info = Self.fetchAXAttributes(current)
+          if let frame = info.frame {
+            let r = local(frame)
+            if !r.isEmpty && r.contains(old) {
+              samples.append(AXRegionSample(rect: r, role: info.role, subrole: info.subrole))
+            }
+          }
+          if info.role == kAXWindowRole || info.role == kAXApplicationRole { break }
+          guard let next = info.parent else { break }
+          current = next
+        }
+        DispatchQueue.main.async { [weak self] in
+          guard let self, self.edgeRevision == revision, self.detectGeneration == generation,
+            self.selection == nil
+          else { return }
+          self.axResolvedGeneration = generation
+          self.axProbedCells[pid, default: []].insert(cell)
+          let activeSamples = self.enrichedSamples(samples)
+          self.mergeAXSamples(activeSamples, for: pid)
+          let updatedBoxes =
+            preferScroll
+            ? [] : self.cachedEdgeBoxes(at: old, windowID: primary.windowID, clip: primaryLocal)
+
+          if self.pendingTabStep != 0 {
+            let fullPlan = RegionDetector.plan(
+              cursor: old, full: full, scale: scale, preferScroll: preferScroll,
+              primaryKind: primary.kind, primaryRect: primaryLocal, auxSubRect: auxLocal,
+              behindRects: behindLocal, axSamples: activeSamples, edgeBoxes: updatedBoxes)
+            let count = fullPlan.choices.count
+            guard count > 0 else { return }
+            let baseIdx =
+              self.pendingTabBaseRect.flatMap { rect in
+                fullPlan.choices.firstIndex(where: {
+                  RegionDetector.nearlyEqual($0.rect, rect, tolerance: max(3, 4 * scale))
+                })
+              } ?? fullPlan.defaultIndex
+            let step = self.pendingTabStep
+            self.pendingTabStep = 0
+            self.pendingTabBaseRect = nil
+            self.detectedChoices = fullPlan.choices
+            self.candidate = ((baseIdx + step) % count + count) % count
+            self.lockedAnchor = old
+            self.updateScopeFromChoice()
+            self.needsDisplay = true
+            return
+          }
+
+          let updatedPlan = RegionDetector.plan(
+            cursor: old, full: full, scale: scale, preferScroll: preferScroll,
+            primaryKind: primary.kind, primaryRect: primaryLocal, auxSubRect: auxLocal,
+            behindRects: behindLocal, axSamples: activeSamples, edgeBoxes: updatedBoxes,
+            scope: self.preferredScope, preferredAreaRatio: self.preferredAreaRatio,
+            lockedBehindRect: self.lockedBehindRect)
+          guard !updatedPlan.choices.isEmpty else { return }
+          let previousRect = self.hover
+          if self.lockedAnchor == nil {
+            self.detectedChoices = updatedPlan.choices
+            self.candidate = updatedPlan.defaultIndex
+          } else if let idx = updatedPlan.choices.firstIndex(where: {
+            RegionDetector.nearlyEqual($0.rect, previousRect, tolerance: max(3, 4 * scale))
+          }) {
+            self.detectedChoices = updatedPlan.choices
+            self.candidate = idx
+          }
+          self.needsDisplay = true
+        }
+      }
+      self.axWork = work
       Self.axQueue.async(execute: work)
+    }
+
+    if immediateAX {
+      launchProbe()
     } else {
-      Self.axQueue.asyncAfter(deadline: .now() + .milliseconds(35), execute: work)
+      pendingAXLauncher = launchProbe
+      let debounce = DispatchWorkItem { [weak self] in
+        guard let self, self.detectGeneration == generation, self.edgeRevision == revision else {
+          return
+        }
+        let launcher = self.pendingAXLauncher
+        self.axDebounce = nil
+        self.pendingAXLauncher = nil
+        launcher?()
+      }
+      axDebounce = debounce
+      DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(22), execute: debounce)
     }
   }
   func cycleCandidate(step: Int, clearSelection: Bool = false) {
+    if clearSelection && selection != nil {
+      selection = nil
+      if lastDetectedCursor == nil || lastDetectedCursor!.distance(cursor) > 4 * scale {
+        detect(immediateAX: true, preserveScope: false)
+      }
+    }
     guard !detectedChoices.isEmpty else { return }
+    if axResolvedGeneration != detectGeneration, pendingAXLauncher != nil || axWork != nil {
+      if pendingTabBaseRect == nil { pendingTabBaseRect = hover }
+      pendingTabStep += step
+      if let launcher = pendingAXLauncher {
+        axDebounce?.cancel()
+        axDebounce = nil
+        pendingAXLauncher = nil
+        launcher()
+      }
+    }
     let count = detectedChoices.count
     candidate = ((candidate + step) % count + count) % count
     lockedAnchor = cursor
-    if clearSelection { selection = nil }
+    updateScopeFromChoice()
     needsDisplay = true
   }
   var hoverChoice: DetectedChoice {

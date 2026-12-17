@@ -48,12 +48,16 @@ extension Editor {
     }
     if selection == nil && canvas == nil {
       if let anchor = lockedAnchor,
-        cursor.distance(anchor) <= 10 * scale,
-        hover.insetBy(dx: -4 * scale, dy: -4 * scale).contains(cursor)
+        cursor.distance(anchor) <= 14 * scale,
+        hover.insetBy(dx: -6 * scale, dy: -6 * scale).contains(cursor)
       {
         // Preserve the user's Tab/scroll-wheel candidate through natural hand micro-jitter.
+      } else if preferredScope == .screen, let anchor = lockedAnchor,
+        cursor.distance(anchor) <= 36 * scale
+      {
+        // Keep explicit full-screen Tab selection stable across modest pointer motion.
       } else {
-        detect()
+        detect(preserveScope: preferredScope != .auto && preferredScope != .screen)
       }
     }
     updateResizeCursor(at: e.locationInWindow)
@@ -347,6 +351,10 @@ extension Editor {
     if initial != nil {
       if selection?.isEmpty != false { selection = hover }
       lockedAnchor = nil
+      preferredScope = .auto
+      preferredWindowID = nil
+      preferredAreaRatio = nil
+      lockedBehindRect = nil
       for p in environment.agent.panels where p !== window { p.orderOut(nil) }
     }
     initial = nil
