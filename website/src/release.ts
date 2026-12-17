@@ -1,0 +1,29 @@
+export const repo = "https://github.com/hibobmaster/QuanPaste";
+export const fallback = "1.0.0";
+export async function version() {
+  try {
+    const res = await fetch(
+      "https://api.github.com/repos/hibobmaster/QuanPaste/releases/latest",
+      { signal: AbortSignal.timeout(5000) },
+    );
+    const { tag_name, assets } = await res.json();
+    if (/^v\d+\.\d+\.\d+$/.test(tag_name)) {
+      const v = tag_name.slice(1);
+      if (
+        ["", ".sha256"].every((ext) =>
+          assets.some(
+            (a: { browser_download_url: string }) =>
+              a.browser_download_url === dmg(v) + ext,
+          ),
+        )
+      )
+        return v;
+    }
+  } catch {}
+  console.warn(
+    "Release unavailable or no standard DMG. Using verified v" + fallback,
+  );
+  return fallback;
+}
+export const dmg = (v: string) =>
+  repo + "/releases/download/v" + v + "/QuanPaste-" + v + "-macos-arm64.dmg";
