@@ -34,6 +34,14 @@ Run `npm run preview` to inspect the build over HTTP. To check keyboard controls
 
 ## Deploy
 
+The [website workflow](../.github/workflows/website.yml) deploys `website/dist/` to Cloudflare Pages on pushes to `main` that change the site, PNG or GIF files in `docs/assets/`, or the workflow itself. Changes limited to the website README, browser tests, or Playwright configuration skip deployment.
+
+Set the Pages production branch to `main`. In GitHub Actions repository settings, set the secrets `CLOUDFLARE_API_TOKEN` (Cloudflare Pages Edit) and `CLOUDFLARE_ACCOUNT_ID`, and the variable `CLOUDFLARE_PROJECT_NAME` to the Pages project name.
+
+To refresh download links after a release or retry a deployment, open **Actions → Deploy website to Cloudflare Pages → Run workflow** and select `main`.
+
+### Other static hosts
+
 Copy the contents of `dist/` to a static host that serves `index.html` for directory requests. The site works at the domain root or under a subpath. Preserve the language directories and their capitalization.
 
 The built site runs independently of the repository. It requires no SPA rewrites, backend services, or runtime environment variables.
