@@ -1,12 +1,14 @@
 export const repo = "https://github.com/hibobmaster/QuanPaste";
 export const fallback = "1.0.0";
-export async function version() {
+export async function version(release?: string) {
   try {
-    const res = await fetch(
-      "https://api.github.com/repos/hibobmaster/QuanPaste/releases/latest",
-      { signal: AbortSignal.timeout(5000) },
-    );
-    const { tag_name, assets } = await res.json();
+    const { tag_name, assets } =
+      release !== undefined
+        ? JSON.parse(release)
+        : await fetch(
+            "https://api.github.com/repos/hibobmaster/QuanPaste/releases/latest",
+            { signal: AbortSignal.timeout(5000) },
+          ).then((res) => res.json());
     if (/^v\d+\.\d+\.\d+$/.test(tag_name)) {
       const v = tag_name.slice(1);
       if (
@@ -19,7 +21,11 @@ export async function version() {
       )
         return v;
     }
-  } catch {}
+  } catch (error) {
+    if (release !== undefined) throw error;
+  }
+  if (release !== undefined)
+    throw new Error("Latest release is missing a stable tag, DMG or checksum.");
   console.warn(
     "Release unavailable or no standard DMG. Using verified v" + fallback,
   );

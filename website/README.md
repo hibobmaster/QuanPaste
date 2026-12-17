@@ -38,7 +38,7 @@ The [website workflow](../.github/workflows/website.yml) deploys `website/dist/`
 
 Set the Pages production branch to `main`. In GitHub Actions repository settings, set the secrets `CLOUDFLARE_API_TOKEN` (Cloudflare Pages Edit) and `CLOUDFLARE_ACCOUNT_ID`, and the variable `CLOUDFLARE_PROJECT_NAME` to the Pages project name.
 
-To refresh download links after a release or retry a deployment, open **Actions → Deploy website to Cloudflare Pages → Run workflow** and select `main`.
+After the [Release workflow](../.github/workflows/release.yml) succeeds, the website workflow automatically rebuilds from `main`. All three languages use the same verified download links. Failed or cancelled releases skip deployment. To retry a deployment, open **Actions → Deploy website to Cloudflare Pages → Run workflow** and select `main`.
 
 ### Other static hosts
 
@@ -48,7 +48,7 @@ The built site runs independently of the repository. It requires no SPA rewrites
 
 ## Maintenance
 
-- **Downloads.** At build time, `src/release.ts` checks the latest stable GitHub release. It uses the release only if the version tag and download URLs for both the standard arm64 DMG and its SHA-256 checksum match the expected format. Local development uses the verified v1.0.0 release. Production builds also fall back to that version if the request fails, GitHub rate-limits it, or only an ad-hoc build is available. Rebuild after each release and check the build log for fallback warnings.
+- **Downloads.** At build time, `src/release.ts` checks the latest stable GitHub release. It uses the release only if the version tag and download URLs for both the standard arm64 DMG and its SHA-256 checksum match the expected format. Local development uses the verified v1.0.0 release. Standalone builds fall back to that version if the request fails or the assets are unavailable. The Pages workflow uses the read-only GitHub token to fetch release metadata before building. Deployment stops if the lookup fails or the standard DMG or checksum is missing.
 - **Content & localization.** Translations live per language in `src/locales/` (`en.ts`, `zh-Hans.ts`, `zh-Hant.ts`) behind a shared TypeScript schema (`src/locales/schema.ts`) and central registry (`src/locales/index.ts`). `vite.config.ts` generates localized `/<lang>/`, `/<lang>/privacy.html`, and `/<lang>/terms.html` routes virtually in dev and emits static HTML files into `dist/<lang>/` on build—so adding a new language requires only adding a file under `src/locales/` and registering it in `src/locales/index.ts`. Download links point to the project's GitHub releases. The site serves its own demo assets and loads no third-party scripts, analytics, or fonts.
 - **Capture workbench.** `src/workbench.ts` renders a 1200 × 760 macOS specimen window with native rounded corners. Visitors can snap to detected window subviews (`Tab`), crop via handles or keyboard arrows, draw rectangles, arrows, numbered badges, or solid black masks, run auto-detect sensitive info (`Y`) with `Tab` review, spawn draggable/zoomable/opacity-adjustable desktop pins, and export cropped PNGs. All specimens use fictional sample data and never capture the visitor's screen or transmit data.
 

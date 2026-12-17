@@ -60,7 +60,10 @@ function parseRoute(path: string): {
 }
 
 export default defineConfig(async ({ command }) => {
-  const v = command === "build" ? await version() : fallback;
+  const v =
+    command === "build"
+      ? await version(process.env.QUANPASTE_RELEASE)
+      : fallback;
   const localizedPages: Plugin = {
     name: "localized-pages",
     resolveId(id) {
