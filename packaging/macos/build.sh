@@ -9,9 +9,12 @@ require_arm64
 validate_bundle_id
 mode=${1:-development}
 case "$mode" in
-  development|local|release) ;;
-  *) echo "Usage: $0 [development|local|release]" >&2; exit 2 ;;
+  development|local|release|sandbox|appstore) ;;
+  *) echo "Usage: $0 [development|local|release|sandbox|appstore]" >&2; exit 2 ;;
 esac
+if [[ "$mode" == sandbox ]]; then
+  export QUANPASTE_BUNDLE_ID="${QUANPASTE_BUNDLE_ID}.sandbox"
+fi
 mkdir -p build
 bash packaging/macos/webp.sh
 # The vision job runs these two suites from this same test bundle on macOS 26.
@@ -21,6 +24,11 @@ else
   swift test
 fi
 release_flags=(-c release -Xswiftc -Osize -Xlinker -dead_strip)
+if [[ "$mode" == sandbox ]]; then
+  release_flags+=(-Xswiftc -DQUAN_SANDBOX -Xswiftc -DQUAN_SANDBOX_TEST)
+elif [[ "$mode" == appstore ]]; then
+  release_flags+=(-Xswiftc -DQUAN_SANDBOX)
+fi
 swift build "${release_flags[@]}" --product QuanPaste
 if [[ "$mode" == development ]]; then
   swift build "${release_flags[@]}" --product QuanVerify
@@ -34,7 +42,7 @@ mkdir -p "$app/Contents/"{MacOS,Resources}
 cp "$bin/QuanPaste" "$app/Contents/MacOS/"
 strip -x "$app/Contents/MacOS/QuanPaste"
 cp -R "$bin/QuanPaste_Quan.bundle" "$app/Contents/Resources/"
-cp build/libs/WebP-LICENSE LICENSE THIRD_PARTY_NOTICES.md "$app/Contents/Resources/"
+cp build/libs/WebP-LICENSE LICENSE THIRD_PARTY_NOTICES.md packaging/macos/PrivacyInfo.xcprivacy "$app/Contents/Resources/"
 cat >"$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
@@ -46,11 +54,22 @@ cat >"$app/Contents/Info.plist" <<PLIST
 <key>CFBundleShortVersionString</key><string>$QUANPASTE_VERSION</string>
 <key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>CFBundleLocalizations</key><array/>
+<key>ITSAppUsesNonExemptEncryption</key><false/>
+<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
+if [[ -n "${QUANPASTE_WEBSITE_URL:-}" ]]; then
+  plutil -replace QPWebsiteURL -string "$QUANPASTE_WEBSITE_URL" "$app/Contents/Info.plist"
+fi
+if [[ -n "${QUANPASTE_PRIVACY_URL:-}" ]]; then
+  plutil -replace QPPrivacyPolicyURL -string "$QUANPASTE_PRIVACY_URL" "$app/Contents/Info.plist"
+fi
+if [[ -n "${QUANPASTE_SUPPORT_URL:-}" ]]; then
+  plutil -replace QPSupportURL -string "$QUANPASTE_SUPPORT_URL" "$app/Contents/Info.plist"
+fi
 for i in "${!quan_languages[@]}"; do
   plutil -insert "CFBundleLocalizations.$i" -string "${quan_languages[$i]}" "$app/Contents/Info.plist"
 done
@@ -87,15 +106,27 @@ if [[ "$mode" == development ]]; then
 PLIST
   exec bash packaging/macos/development.sh "$dest" "$dest_verify"
 fi
+if [[ "$mode" == sandbox ]]; then
+  identity=${SIGN_IDENTITY:-"Apple Development"}
+  codesign --force --sign "$identity" "$app/Contents/Resources/QuanPaste_Quan.bundle"
+  codesign --force --options runtime --sign "$identity" --entitlements packaging/macos/Sandbox.entitlements "$app"
+  codesign --verify --deep --strict "$app"
+  "$app/Contents/MacOS/QuanPaste" --sandbox-check
+  echo "$dest" >build/last-sandbox
+  echo "$app"
+  exit 0
+fi
 codesign --force --sign - "$app/Contents/Resources/QuanPaste_Quan.bundle"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 "$app/Contents/MacOS/QuanPaste" --help >/dev/null
 if "$app/Contents/MacOS/QuanPaste" --test >/dev/null 2>&1; then exit 1; fi
 if "$app/Contents/MacOS/QuanPaste" --verify-ui >/dev/null 2>&1; then exit 1; fi
+if "$app/Contents/MacOS/QuanPaste" --sandbox-check >/dev/null 2>&1; then exit 1; fi
 echo "$dest" >build/last-dist
 case "$mode" in
 release) ln -s /Applications "$dest/Applications"; bash packaging/macos/release.sh "$dest" ;;
+appstore) bash packaging/macos/appstore.sh "$dest" ;;
 local)
   ln -s /Applications "$dest/Applications"
   dmg="build/QuanPaste-$QUANPASTE_VERSION-local.dmg"

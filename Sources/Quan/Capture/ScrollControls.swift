@@ -117,8 +117,8 @@ struct ScrollControls: View {
         iconActionButton(
           systemName: model.paused ? "play.fill" : "pause.fill",
           help: model.paused
-            ? tr("scroll.resume_space")
-            : tr("scroll.pause_space")
+            ? (model.shortcutsActive ? tr("scroll.resume_space") : tr("scroll.resume"))
+            : (model.shortcutsActive ? tr("scroll.pause_space") : tr("scroll.pause"))
         ) {
           model.togglePause()
         }
@@ -140,7 +140,7 @@ struct ScrollControls: View {
         .buttonStyle(.plain)
         .opacity(model.canUndo ? 1 : 0.38)
         .disabled(!model.canUndo)
-        .help(tr("scroll.undo_last_frame_z"))
+        .help(model.shortcutsActive ? tr("scroll.undo_last_frame_z") : tr("scroll.undo_last_frame"))
       }
 
       Divider().opacity(0.5)
@@ -152,7 +152,7 @@ struct ScrollControls: View {
         }
         .buttonStyle(.bordered)
         .controlSize(.regular)
-        .help(tr("scroll.cancel_esc"))
+        .help(model.shortcutsActive ? tr("scroll.cancel_esc") : tr("recipe.cancel"))
 
         Button {
           model.finish(quickCopy: true)
@@ -175,13 +175,17 @@ struct ScrollControls: View {
         .buttonStyle(.borderedProminent)
         .controlSize(.regular)
         .disabled(!model.ready)
-        .help(tr("scroll.finish_and_edit_return"))
+        .help(
+          model.shortcutsActive ? tr("scroll.finish_and_edit_return") : tr("scroll.finish_and_edit")
+        )
       }
 
-      Text(tr("scroll.space_pause_done_esc"))
-        .font(.system(size: 10))
-        .foregroundStyle(.tertiary)
-        .lineLimit(1)
+      Text(
+        model.shortcutsActive ? tr("scroll.space_pause_done_esc") : tr("scroll.use_controls_above")
+      )
+      .font(.system(size: 10))
+      .foregroundStyle(.tertiary)
+      .lineLimit(1)
     }
     .padding(.horizontal, 12)
     .padding(.vertical, 11)

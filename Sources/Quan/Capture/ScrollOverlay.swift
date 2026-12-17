@@ -14,11 +14,12 @@ final class NonKeyPanel: Panel {
   private var globalFallback: Any?
   private var localFallback: Any?
   private weak var owner: ScrollController?
+  var interceptsKeys: Bool { tap != nil || globalFallback != nil }
 
   func start(for controller: ScrollController) {
     stop()
     owner = controller
-    if AXIsProcessTrusted() {
+    if PrivacyPane.canInterceptEvents(preferences: controller.environment.preferences) {
       let mask =
         (CGEventMask(1) << CGEventType.keyDown.rawValue)
         | (CGEventMask(1) << CGEventType.scrollWheel.rawValue)
@@ -52,11 +53,13 @@ final class NonKeyPanel: Panel {
       }
     }
     // Fallback when Accessibility is unavailable (manual mode only): observe global/local keys.
-    globalFallback = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-      let keyCode = Int64(event.keyCode)
-      let flags = event.modifierFlags
-      Task { @MainActor in _ = self?.handleKey(keyCode: keyCode, flags: flags) }
-    }
+    #if !QUAN_SANDBOX
+      globalFallback = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+        let keyCode = Int64(event.keyCode)
+        let flags = event.modifierFlags
+        Task { @MainActor in _ = self?.handleKey(keyCode: keyCode, flags: flags) }
+      }
+    #endif
     localFallback = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
       let consumed = MainActor.assumeIsolated {
         self?.handleKey(keyCode: Int64(event.keyCode), flags: event.modifierFlags) ?? false
@@ -66,7 +69,9 @@ final class NonKeyPanel: Panel {
   }
 
   func refreshForPermissionIfNeeded(for controller: ScrollController) {
-    guard tap == nil, AXIsProcessTrusted() else { return }
+    guard tap == nil,
+      PrivacyPane.canInterceptEvents(preferences: controller.environment.preferences)
+    else { return }
     start(for: controller)
   }
 

@@ -157,8 +157,8 @@ struct Preferences: View {
     aboutInfo: AboutMetadata = AboutMetadata(),
     section: Int = 0,
     screen: Bool = CGPreflightScreenCaptureAccess(),
-    access: Bool = AXIsProcessTrusted(),
-    posting: Bool = PrivacyPane.hasPostEventAccess(),
+    access: Bool = PrivacyPane.accessibilityTrusted,
+    posting: Bool? = nil,
     login: SMAppService.Status = SMAppService.mainApp.status,
     redactionCount: Int? = nil,
     toolbarPinnedCount: Int? = nil
@@ -171,7 +171,8 @@ struct Preferences: View {
     _section = State(initialValue: section)
     _screen = State(initialValue: screen)
     _access = State(initialValue: access)
-    _posting = State(initialValue: posting)
+    _posting = State(
+      initialValue: posting ?? PrivacyPane.hasPostEventAccess(preferences: environment.preferences))
     _login = State(initialValue: login)
     _redactionCount = State(
       initialValue: redactionCount ?? SensitiveCategory.enabled(environment.preferences).count)
@@ -276,8 +277,8 @@ struct Preferences: View {
       NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
     ) { _ in
       screen = CGPreflightScreenCaptureAccess()
-      access = AXIsProcessTrusted()
-      posting = PrivacyPane.hasPostEventAccess()
+      access = PrivacyPane.accessibilityTrusted
+      posting = PrivacyPane.hasPostEventAccess(preferences: environment.preferences)
       login = SMAppService.mainApp.status
       redactionCount = SensitiveCategory.enabled(environment.preferences).count
       toolbarPinnedCount = ToolbarConfig.load(from: environment.preferences).pinned.count
@@ -334,7 +335,8 @@ struct Preferences: View {
       SettingsControl(tr("settings.clipboard_external_app_and")) {
         Button(tr("settings.configure")) { integrations = true }
           .sheet(isPresented: $integrations) {
-            IntegrationSettings().defaultAppStorage(environment.preferences)
+            IntegrationSettings(preferences: environment.preferences)
+              .defaultAppStorage(environment.preferences)
           }
       }
       Divider()
@@ -396,7 +398,15 @@ struct Preferences: View {
         Divider()
         SettingsControl(tr("settings.folder")) {
           Button {
-            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+            #if QUAN_SANDBOX
+              if let url = Export(environment: environment).revealOrChooseFolder(
+                preferences: environment.preferences)
+              {
+                path = url.path
+              }
+            #else
+              NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+            #endif
           } label: {
             HStack(spacing: 4) {
               Image(systemName: "folder").foregroundStyle(.secondary).frame(width: 20, height: 20)
@@ -417,14 +427,22 @@ struct Preferences: View {
               }
             }
           Button(tr("integration.choose_2")) {
-            let p = NSOpenPanel()
-            p.canChooseFiles = false
-            p.canChooseDirectories = true
-            p.canCreateDirectories = true
-            if p.runModal() == .OK, let url = p.url {
-              path = url.path
-              environment.preferences.removeObject(forKey: "lastSaveDirectory")
-            }
+            #if QUAN_SANDBOX
+              if let url = Export.chooseFolder(
+                startingAt: path, preferences: environment.preferences)
+              {
+                path = url.path
+              }
+            #else
+              let p = NSOpenPanel()
+              p.canChooseFiles = false
+              p.canChooseDirectories = true
+              p.canCreateDirectories = true
+              if p.runModal() == .OK, let url = p.url {
+                path = url.path
+                environment.preferences.removeObject(forKey: "lastSaveDirectory")
+              }
+            #endif
           }
         }
       }.settingsCard()
@@ -453,14 +471,16 @@ struct Preferences: View {
           ) {
             PrivacyPane.screen.open()
           }
-          Divider()
-          PrivacyPermissionRow(
-            title: PrivacyPane.accessibility.section,
-            subtitle: tr("settings.used_to_detect_windows"),
-            granted: access
-          ) {
-            PrivacyPane.accessibility.open()
-          }
+          #if !QUAN_SANDBOX
+            Divider()
+            PrivacyPermissionRow(
+              title: PrivacyPane.accessibility.section,
+              subtitle: tr("settings.used_to_detect_windows"),
+              granted: access
+            ) {
+              PrivacyPane.accessibility.open()
+            }
+          #endif
           Divider()
           PrivacyPermissionRow(
             title: tr("settings.post_scroll_events"),
@@ -470,8 +490,10 @@ struct Preferences: View {
             if posting {
               PrivacyPane.accessibility.open()
             } else {
-              posting = PrivacyPane.hasPostEventAccess()
-              if !posting { PrivacyPane.accessibility.open() }
+              posting = PrivacyPane.hasPostEventAccess(preferences: environment.preferences)
+              if !posting {
+                PrivacyPane.requestEventAccess(preferences: environment.preferences)
+              }
             }
           }
         }
@@ -527,7 +549,10 @@ struct Preferences: View {
   }
 
   private var about: some View {
-    VStack(spacing: 14) {
+    let resolvedLanguage = AppLanguage.resolve(
+      selection: AppLanguage(rawValue: language) ?? .system)
+    let externalPrivacyURL = aboutInfo.resolvedPrivacyURL(languageCode: resolvedLanguage.rawValue)
+    return VStack(spacing: 14) {
       VStack(spacing: 6) {
         Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 72, height: 72)
           .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
@@ -539,21 +564,34 @@ struct Preferences: View {
 
       VStack(spacing: 0) {
         AboutActionRow(
-          title: tr("settings.repository"),
-          subtitle: "github.com/hibobmaster/QuanPaste",
+          title: aboutInfo.websiteURL != nil ? tr("settings.website") : tr("settings.repository"),
+          subtitle: aboutInfo.homepageSubtitle,
           buttonTitle: tr("settings.open"),
           externalLink: true
         ) {
-          NSWorkspace.shared.open(AboutMetadata.repositoryURL)
+          NSWorkspace.shared.open(aboutInfo.homepageURL)
         }
         Divider()
         AboutActionRow(
           title: tr("settings.report_an_issue"),
-          subtitle: "GitHub Issues",
+          subtitle: aboutInfo.supportSubtitle,
           buttonTitle: tr("settings.open"),
           externalLink: true
         ) {
-          NSWorkspace.shared.open(AboutMetadata.issuesURL)
+          NSWorkspace.shared.open(aboutInfo.supportURL)
+        }
+        Divider()
+        AboutActionRow(
+          title: tr("settings.privacy_policy"),
+          subtitle: tr("settings.on_device_zero_upload"),
+          buttonTitle: externalPrivacyURL != nil ? tr("settings.open") : tr("settings.view_policy"),
+          externalLink: externalPrivacyURL != nil
+        ) {
+          if let externalPrivacyURL {
+            NSWorkspace.shared.open(externalPrivacyURL)
+          } else {
+            activeAboutDocument = .privacy
+          }
         }
         if aboutInfo.licenseText != nil {
           Divider()
@@ -599,6 +637,9 @@ struct AboutMetadata: Equatable {
   let build: String
   let licenseText: String?
   let webpLicenseText: String?
+  let websiteURL: URL?
+  let privacyPolicyURL: URL?
+  let supportURL: URL
 
   init(bundle: Bundle = .main) {
     let license = bundle.url(forResource: "LICENSE", withExtension: nil).flatMap {
@@ -629,11 +670,48 @@ struct AboutMetadata: Equatable {
     )
     self.licenseText = licenseText
     self.webpLicenseText = webpLicenseText
+    self.websiteURL = Self.httpsURL(infoDictionary?["QPWebsiteURL"])
+    self.privacyPolicyURL = Self.httpsURL(infoDictionary?["QPPrivacyPolicyURL"])
+    self.supportURL = Self.httpsURL(infoDictionary?["QPSupportURL"]) ?? Self.issuesURL
+  }
+
+  var homepageURL: URL {
+    websiteURL ?? Self.repositoryURL
+  }
+
+  var homepageSubtitle: String {
+    if let websiteURL, let host = websiteURL.host, !host.isEmpty {
+      let path = websiteURL.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+      return path.isEmpty ? host : "\(host)/\(path)"
+    }
+    return "github.com/hibobmaster/QuanPaste"
+  }
+
+  var supportSubtitle: String {
+    if supportURL == Self.issuesURL { return "GitHub Issues" }
+    return supportURL.host ?? tr("settings.support_page")
+  }
+
+  func resolvedPrivacyURL(languageCode: String) -> URL? {
+    if let privacyPolicyURL { return privacyPolicyURL }
+    guard let websiteURL else { return nil }
+    let base = websiteURL.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+    return URL(string: "\(base)/\(languageCode)/privacy.html")
   }
 
   var versionSummary: String {
     tr("settings.version") + version + " (Build " + build + ") · "
       + tr("settings.mit_license")
+  }
+
+  private static func httpsURL(_ raw: Any?) -> URL? {
+    guard let text = (raw as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+      !text.isEmpty,
+      let url = URL(string: text),
+      url.scheme?.lowercased() == "https",
+      let host = url.host, !host.isEmpty
+    else { return nil }
+    return url
   }
 
   private static func normalizedInfoValue(_ raw: Any?, fallback: String) -> String {
@@ -647,6 +725,7 @@ struct AboutMetadata: Equatable {
 }
 
 enum AboutDocument: String, Identifiable {
+  case privacy
   case license
   case thirdParty
 
@@ -691,6 +770,8 @@ struct AboutDocumentSheet: View {
 
   private var title: String {
     switch document {
+    case .privacy:
+      return tr("settings.privacy_policy_title")
     case .license:
       return tr("settings.quanpaste_license")
     case .thirdParty:
@@ -700,6 +781,8 @@ struct AboutDocumentSheet: View {
 
   private var subtitle: String {
     switch document {
+    case .privacy:
+      return tr("settings.on_device_zero_upload")
     case .license:
       return "MIT License"
     case .thirdParty:
@@ -727,6 +810,12 @@ struct AboutDocumentSheet: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 12) {
           switch document {
+          case .privacy:
+            Text(tr("settings.privacy_policy_body"))
+              .font(.system(size: 12.5))
+              .lineSpacing(3)
+              .textSelection(.enabled)
+              .frame(maxWidth: .infinity, alignment: .leading)
           case .license:
             Text(licenseText ?? "")
               .font(.system(size: 12, design: .monospaced))

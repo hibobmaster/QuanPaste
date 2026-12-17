@@ -203,6 +203,29 @@ final class SettingsTests: XCTestCase {
       AboutMetadata.issuesURL.absoluteString,
       "https://github.com/hibobmaster/QuanPaste/issues"
     )
+    XCTAssertNil(missing.websiteURL)
+    XCTAssertNil(missing.resolvedPrivacyURL(languageCode: "en"))
+    XCTAssertEqual(missing.homepageURL, AboutMetadata.repositoryURL)
+    XCTAssertEqual(missing.supportURL, AboutMetadata.issuesURL)
+
+    let configuredSite = AboutMetadata(infoDictionary: [
+      "QPWebsiteURL": "https://quanpaste.example.com/",
+      "QPSupportURL": "https://quanpaste.example.com/support",
+    ])
+    XCTAssertEqual(configuredSite.homepageURL.absoluteString, "https://quanpaste.example.com/")
+    XCTAssertEqual(configuredSite.homepageSubtitle, "quanpaste.example.com")
+    XCTAssertEqual(
+      configuredSite.resolvedPrivacyURL(languageCode: "zh-Hans")?.absoluteString,
+      "https://quanpaste.example.com/zh-Hans/privacy.html"
+    )
+    XCTAssertEqual(configuredSite.supportURL.absoluteString, "https://quanpaste.example.com/support")
+
+    let insecureIgnored = AboutMetadata(infoDictionary: [
+      "QPWebsiteURL": "http://insecure.example.com",
+      "QPPrivacyPolicyURL": "file:///tmp/privacy.html",
+    ])
+    XCTAssertNil(insecureIgnored.websiteURL)
+    XCTAssertNil(insecureIgnored.privacyPolicyURL)
 
     let bundleURL = FileManager.default.temporaryDirectory
       .appendingPathComponent("AboutTest-\(UUID().uuidString).bundle", isDirectory: true)

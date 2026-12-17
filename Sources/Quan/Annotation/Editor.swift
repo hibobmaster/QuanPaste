@@ -423,16 +423,22 @@ package class Editor: NSView {
       cachedSamples = []
     }
 
+    let visualControls: [CGRect]
+    if !PrivacyPane.supportsAX, let primaryLocal, !edgeBoxes.isEmpty {
+      visualControls = edges?.compactControls(in: edgeBoxes, window: primaryLocal, scale: scale) ?? []
+    } else {
+      visualControls = []
+    }
     let initialPlan = RegionDetector.plan(
       cursor: cursor, full: full, scale: scale, preferScroll: preferScroll,
       primaryKind: resolved.primary?.kind, primaryRect: primaryLocal, auxSubRect: auxLocal,
-      behindRects: behindLocal, axSamples: cachedSamples, edgeBoxes: edgeBoxes,
+      behindRects: behindLocal, axSamples: cachedSamples, edgeBoxes: edgeBoxes, visualControls: visualControls,
       scope: preferredScope, preferredAreaRatio: preferredAreaRatio,
       lockedBehindRect: lockedBehindRect)
     detectedChoices = initialPlan.choices
     candidate = initialPlan.defaultIndex
 
-    guard let primary = resolved.primary, primary.kind != .menuBar, AXIsProcessTrusted() else {
+    guard let primary = resolved.primary, primary.kind != .menuBar, PrivacyPane.accessibilityTrusted else {
       axResolvedGeneration = generation
       return
     }

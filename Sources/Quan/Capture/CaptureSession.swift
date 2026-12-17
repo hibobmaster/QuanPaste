@@ -17,7 +17,7 @@ extension AXUIElement {
   }
 
   package static func focusedFrame(for pid: pid_t) -> CGRect? {
-    guard AXIsProcessTrusted() else { return nil }
+    guard PrivacyPane.accessibilityTrusted else { return nil }
     let app = AXUIElementCreateApplication(pid)
     // Browsers (Chromium/Safari) can briefly stall >60ms on heavy web repaints during scrolling.
     AXUIElementSetMessagingTimeout(app, 0.25)

@@ -197,16 +197,26 @@ extension Agent {
       return
     }
     guard request.verb == .capture else { throw CommandFailure.usage }
-    let file = try await Task.detached { [env = environment] in
-      let config = Export(environment: env, format: "PNG")
+    var exportConfig = Export(environment: environment, format: "PNG")
+    #if QUAN_SANDBOX
+      if request.output == nil,
+        !exportConfig.authorizeIfNeeded(preferences: environment.preferences)
+      {
+        throw CommandFailure.cancelled
+      }
+    #endif
+    let resolvedConfig = exportConfig
+    let file = try await Task.detached {
       if let url = request.output {
         guard url.isFileURL, url.pathExtension.lowercased() == "png" else {
           throw CommandFailure.usage
         }
-        try Codec.encode(image, config).write(to: url, options: .withoutOverwriting)
+        try FileManager.default.createDirectory(
+          at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Codec.encode(image, resolvedConfig).write(to: url, options: .withoutOverwriting)
         return url
       }
-      return try Codec.save(image, config)
+      return try Codec.save(image, resolvedConfig)
     }.value
     guard interactive === current else { throw CancellationError() }
     complete(CommandReply(file.path))
@@ -222,7 +232,14 @@ extension Agent {
 ) async throws -> String {
   let agent = environment.agent
   guard let verb = CommandRequest.Verb(rawValue: name) else { throw CommandFailure.usage }
-  let req = CommandRequest(verb: verb, file: file)
+  var req = CommandRequest(verb: verb, file: file)
+  if verb == .capture, req.output == nil {
+    try FileManager.default.createDirectory(
+      at: environment.transfersDirectory, withIntermediateDirectories: true,
+      attributes: [.posixPermissions: 0o700])
+    req.output = environment.transfersDirectory.appendingPathComponent(
+      "QuanPaste-" + UUID().uuidString + ".png")
+  }
   try Task.checkCancellation()
   // Wait in the intent task itself. Cancelling a suspended AsyncStream
   // iterator wakes it, unlike a detached request waiting on a continuation.
@@ -264,6 +281,15 @@ extension Agent {
     Log.ipc.info("Another QuanPaste instance already owns the IPC channel")
     return false
   } catch {
+    #if QUAN_SANDBOX
+      if server.hasReservedLock {
+        Log.ipc.warning(
+          "Proceeding with single-instance lock without local IPC socket: \(error.localizedDescription, privacy: .public)"
+        )
+        agent.channel = server
+        return true
+      }
+    #endif
     Log.ipc.error("QuanPaste IPC unavailable: \(error.localizedDescription, privacy: .public)")
     FileHandle.standardError.write(Data("QuanPaste IPC unavailable\n".utf8))
     // Do not open the database or register hotkeys without single-instance ownership.

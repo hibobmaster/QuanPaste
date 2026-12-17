@@ -97,7 +97,38 @@ package final class Delegate: NSObject, NSApplicationDelegate {
       "history": true, "quality": 90, "limit": 100, "path": environment.picturesPath,
       "format": "PNG", "theme": "Auto", "mode": "LOSSLESS",
     ])
+    #if QUAN_SANDBOX
+      do {
+        try Export.refreshFolder(prefs)
+      } catch {
+        Log.export.warning("Saved export folder unavailable: \(error.localizedDescription, privacy: .private)")
+      }
+      ImageTransfer.refreshExternalApp(prefs)
+    #endif
     agent.start()
+    #if QUAN_SANDBOX_TEST
+      if let mode = ProcessInfo.processInfo.environment["QP_TEST_INPUT"] {
+        SandboxWorkflow.probeInput(request: mode == "request")
+        NSApp.terminate(nil)
+        return
+      }
+      if ProcessInfo.processInfo.environment["QP_TEST_HOTKEYS"] == "1" {
+        do {
+          try SandboxWorkflow.dispatchCheck(agent.hotkeys)
+        } catch { SandboxWorkflow.report("FAIL: " + String(describing: error)) }
+        NSApp.terminate(nil)
+        return
+      }
+      if let raw = ProcessInfo.processInfo.environment["QP_TEST_RECEIVER"], let pid = pid_t(raw) {
+        Task {
+          do {
+            try await SandboxWorkflow.interactive(environment, pid: pid)
+          } catch { SandboxWorkflow.report("FAIL: " + String(describing: error)) }
+          NSApp.terminate(nil)
+        }
+        return
+      }
+    #endif
     agent.windowsUI.theme()
     if prefs.bool(forKey: "restorePins") {
       agent.pinManager.enableRestoration(true, load: true)

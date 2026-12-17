@@ -2,8 +2,21 @@
 
 ## Unreleased
 
-- **Multi-Display Capture** — Fixed a crash when starting a screenshot on a Mac with multiple displays. Region detection now follows the pointer across displays and selects only the visible portion of a spanning window on the display under the pointer.
-- **Multilingual Secret Redaction** — Improved password, key, and token redaction for mixed CJK and Latin OCR text, including common Vision character substitutions (`passwora`, `passw0rd`, `passw0ra`) and unspaced CJK-prefixed labels.
+### Capture and redaction fixes
+
+- **Multi-display capture** — Fixed a crash when starting a screenshot on a Mac with multiple displays. Region detection follows the pointer across displays and selects only the part of a spanning window visible on the current display.
+- **Multilingual redaction** — Improved detection of passwords, keys, and tokens when a label immediately follows Chinese, Japanese, or Korean text. Password detection also handles common OCR errors (`passwora`, `passw0rd`, and `passw0ra`) when the label has an explicit separator.
+
+### Mac App Store submission · 1.1.0 (11) · 2026-12-17
+
+The sandboxed build submitted for review includes both fixes above. They were made after the `v1.1.0` tag used for the DMG release.
+
+- **Control selection** — QuanPaste uses visible edges to detect controls in the sandbox. Press Tab or use the scroll wheel to cycle through candidate regions.
+- **Input permissions** — Automatic scrolling and Super Capture use optional Input Events access. Manual scrolling remains available without it.
+- **Export folders and external editors** — QuanPaste remembers user-selected folders and apps across launches and follows renamed export folders.
+- **Shortcuts** — The Capture action now passes PNG data directly to the next action and cleans up its temporary file.
+- **Privacy** — Added an in-app privacy policy and localized guidance on screen recording, input permissions, and local storage.
+- **Packaging** — Added [sandbox tests and Mac App Store builds](docs/mac-app-store.md) with a privacy manifest and signed installer checks. Automatic signing now verifies that the app signature covers the localization files and rejects a separate development signature on the resource bundle.
 
 ## 1.1.0 · 2026-12-17
 

@@ -140,13 +140,13 @@ final class PrivacyTests: XCTestCase {
     XCTAssertEqual(draft.counterLabel, "已启用 10 / 11 项")
     XCTAssertEqual(draft.toggleAllLabel, "全选")
 
-    // Select All -> 11 / 11 -> label switches to 清空
+    // Select All -> 11 / 11 -> label switches to localized "Clear".
     draft.toggleSelectAll()
     XCTAssertEqual(draft.enabledCount, 11)
     XCTAssertEqual(draft.counterLabel, "已启用 11 / 11 项")
     XCTAssertEqual(draft.toggleAllLabel, "清空")
 
-    // Clear -> 0 / 11 -> label switches back to 全选
+    // Clear -> 0 / 11 -> label switches back to localized "Select All".
     draft.toggleSelectAll()
     XCTAssertEqual(draft.enabledCount, 0)
     XCTAssertEqual(draft.counterLabel, "已启用 0 / 11 项")

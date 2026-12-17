@@ -65,6 +65,44 @@ package struct ImageTransfer {
     }
   }
 
+  #if QUAN_SANDBOX
+    package static func rememberExternalApp(_ url: URL, preferences: UserDefaults) {
+      if let data = try? url.bookmarkData(options: .withSecurityScope) {
+        preferences.set(data, forKey: "externalAppBookmark")
+      } else {
+        preferences.removeObject(forKey: "externalAppBookmark")
+      }
+    }
+
+    package static func clearExternalApp(_ preferences: UserDefaults) {
+      preferences.removeObject(forKey: "externalAppBookmark")
+    }
+
+    @MainActor package static func refreshExternalApp(_ preferences: UserDefaults) {
+      _ = resolveBookmarkedApp(preferences)
+    }
+
+    @MainActor private static func resolveBookmarkedApp(_ preferences: UserDefaults) -> URL? {
+      guard let data = preferences.data(forKey: "externalAppBookmark") else { return nil }
+      var stale = false
+      guard
+        let url = try? URL(
+          resolvingBookmarkData: data, options: [.withSecurityScope, .withoutUI, .withoutMounting],
+          relativeTo: nil, bookmarkDataIsStale: &stale)
+      else { return nil }
+      let scoped = url.startAccessingSecurityScopedResource()
+      defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+      guard url.path.hasSuffix(".app"), FileManager.default.fileExists(atPath: url.path) else {
+        return nil
+      }
+      if stale || preferences.string(forKey: "externalApp") != url.path {
+        rememberExternalApp(url, preferences: preferences)
+        preferences.set(url.path, forKey: "externalApp")
+      }
+      return url
+    }
+  #endif
+
   @MainActor static func chooseApp() -> URL? {
     let panel = NSOpenPanel()
     panel.directoryURL = URL(fileURLWithPath: "/Applications")
@@ -77,22 +115,60 @@ package struct ImageTransfer {
   @MainActor static func target(preferences: UserDefaults = AppEnvironment.current.preferences)
     -> URL?
   {
+    #if QUAN_SANDBOX
+      if let bookmarked = resolveBookmarkedApp(preferences) {
+        return bookmarked
+      }
+    #endif
     if let path = preferences.string(forKey: "externalApp"), path.hasSuffix(".app"),
       FileManager.default.fileExists(atPath: path)
     {
       return URL(fileURLWithPath: path)
     }
-    return chooseApp()
+    let chosen = chooseApp()
+    #if QUAN_SANDBOX
+      if let chosen, let configured = preferences.string(forKey: "externalApp"),
+        !configured.isEmpty
+      {
+        preferences.set(chosen.path, forKey: "externalApp")
+        rememberExternalApp(chosen, preferences: preferences)
+      }
+    #endif
+    return chosen
   }
   @MainActor static func open(
     _ image: CGImage, with application: URL,
+    preferences: UserDefaults = AppEnvironment.current.preferences,
     directory: URL = AppEnvironment.current.transfersDirectory
   ) async throws {
     let file = try await Task.detached { try ImageTransfer(image, in: directory).url }.value
+    #if !QUAN_SANDBOX
+      _ = preferences
+    #endif
+    var resolvedApp = application
+    var scoped = false
+    #if QUAN_SANDBOX
+      if let data = preferences.data(forKey: "externalAppBookmark") {
+        var stale = false
+        if let bookmarked = try? URL(
+          resolvingBookmarkData: data, options: [.withSecurityScope, .withoutUI, .withoutMounting],
+          relativeTo: nil, bookmarkDataIsStale: &stale)
+        {
+          let didStart = bookmarked.startAccessingSecurityScopedResource()
+          if bookmarked.standardizedFileURL == application.standardizedFileURL {
+            resolvedApp = bookmarked
+            scoped = didStart
+          } else if didStart {
+            bookmarked.stopAccessingSecurityScopedResource()
+          }
+        }
+      }
+    #endif
+    defer { if scoped { resolvedApp.stopAccessingSecurityScopedResource() } }
     do {
       try Task.checkCancellation()
       _ = try await NSWorkspace.shared.open(
-        [file], withApplicationAt: application, configuration: .init())
+        [file], withApplicationAt: resolvedApp, configuration: .init())
     } catch {
       try? FileManager.default.removeItem(at: file)
       throw error
@@ -153,6 +229,7 @@ extension Agent {
 }
 
 struct IntegrationSettings: View {
+  var preferences: UserDefaults = AppEnvironment.current.preferences
   @Environment(\.dismiss) var dismiss
   @AppStorage("copyWithFile") var files = false
   @AppStorage("externalApp") var path = ""
@@ -170,8 +247,22 @@ struct IntegrationSettings: View {
             ? tr("integration.ask_each_time") : URL(fileURLWithPath: path).lastPathComponent
         )
         .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).help(path)
-        if !path.isEmpty { Button(tr("integration.clear")) { path = "" } }
-        Button(tr("integration.choose_2")) { if let url = ImageTransfer.chooseApp() { path = url.path } }
+        if !path.isEmpty {
+          Button(tr("integration.clear")) {
+            path = ""
+            #if QUAN_SANDBOX
+              ImageTransfer.clearExternalApp(preferences)
+            #endif
+          }
+        }
+        Button(tr("integration.choose_2")) {
+          if let url = ImageTransfer.chooseApp() {
+            #if QUAN_SANDBOX
+              ImageTransfer.rememberExternalApp(url, preferences: preferences)
+            #endif
+            path = url.path
+          }
+        }
       }
       Text(
         tr("integration.file_copies_and_external")

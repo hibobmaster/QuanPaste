@@ -355,7 +355,8 @@ struct Gallery: View {
             return
           }
           try await ImageTransfer.open(
-            image, with: target, directory: environment.transfersDirectory)
+            image, with: target, preferences: environment.preferences,
+            directory: environment.transfersDirectory)
         } else {
           try await ImageTransfer.copy(
             image, withFile: command == .copyFile, preferences: environment.preferences,

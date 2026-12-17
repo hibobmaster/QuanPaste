@@ -18,9 +18,18 @@ for path in "$@"; do
     [[ $(plutil -extract CFBundleVersion raw "$info") == "$QUANPASTE_BUILD" ]]
     [[ $(plutil -extract LSMinimumSystemVersion raw "$info") == 14.0 ]]
     [[ $(plutil -extract CFBundleIdentifier raw "$info") == "$QUANPASTE_BUNDLE_ID" ]]
-    for notice in LICENSE WebP-LICENSE THIRD_PARTY_NOTICES.md; do
+    [[ $(plutil -extract LSApplicationCategoryType raw "$info") == "public.app-category.utilities" ]]
+    [[ $(plutil -extract ITSAppUsesNonExemptEncryption raw "$info") == false ]]
+    for notice in LICENSE WebP-LICENSE THIRD_PARTY_NOTICES.md PrivacyInfo.xcprivacy; do
       test -s "$path/Contents/Resources/$notice"
     done
+    privacy="$path/Contents/Resources/PrivacyInfo.xcprivacy"
+    plutil -lint "$privacy" >/dev/null
+    [[ $(plutil -extract NSPrivacyTracking raw "$privacy") == false ]]
+    grep -q 'NSPrivacyAccessedAPICategoryUserDefaults' "$privacy"
+    grep -q 'CA92.1' "$privacy"
+    grep -q 'NSPrivacyAccessedAPICategoryFileTimestamp' "$privacy"
+    grep -q 'C617.1' "$privacy"
     for intent in CaptureIntent ColorIntent PinImageIntent TextIntent; do
       grep -q "$intent" "$path/Contents/Resources/Metadata.appintents/extract.actionsdata"
     done

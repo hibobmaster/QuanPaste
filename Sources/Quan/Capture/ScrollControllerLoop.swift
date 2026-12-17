@@ -306,6 +306,7 @@ extension ScrollController {
     let agent = environment.agent
     if !preserveRequest { agent.complete(CommandReply(error: CommandFailure.cancelled)) }
     inputMonitor.stop()
+    shortcutsActive = false
     task?.cancel()
     task = nil
     border?.close()
@@ -370,8 +371,16 @@ extension ScrollController {
             NotificationCenter.default.post(name: .shotsChanged, object: nil)
           }
           if prefs.bool(forKey: "autoExport") {
-            let config = Export(environment: env).fitting(finalImg)
-            _ = try? await store.quickSave(finalImg, config)
+            var config = Export(environment: env).fitting(finalImg)
+            var canAutoExport = true
+            #if QUAN_SANDBOX
+              canAutoExport = await MainActor.run {
+                config.authorizeIfNeeded(preferences: prefs)
+              }
+            #endif
+            if canAutoExport {
+              _ = try? await store.quickSave(finalImg, config)
+            }
           }
         } catch {
           alert(error.localizedDescription)

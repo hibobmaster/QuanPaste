@@ -390,7 +390,8 @@ package struct Edges {
     }
 
     // Path C: horizontal or vertical pill / capsule controls.
-    if w >= Int(Double(h) * 1.25) && h >= 12 && (allowThreeSides || clipCount <= 1)
+    let minPillSpan = max(6, Int((12 / step).rounded()))
+    if w >= Int(Double(h) * 1.25) && h >= minPillSpan && (allowThreeSides || clipCount <= 1)
       && !(clipFlags.t && clipFlags.b)
     {
       let radius = h / 2
@@ -416,7 +417,7 @@ package struct Edges {
       }
     }
 
-    if h >= Int(Double(w) * 1.25) && w >= 12 && (allowThreeSides || clipCount <= 1)
+    if h >= Int(Double(w) * 1.25) && w >= minPillSpan && (allowThreeSides || clipCount <= 1)
       && !(clipFlags.l && clipFlags.r)
     {
       let radius = w / 2
@@ -459,6 +460,24 @@ package struct Edges {
     let b = min(height - 1, max(0, height - 1 - Int((rect.minY / step).rounded())))
     let t = min(height - 1, max(0, height - 1 - (Int((rect.maxY / step).rounded()) - 1)))
     return (l, r, t, b)
+  }
+
+  func compactControls(in boxes: [CGRect], window: CGRect, scale: CGFloat) -> [CGRect] {
+    guard scale > 0, step > 0 else { return [] }
+    let minGridW = min(14, max(6, Int((14 * scale / step).rounded(.down))))
+    let minGridH = min(10, max(5, Int((10 * scale / step).rounded(.down))))
+    // Require actual edges on all sides. A large pane clipped to a window edge
+    // can otherwise look like an input field. Keep labels and dividers out.
+    return boxes.filter { rect in
+      guard window.contains(rect),
+        (17...52).contains(rect.height / scale),
+        (18...520).contains(rect.width / scale),
+        rect.width >= rect.height * 0.8, rect.width <= rect.height * 20,
+        let (l, r, t, b) = gridBounds(for: rect), r - l >= minGridW, b - t >= minGridH,
+        let score = rectSupport(l: l, r: r, t: t, b: b)
+      else { return false }
+      return score >= 0.78
+    }
   }
 
   /// Checks whether a rectangle (in image pixel coordinates) aligns with continuous visual borders.
@@ -536,7 +555,7 @@ package struct Edges {
       let upperX = min(width - 2, clipMaxX)
       let lowerY = max(1, clipMinY)
       let upperY = min(height - 2, clipMaxY)
-      let minRun = max(8, Int((12 / step).rounded()))
+      let minRun = max(5, Int((12 / step).rounded()))
       let originCoord = dx == 0 ? fromY : fromX
       while a >= lowerX && b >= lowerY && a <= upperX && b <= upperY {
         if curveTolerant {
@@ -591,7 +610,7 @@ package struct Edges {
       }
 
       var selected = [(coord: Int, runLen: Int, dist: Int)]()
-      let nearThreshold = max(18, Int((18 / step).rounded()))
+      let nearThreshold = max(8, Int((18 / step).rounded()))
       if let nearest = rawHits.first(where: { $0.runLen >= nearThreshold }) {
         selected.append(nearest)
       }
@@ -648,10 +667,12 @@ package struct Edges {
     let initialLefts = Array(lefts.prefix(2))
     let initialRights = Array(rights.prefix(2))
 
+    let minBoxSpanW = max(6, Int((14 / step).rounded()))
+    let minBoxSpanH = max(4, Int((10 / step).rounded()))
     var probedMidYs = [Int]()
     for t in initialTops where t.coord < gy {
       if probedMidYs.count >= 2 { break }
-      for b in initialBottoms where b.coord > gy && b.coord - t.coord > 10 {
+      for b in initialBottoms where b.coord > gy && b.coord - t.coord > minBoxSpanH {
         if probedMidYs.count >= 2 { break }
         let midY = (t.coord + b.coord) / 2
         guard abs(midY - gy) >= 3, !probedMidYs.contains(where: { abs($0 - midY) <= 2 }) else {
@@ -668,7 +689,7 @@ package struct Edges {
     var probedMidXs = [Int]()
     for l in initialLefts where l.coord < gx {
       if probedMidXs.count >= 2 { break }
-      for r in initialRights where r.coord > gx && r.coord - l.coord > 14 {
+      for r in initialRights where r.coord > gx && r.coord - l.coord > minBoxSpanW {
         if probedMidXs.count >= 2 { break }
         let midX = (l.coord + r.coord) / 2
         guard abs(midX - gx) >= 3, !probedMidXs.contains(where: { abs($0 - midX) <= 2 }) else {
@@ -691,9 +712,9 @@ package struct Edges {
     var valid = [Candidate]()
 
     for l in lefts where l.coord < gx {
-      for r in rights where r.coord > gx && r.coord - l.coord > 14 {
+      for r in rights where r.coord > gx && r.coord - l.coord > minBoxSpanW {
         for t in tops where t.coord < gy {
-          for b in bottoms where b.coord > gy && b.coord - t.coord > 10 {
+          for b in bottoms where b.coord > gy && b.coord - t.coord > minBoxSpanH {
             if l.isClip && r.isClip && t.isClip && b.isClip { continue }
             guard
               let avg = rectSupport(

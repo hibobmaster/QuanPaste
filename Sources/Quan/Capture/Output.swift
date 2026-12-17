@@ -174,7 +174,7 @@ package extension Editor {
       {
         img = rendered
       }
-      let config = Export(environment: environment).fitting(img)
+      var config = Export(environment: environment).fitting(img)
       let display = NSImage(
         cgImage: img,
         size: NSSize(
@@ -190,6 +190,11 @@ package extension Editor {
           ? config.destination(preferences: prefs, defaultPicturesPath: environment.picturesPath)
           : nil
         if !automated && action == .save && destination == nil { return }
+        #if QUAN_SANDBOX
+          if !automated && action == .quick, !config.authorizeIfNeeded(preferences: prefs) {
+            return
+          }
+        #endif
         if replacing {
           revision = try await replaceSources(
             with: img, display: display, snapshot: snapshot, limit: limit, store: store)
@@ -202,7 +207,8 @@ package extension Editor {
         case .save, .quick: break
         case .external:
           if let target {
-            try await ImageTransfer.open(img, with: target, directory: environment.transfersDirectory)
+            try await ImageTransfer.open(
+              img, with: target, preferences: prefs, directory: environment.transfersDirectory)
           }
         case .copy, .copyFile, .pin:
           if automated { break }
@@ -250,9 +256,15 @@ package extension Editor {
       if !automated && (action == .pin || action == .copy || action == .copyFile)
         && prefs.bool(forKey: "autoExport")
       {
-        do { _ = try await store.quickSave(img, config) } catch {
-          Log.export.error("Auto-export quickSave failed: \(error.localizedDescription, privacy: .public)")
-          alert(error.localizedDescription)
+        var canAutoExport = true
+        #if QUAN_SANDBOX
+          canAutoExport = config.authorizeIfNeeded(preferences: prefs)
+        #endif
+        if canAutoExport {
+          do { _ = try await store.quickSave(img, config) } catch {
+            Log.export.error("Auto-export quickSave failed: \(error.localizedDescription, privacy: .public)")
+            alert(error.localizedDescription)
+          }
         }
       }
       if limit > 0, !recorded, let revision {

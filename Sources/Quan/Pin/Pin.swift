@@ -222,8 +222,11 @@ package class Pin: NSView {
         let target = ImageTransfer.target(preferences: environment.preferences)
       else { return }
       let dir = environment.transfersDirectory
+      let prefs = environment.preferences
       Task {
-        do { try await ImageTransfer.open(img, with: target, directory: dir) } catch {
+        do {
+          try await ImageTransfer.open(img, with: target, preferences: prefs, directory: dir)
+        } catch {
           alert(error.localizedDescription)
         }
       }

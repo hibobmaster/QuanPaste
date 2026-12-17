@@ -53,11 +53,26 @@ package final class LocalChannel: @unchecked Sendable {
   private let queue = DispatchQueue(label: "QuanPaste.automation", qos: .userInitiated)
   private let clientQueue = DispatchQueue(
     label: "QuanPaste.automation.client", qos: .userInitiated, attributes: .concurrent)
-  private var endpoint: String { root.appendingPathComponent("command.sock").path }
-  package init(
-    root: URL = FileManager.default.temporaryDirectory.appendingPathComponent(
-      AppIdentity.bundleIdentifier)
-  ) {
+  package var hasReservedLock: Bool { lock.withLock { owner >= 0 } }
+  #if QUAN_SANDBOX
+    package static let socketFilename = "s"
+  #else
+    package static let socketFilename = "command.sock"
+  #endif
+  package var socketPath: String { root.appendingPathComponent(Self.socketFilename).path }
+  private var endpoint: String { socketPath }
+  package static var defaultRoot: URL {
+    #if QUAN_SANDBOX
+      // The container already isolates the app. Resolve symlinks and keep
+      // names compact so long usernames stay within sockaddr_un.sun_path.
+      FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+        .appendingPathComponent("q")
+    #else
+      FileManager.default.temporaryDirectory.appendingPathComponent(AppIdentity.bundleIdentifier)
+    #endif
+  }
+
+  package init(root: URL = LocalChannel.defaultRoot) {
     self.root = root
   }
   private func socketFD() throws -> Int32 {

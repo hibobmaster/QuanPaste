@@ -65,12 +65,14 @@ import SwiftUI
   }
 
   private let environment: AppEnvironment
+  private let beginDrag: @MainActor (CaptureDrag) -> Void
   private var tap: CFMachPort?
   private var drag: CaptureDrag?
   package var installed: Bool { tap != nil }
 
-  init(environment: AppEnvironment = .current) {
+  init(environment: AppEnvironment = .current, beginDrag: (@MainActor (CaptureDrag) -> Void)? = nil) {
     self.environment = environment
+    self.beginDrag = beginDrag ?? { environment.agent.begin(.drag($0)) }
   }
 
   package func install() {
@@ -78,7 +80,8 @@ import SwiftUI
     tap = nil
     if let drag { _ = drag.update(drag.point, released: true) }
     drag = nil
-    guard environment.preferences.bool(forKey: "superCapture"), AXIsProcessTrusted(),
+    guard environment.preferences.bool(forKey: "superCapture"),
+      PrivacyPane.canInterceptEvents(preferences: environment.preferences),
       CGPreflightScreenCaptureAccess()
     else { return }
     let mask = [CGEventType.leftMouseDown, .leftMouseDragged, .leftMouseUp].reduce(CGEventMask(0)) {
@@ -105,7 +108,7 @@ import SwiftUI
     CGEvent.tapEnable(tap: port, enable: true)
   }
 
-  private func handle(_ type: CGEventType, flags: CGEventFlags, location: CGPoint) -> Bool {
+  func handle(_ type: CGEventType, flags: CGEventFlags, location: CGPoint) -> Bool {
     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
       if let drag { _ = drag.update(drag.point, released: true) }
       drag = nil
@@ -134,7 +137,7 @@ import SwiftUI
       drag = CaptureDrag(display: screen.displayID, frame: screen.frame, anchor: p)
     } else if let drag {
       if drag.update(p, released: type == .leftMouseUp) {
-        agent.begin(.drag(drag))
+        beginDrag(drag)
       }
       if type == .leftMouseUp { self.drag = nil }
     }
@@ -158,6 +161,9 @@ struct SuperCaptureOptions: View {
   var body: some View {
     Toggle(tr("supercapture.super_capture"), isOn: $enabled)
       .onChange(of: enabled) { apply() }
+      .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+        if enabled && !ready { apply() }
+      }
     Picker(tr("supercapture.hold_and_drag"), selection: $modifier) {
       ForEach(SuperCapture.options, id: \.0) { Text($0.0).tag($0.0) }
     }.pickerStyle(.segmented).disabled(!enabled)
@@ -171,7 +177,9 @@ struct SuperCaptureOptions: View {
       ).settingsNote()
       HStack {
         Button(tr("supercapture.screen_recording")) { PrivacyPane.screen.open() }
-        Button(accessSection) { PrivacyPane.accessibility.open() }
+        Button(accessSection) {
+          PrivacyPane.requestEventAccess(preferences: environment.preferences)
+        }
         Button(tr("history.retry")) { apply() }
       }
     }

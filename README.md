@@ -145,6 +145,7 @@ make build-local
 Common development targets:
 
 - `make build-dev` (or `make build`): Signs with a local `Apple Development` certificate to preserve macOS permissions across rebuilds; if you do not have a local development certificate, use `make build-local` for an ad-hoc signed DMG.
+- `make build-sandbox` builds and tests a sandboxed development app, and `make build-mas` packages a signed Mac App Store `.pkg`. See the [Mac App Store testing and submission guide](docs/mac-app-store.md).
 - `make build-release` signs and notarizes the DMG using `SIGN_IDENTITY` and `NOTARY_PROFILE`. If you saved the profile with `notarytool store-credentials --keychain`, set `NOTARY_KEYCHAIN` to the same keychain path.
 - `make verify-localizations` runs the test suite and checks each language discovered in `Sources/Quan/Resources/*.lproj`. The app declares these languages in `CFBundleLocalizations`, excluding `Base`.
 - `make lint`: Runs `swift format lint --strict` and `shellcheck`.

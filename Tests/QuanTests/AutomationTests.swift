@@ -200,7 +200,7 @@ extension AutomationTests {
     defer { Darwin.close(stalledFD) }
 
     var addr = sockaddr_un()
-    let sockPath = root.appendingPathComponent("command.sock").path
+    let sockPath = server.socketPath
     let pathBytes = Array(sockPath.utf8CString)
     XCTAssertLessThanOrEqual(pathBytes.count, MemoryLayout.size(ofValue: addr.sun_path))
     addr.sun_family = sa_family_t(AF_UNIX)
@@ -226,4 +226,40 @@ extension AutomationTests {
     XCTAssertLessThan(elapsed, .seconds(2))
     withExtendedLifetime(server) {}
   }
+
+  func testLongRootReservesSingleInstanceLockEvenWhenSocketPathExceedsLimit() throws {
+    let longSegment = String(repeating: "long-user-segment-", count: 8)
+    let root = FileManager.default.temporaryDirectory
+      .appendingPathComponent("qp-long-" + UUID().uuidString)
+      .appendingPathComponent(longSegment)
+    defer { try? FileManager.default.removeItem(at: root.deletingLastPathComponent()) }
+
+    let first = LocalChannel(root: root)
+    XCTAssertThrowsError(try first.serve { payload, reply in reply(payload) })
+    XCTAssertTrue(first.hasReservedLock)
+
+    let second = LocalChannel(root: root)
+    XCTAssertThrowsError(try second.reserve()) { error in
+      guard case LocalChannel.Failure.occupied = error else {
+        return XCTFail("Expected occupied error, got \(error)")
+      }
+    }
+    withExtendedLifetime(first) {}
+  }
+
+  #if QUAN_SANDBOX
+    @MainActor func testStartChannelKeepsSingleInstanceLockOnOversizedSocketPathInSandbox() {
+      let env = AppEnvironment.ephemeral()
+      defer { env.cleanup() }
+      let longSegment = String(repeating: "sandbox-long-path-", count: 8)
+      let root = env.dataRoot.appendingPathComponent(longSegment)
+      let primary = LocalChannel(root: root)
+      XCTAssertTrue(startChannel(primary, environment: env))
+      XCTAssertTrue(env.agent.channel === primary)
+
+      let duplicate = LocalChannel(root: root)
+      XCTAssertFalse(startChannel(duplicate, environment: AppEnvironment.ephemeral()))
+      env.agent.channel = nil
+    }
+  #endif
 }

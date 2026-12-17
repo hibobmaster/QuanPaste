@@ -37,6 +37,7 @@ import SwiftUI
   @Published package var ready = false
   @Published package var automatic: Bool
   @Published var collapsed = false
+  @Published var shortcutsActive = false
 
   package init(
     display: NSScreen, rect: CGRect, driver: ScrollDriver = .system,
@@ -87,6 +88,7 @@ import SwiftUI
     p.orderFrontRegardless()
     panel = p
     inputMonitor.start(for: self)
+    shortcutsActive = inputMonitor.interceptsKeys
     start()
   }
 
@@ -146,6 +148,7 @@ import SwiftUI
       }
       if panel != nil {
         inputMonitor.refreshForPermissionIfNeeded(for: self)
+        shortcutsActive = inputMonitor.interceptsKeys
       }
       shouldActivateTarget = true
       automatic = true
@@ -167,6 +170,7 @@ import SwiftUI
     task = nil
     if wasPresented {
       inputMonitor.stop()
+      shortcutsActive = false
       border?.setVisible(false)
       panel?.orderOut(nil)
     }
@@ -177,6 +181,7 @@ import SwiftUI
       border?.setVisible(true)
       panel?.orderFrontRegardless()
       inputMonitor.start(for: self)
+      shortcutsActive = inputMonitor.interceptsKeys
     }
 
     if driver.accessState() == .granted {
@@ -221,7 +226,8 @@ import SwiftUI
     if paused {
       start()
     } else {
-      pause(tr("scroll.paused_press_space_or"))
+      pause(
+        shortcutsActive ? tr("scroll.paused_press_space_or") : tr("scroll.paused_click_resume"))
     }
   }
 

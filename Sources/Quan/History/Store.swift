@@ -9,6 +9,109 @@ package struct Export {
   package var quality: Int
   package var lossy: Bool
   package var directory: URL
+  #if QUAN_SANDBOX
+    private var folderBookmark: Data?
+
+    static func rememberFolder(_ url: URL, preferences: UserDefaults) throws {
+      let data = try url.bookmarkData(options: .withSecurityScope)
+      preferences.set(data, forKey: "exportFolderBookmark")
+    }
+
+    // A bookmark follows a renamed folder, while the path shown in Settings does not.
+    @MainActor static func refreshFolder(_ preferences: UserDefaults) throws {
+      guard let data = preferences.data(forKey: "exportFolderBookmark") else { return }
+      try accessFolder(data) { url, stale in
+        let old = preferences.string(forKey: "path")
+        guard stale || old != url.path else { return }
+        try rememberFolder(url, preferences: preferences)
+        if preferences.string(forKey: "lastSaveDirectory") == old {
+          preferences.removeObject(forKey: "lastSaveDirectory")
+        }
+        preferences.set(url.path, forKey: "path")
+      }
+    }
+
+    var hasAuthorizedFolder: Bool {
+      guard let folderBookmark else { return false }
+      return
+        (try? Self.accessFolder(folderBookmark) { url, _ in
+          var isDir: ObjCBool = false
+          return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir)
+            && isDir.boolValue && FileManager.default.isWritableFile(atPath: url.path)
+        }) == true
+    }
+
+    @MainActor static func chooseFolder(
+      startingAt currentPath: String?, preferences: UserDefaults
+    ) -> URL? {
+      let panel = NSOpenPanel()
+      panel.canChooseFiles = false
+      panel.canChooseDirectories = true
+      panel.canCreateDirectories = true
+      panel.prompt = tr("integration.choose")
+      panel.message = tr("settings.choose_export_folder_prompt")
+      if let currentPath, !currentPath.isEmpty {
+        panel.directoryURL = URL(fileURLWithPath: currentPath, isDirectory: true)
+      }
+      NSApp.activate(ignoringOtherApps: true)
+      guard panel.runModal() == .OK, let url = panel.url else { return nil }
+      do {
+        try rememberFolder(url, preferences: preferences)
+      } catch {
+        Quan.alert(error.localizedDescription)
+        return nil
+      }
+      preferences.set(url.path, forKey: "path")
+      preferences.removeObject(forKey: "lastSaveDirectory")
+      return url
+    }
+
+    @MainActor mutating func authorizeIfNeeded(preferences: UserDefaults) -> Bool {
+      if hasAuthorizedFolder { return true }
+      guard let url = Self.chooseFolder(startingAt: directory.path, preferences: preferences) else {
+        return false
+      }
+      directory = url
+      folderBookmark = preferences.data(forKey: "exportFolderBookmark")
+      return true
+    }
+
+    @MainActor @discardableResult func revealOrChooseFolder(preferences: UserDefaults) -> URL? {
+      if let folderBookmark,
+        let resolved = try? Self.accessFolder(
+          folderBookmark,
+          { url, _ -> URL? in
+            var isDir: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir),
+              isDir.boolValue
+            else { return nil }
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+            return url
+          })
+      {
+        return resolved
+      }
+      return Self.chooseFolder(startingAt: directory.path, preferences: preferences)
+    }
+
+    func withDirectory<T>(_ body: (URL) throws -> T) throws -> T {
+      guard let folderBookmark else { return try body(directory) }
+      return try Self.accessFolder(folderBookmark) { url, _ in try body(url) }
+    }
+
+    private static func accessFolder<T>(_ data: Data, _ body: (URL, Bool) throws -> T) throws -> T {
+      var stale = false
+      let url = try URL(
+        resolvingBookmarkData: data, options: [.withSecurityScope, .withoutUI, .withoutMounting],
+        relativeTo: nil, bookmarkDataIsStale: &stale)
+      guard url.startAccessingSecurityScopedResource() else {
+        throw CocoaError(.fileWriteNoPermission)
+      }
+      defer { url.stopAccessingSecurityScopedResource() }
+      return try body(url, stale)
+    }
+  #endif
+
   package init(
     environment: AppEnvironment = .current,
     format: String? = nil,
@@ -17,6 +120,11 @@ package struct Export {
     directory: URL? = nil
   ) {
     let prefs = environment.preferences
+    #if QUAN_SANDBOX
+      if directory == nil, prefs.string(forKey: "path") != nil {
+        folderBookmark = prefs.data(forKey: "exportFolderBookmark")
+      }
+    #endif
     self.format = format ?? (prefs.string(forKey: "format") ?? "PNG")
     self.quality = quality ?? prefs.integer(forKey: "quality")
     self.lossy = lossy ?? (prefs.string(forKey: "mode") == "LOSSY")
@@ -193,8 +301,15 @@ package enum Codec {
     return img
   }
   package static func save(_ img: CGImage, _ config: Export) throws -> URL {
+    #if QUAN_SANDBOX
+      return try config.withDirectory { try save(img, config, in: $0) }
+    #else
+      return try save(img, config, in: config.directory)
+    #endif
+  }
+
+  private static func save(_ img: CGImage, _ config: Export, in dir: URL) throws -> URL {
     let fm = FileManager.default
-    let dir = config.directory
     try fm.createDirectory(at: dir, withIntermediateDirectories: true)
     let temp = dir.appendingPathComponent("." + UUID().uuidString)
     defer { try? fm.removeItem(at: temp) }

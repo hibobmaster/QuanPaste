@@ -80,11 +80,11 @@ final class IsolationTests: XCTestCase {
       guard case LocalChannel.Failure.occupied = error else { return XCTFail() }
     }
     XCTAssertFalse(
-      FileManager.default.fileExists(atPath: other.root.appendingPathComponent("command.sock").path)
+      FileManager.default.fileExists(atPath: other.socketPath)
     )
     XCTAssertEqual(app.channel?.root, root)
     XCTAssertTrue(
-      FileManager.default.fileExists(atPath: root.appendingPathComponent("command.sock").path))
+      FileManager.default.fileExists(atPath: scope.interactiveChannel.socketPath))
     app.channel = original
     scope.cleanup()
     XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))

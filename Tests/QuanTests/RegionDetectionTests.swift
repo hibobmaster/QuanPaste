@@ -561,6 +561,49 @@ final class RegionDetectionTests: XCTestCase {
     XCTAssertTrue(noiseEdges.boxes(CGPoint(x: 200, y: 150)).isEmpty)
   }
 
+  func testVisualControlsWithoutAX() throws {
+    let cases: [(canvasWidth: CGFloat, scale: CGFloat, tolerance: CGFloat)] = [
+      (600, 1, 3),
+      (600, 2, 3),
+      (3440, 1, 5),
+      (2560, 2, 7),
+    ]
+    for (canvasWidth, scale, tolerance) in cases {
+      let transform = CGAffineTransform(scaleX: scale, y: scale)
+      let window = CGRect(x: 10, y: 10, width: 580, height: 280).applying(transform)
+      let full = CGRect(x: 0, y: 0, width: canvasWidth, height: 300).applying(transform)
+      let context = try XCTUnwrap(RenderPipeline.bitmap(Int(full.width), Int(full.height)))
+      context.setFillColor(CGColor.white)
+      context.fill(full)
+      context.setFillColor(CGColor.black)
+      let controls = [
+        CGRect(x: 50, y: 60, width: 86, height: 20),
+        CGRect(x: 50, y: 160, width: 280, height: 28),
+      ].map { $0.applying(transform) }
+      for rect in controls {
+        context.addPath(CGPath(roundedRect: rect, cornerWidth: 4 * scale, cornerHeight: 4 * scale, transform: nil))
+        context.fillPath()
+      }
+      let edges = Edges(try XCTUnwrap(context.makeImage()))
+      for rect in controls {
+        let point = CGPoint(x: rect.midX, y: rect.midY)
+        let boxes = edges.boxes(point, in: window)
+        let found = edges.compactControls(in: boxes, window: window, scale: scale)
+        let plan = RegionDetector.plan(
+          cursor: point, full: full, scale: scale, preferScroll: false,
+          primaryKind: .window, primaryRect: window, auxSubRect: nil, behindRects: [],
+          axSamples: [], edgeBoxes: boxes, visualControls: found, scope: .element)
+        let choice = plan.choices[plan.defaultIndex]
+        XCTAssertEqual(choice.kind, .element)
+        XCTAssertTrue(RegionDetector.nearlyEqual(choice.rect, rect, tolerance: tolerance))
+      }
+      XCTAssertTrue(
+        edges.compactControls(
+          in: [window, CGRect(x: 55, y: 100, width: 90, height: 20).applying(transform)], window: window, scale: scale
+        ).isEmpty)
+    }
+  }
+
   func testRoundedCardsWidgetsAndPillsDetection() throws {
     func renderRoundedShape(
       width: Int, height: Int, rect: CGRect, cornerRadius: CGFloat

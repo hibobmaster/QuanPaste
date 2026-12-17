@@ -10,6 +10,16 @@ enum PrivacyPane: String, Sendable {
   case screen = "Privacy_ScreenCapture"
   case accessibility = "Privacy_Accessibility"
 
+  #if QUAN_SANDBOX
+    static let supportsAX = false
+  #else
+    static let supportsAX = true
+  #endif
+
+  static var accessibilityTrusted: Bool {
+    supportsAX && AXIsProcessTrusted()
+  }
+
   var url: URL {
     URL(string: "x-apple.systempreferences:com.apple.preference.security?" + rawValue)!
   }
@@ -49,21 +59,34 @@ enum PrivacyPane: String, Sendable {
   }
 
   @MainActor private static var postEventProbeGranted = false
+  private static let requestedPostEventKey = "didRequestPostEventAccess"
 
   /// `CGPreflightPostEventAccess()` can remain stuck returning `false` in-process after
   /// `CGRequestPostEventAccess()` has been called, even once Accessibility / Device Control
-  /// and Data Access is granted. When `AXIsProcessTrusted()` is true, probe WindowServer
-  /// live with a transient active `CGEventTap` (which checks `kTCCServicePostEvent` in `tccd`
-  /// without relying on the stale preflight cache).
-  @MainActor static func hasPostEventAccess() -> Bool {
+  /// and Data Access is granted. Once permission has been granted or explicitly requested,
+  /// probe WindowServer live with a transient active `CGEventTap` (which checks
+  /// `kTCCServicePostEvent` in `tccd` without relying on the stale preflight cache).
+  @MainActor static func hasPostEventAccess(
+    preferences: UserDefaults = AppEnvironment.current.preferences
+  ) -> Bool {
+    #if !QUAN_SANDBOX
+      _ = preferences
+    #endif
     if CGPreflightPostEventAccess() {
       postEventProbeGranted = true
       return true
     }
-    guard AXIsProcessTrusted() else {
-      postEventProbeGranted = false
-      return false
-    }
+    #if QUAN_SANDBOX
+      guard AXIsProcessTrusted() || preferences.bool(forKey: requestedPostEventKey) else {
+        postEventProbeGranted = false
+        return false
+      }
+    #else
+      guard PrivacyPane.accessibilityTrusted else {
+        postEventProbeGranted = false
+        return false
+      }
+    #endif
     if postEventProbeGranted { return true }
     let mask = CGEventMask(1) << CGEventType.scrollWheel.rawValue
     guard
@@ -78,16 +101,56 @@ enum PrivacyPane: String, Sendable {
     return true
   }
 
-  @MainActor static func autoScrollAccess() -> AutoScrollAccess {
-    guard AXIsProcessTrusted() else {
-      postEventProbeGranted = false
-      return .missingAccessibility
-    }
-    return hasPostEventAccess() ? .granted : .needsPostEventRelaunch
+  @MainActor static func requestEventAccess(
+    preferences: UserDefaults = AppEnvironment.current.preferences
+  ) {
+    #if !QUAN_SANDBOX
+      _ = preferences
+    #endif
+    #if QUAN_SANDBOX
+      if !hasPostEventAccess(preferences: preferences) {
+        let alreadyRequested = preferences.bool(forKey: requestedPostEventKey)
+        preferences.set(true, forKey: requestedPostEventKey)
+        if CGRequestPostEventAccess() {
+          postEventProbeGranted = true
+          return
+        }
+        if !alreadyRequested { return }
+      }
+    #endif
+    PrivacyPane.accessibility.open()
   }
 
-  @MainActor static func hasAutoScrollAccess() -> Bool {
-    autoScrollAccess() == .granted
+  @MainActor static func canInterceptEvents(
+    preferences: UserDefaults = AppEnvironment.current.preferences
+  ) -> Bool {
+    #if QUAN_SANDBOX
+      hasPostEventAccess(preferences: preferences)
+    #else
+      _ = preferences
+      return accessibilityTrusted
+    #endif
+  }
+
+  @MainActor static func autoScrollAccess(
+    preferences: UserDefaults = AppEnvironment.current.preferences
+  ) -> AutoScrollAccess {
+    #if QUAN_SANDBOX
+      if hasPostEventAccess(preferences: preferences) { return .granted }
+      return AXIsProcessTrusted() ? .needsPostEventRelaunch : .missingAccessibility
+    #else
+      guard PrivacyPane.accessibilityTrusted else {
+        postEventProbeGranted = false
+        return .missingAccessibility
+      }
+      return hasPostEventAccess(preferences: preferences) ? .granted : .needsPostEventRelaunch
+    #endif
+  }
+
+  @MainActor static func hasAutoScrollAccess(
+    preferences: UserDefaults = AppEnvironment.current.preferences
+  ) -> Bool {
+    autoScrollAccess(preferences: preferences) == .granted
   }
 
   @MainActor
@@ -95,7 +158,7 @@ enum PrivacyPane: String, Sendable {
   static func promptAutoScrollAccess(
     _ access: AutoScrollAccess? = nil, environment: AppEnvironment = .current
   ) -> Bool {
-    let access = access ?? autoScrollAccess()
+    let access = access ?? autoScrollAccess(preferences: environment.preferences)
     guard access != .granted else { return false }
     let section = PrivacyPane.accessibility.section
     let dialog = NSAlert()
@@ -109,7 +172,7 @@ enum PrivacyPane: String, Sendable {
       dialog.addButton(withTitle: tr("privacy.keep_manual")).keyEquivalent = "\u{1b}"
       NSApp.activate(ignoringOtherApps: true)
       guard dialog.runModal() == .alertFirstButtonReturn else { return false }
-      PrivacyPane.accessibility.open()
+      requestEventAccess(preferences: environment.preferences)
       return true
     case .needsPostEventRelaunch:
       dialog.messageText = tr("privacy.relaunch_required_for_auto")

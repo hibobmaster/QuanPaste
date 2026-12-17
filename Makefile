@@ -1,4 +1,4 @@
-.PHONY: help bootstrap test verify-localizations lint lint-swift lint-shell format build build-dev build-local build-release clean
+.PHONY: help bootstrap test verify-localizations lint lint-swift lint-shell format build build-dev build-local build-release build-sandbox build-mas clean
 
 help:
 	@echo "QuanPaste Makefile targets:"
@@ -13,6 +13,8 @@ help:
 	@echo "  make build-dev            Build and sign development bundle + QuanVerify"
 	@echo "  make build-local          Build ad-hoc signed local DMG"
 	@echo "  make build-release        Build, notarize, and staple release DMG"
+	@echo "  make build-sandbox        Build and test a sandboxed development app"
+	@echo "  make build-mas            Build and sign Mac App Store installer (.pkg)"
 	@echo "  make clean                Remove build/ and .build/"
 	@echo ""
 	@echo "Environment overrides:"
@@ -49,6 +51,12 @@ build-local:
 
 build-release:
 	bash packaging/macos/build.sh release
+
+build-sandbox:
+	bash packaging/macos/build.sh sandbox
+
+build-mas:
+	bash packaging/macos/build.sh appstore
 
 clean:
 	rm -rf build .build

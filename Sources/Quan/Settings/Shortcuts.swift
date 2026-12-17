@@ -36,6 +36,9 @@ struct Shortcut: Sendable {
   private var next: UInt32 = 0
   private var refs = [UInt32: EventHotKeyRef]()
   package var count: Int { active.count }
+  #if QUAN_SANDBOX_TEST
+    func testToken(for key: String) -> UInt32? { active[key] }
+  #endif
   var register: ((String, UInt32) -> Bool)?
   var unregister: ((UInt32) -> Void)?
   private var activation: (any NSObjectProtocol)?

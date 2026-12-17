@@ -8,7 +8,10 @@ struct CaptureIntent: AppIntent {
   static let openAppWhenRun: Bool = true
   func perform() async throws -> some IntentResult & ReturnsValue<IntentFile> {
     let path = try await performQuanAction("capture")
-    return .result(value: IntentFile(fileURL: URL(fileURLWithPath: path), type: .png))
+    let url = URL(fileURLWithPath: path)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let data = try Data(contentsOf: url)
+    return .result(value: IntentFile(data: data, filename: url.lastPathComponent, type: .png))
   }
 }
 struct ColorIntent: AppIntent {

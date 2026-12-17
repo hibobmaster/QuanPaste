@@ -378,6 +378,7 @@ enum RegionDetector {
     behindRects: [CGRect],
     axSamples: [AXRegionSample],
     edgeBoxes: [CGRect],
+    visualControls: [CGRect] = [],
     scope: DetectionScope = .auto,
     preferredAreaRatio: CGFloat? = nil,
     lockedBehindRect: CGRect? = nil
@@ -544,6 +545,13 @@ enum RegionDetector {
     }
 
     if !preferScroll, validPrimary != nil {
+      if primaryKind != .menuBar {
+        for rect in visualControls where clipBounds.contains(rect) {
+          addSubCandidate(
+            rect, kind: .element, tier: .element, edgeConfirmed: true,
+            minWidth: 18 * scale, minHeight: 17 * scale)
+        }
+      }
       let matchTol = max(6, 8 * scale)
       for edgeBox in edgeBoxes {
         let clipped = edgeBox.integral.intersection(clipBounds)

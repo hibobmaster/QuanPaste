@@ -127,7 +127,7 @@ extension SensitiveDetector {
     }
 
     if matchesEnd(cleaned) { return true }
-    // Allow trailing generic number suffixes like "No", "Number", "号", "番号"
+    // Allow trailing generic number suffixes (such as "No" or "Number") across supported scripts.
     let suffixes = ["number", "num", "no", "号码", "號碼", "编号", "編號", "号", "號", "番号", "번호"]
     for suffix in suffixes {
       if cleaned.lowercased().hasSuffix(suffix) {
