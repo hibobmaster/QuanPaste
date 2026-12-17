@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0 · 2026-12-17
+
+- **Natural Region Auto-Targeting**: Automatically selects the most natural capture target while hovering (full window along title bars, window borders, and compact windows; nested modals, media, cards, and panes inside large windows) and prevents same-app dialogs or secondary windows from being swallowed by background windows.
+- **Rounded Card, Pill & Web Detection**: Upgraded visual edge detection with full-ray run-length scanning, endpoint and max-gap continuity checks, and corner-arc/cap validation to accurately hug large rounded cards, widgets, pill controls, and dense web containers without merging stacked sibling controls or overflowing onto scrollbars.
+- **Smarter `Tab` Tracking & Hover Performance**: Added batched 36-level Accessibility probing with scroll-viewport clipping and wrapper deduplication, preserved `Tab` granularity while moving the pointer within the same window, and introduced fail-fast border checks with frozen-screen spatial caching for responsive hover tracking.
+
 ## 1.0.0 · 2026-12-16
 
 - **Multilingual Support & Localization**: Added Simplified Chinese, Traditional Chinese, and English interfaces, following the system language or selectable manually in **Settings → General**.
