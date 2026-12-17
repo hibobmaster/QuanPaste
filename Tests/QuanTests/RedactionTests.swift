@@ -31,6 +31,7 @@ final class RedactionTests: XCTestCase {
       (.bankCreditCard, ["4111", "1111", "1111", "1111"]),
       (.ipAddress, ["192.", "0.2.", "123"]),
       (.secretToken, ["密码：", "sample-only"]),
+      (.secretToken, ["passwora:", "sample-only"]),
     ]
     for (kind, parts) in cases {
       var x: CGFloat = 0
@@ -76,6 +77,38 @@ final class RedactionTests: XCTestCase {
     let hit = try XCTUnwrap(emails.matches(line).first)
     XCTAssertEqual(String(line[hit.1]), "qa @ example. test")
     XCTAssertTrue(emails.matches("qa@\nexample.test").isEmpty)
+  }
+  func testOCRPasswordLabelRequiresExplicitSeparatorForAmbiguousLetters() throws {
+    let detector = SensitiveDetector(enabled: [.secretToken])
+    for field in [
+      "passwora: sample-only", "Passw0rd = example123", "PASSWORA：example123",
+      "passw0ra: example123",
+    ] {
+      let line = "Account • \(field) (test)"
+      let hits = detector.matches(line)
+      XCTAssertEqual(hits.count, 1, field)
+      let hit = try XCTUnwrap(hits.first)
+      XCTAssertEqual(String(line[hit.1]), field)
+      XCTAssertTrue(SensitiveDetector(enabled: [.email]).matches(line).isEmpty)
+    }
+    for (line, expected) in [
+      ("默认passwora: sample-only", "passwora: sample-only"),
+      ("密码Password: sample-only", "Password: sample-only"),
+      ("密钥sk-proj-abcdefghijkl123456", "sk-proj-abcdefghijkl123456"),
+    ] {
+      let hits = detector.matches(line)
+      XCTAssertEqual(hits.count, 1, line)
+      let hit = try XCTUnwrap(hits.first)
+      XCTAssertEqual(String(line[hit.1]), expected, line)
+    }
+    for text in [
+      "passwora example123", "bypasswora: example123", "BYPASSWORA: example123",
+      "user_passwora: example123", "123passwora: example123", "passwora: short",
+      "passwora :short", "passwork: example123", "TASK-proj-abcdefghijkl123456",
+    ] {
+      XCTAssertTrue(detector.matches(text).isEmpty, text)
+    }
+    XCTAssertEqual(detector.matches("password example123").count, 1)
   }
   func testPunctuationAndFalsePositives() throws {
     let detector = SensitiveDetector(enabled: [.ipAddress, .secretToken])

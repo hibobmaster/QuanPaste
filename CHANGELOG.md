@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Multi-Display Capture** — Fixed a crash when starting a screenshot on a Mac with multiple displays. Region detection now follows the pointer across displays and selects only the visible portion of a spanning window on the display under the pointer.
+- **Multilingual Secret Redaction** — Improved password, key, and token redaction for mixed CJK and Latin OCR text, including common Vision character substitutions (`passwora`, `passw0rd`, `passw0ra`) and unspaced CJK-prefixed labels.
 
 ## 1.1.0 · 2026-12-17
 

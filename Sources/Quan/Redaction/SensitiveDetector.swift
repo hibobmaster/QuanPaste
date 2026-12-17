@@ -70,9 +70,15 @@ struct SensitiveDetector {
       #"(?i)(?<![a-f\d:])(?:[a-f\d]{0,4}:){2,7}(?:(?:\d{1,3}\.){3}\d{1,3}|[a-f\d]{0,4})(?![a-f\d:]|\.\d)|(?<![A-Za-z\d.])(?:\d{1,3}\.){3}\d{1,3}(?![A-Za-z\d]|\.\d)"#
   )
 
+  // Multilingual OCR can read the final d in "password" as a, or o as 0, and
+  // CJK text often precedes ASCII keywords without a space (where \b fails).
+  // Require an explicit assignment separator for ambiguous variants and keep
+  // the original text intact so Vision's bounding boxes use the same indices.
   private static let secretRegex = try! NSRegularExpression(
     pattern:
-      #"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|(?i)\b(?:sk-[a-z0-9_\-]{12,}|gh[pousr]_[a-z0-9_]{16,}|github_pat_[a-z0-9_]{16,}|AKIA[A-Z0-9]{16}|AIza[\w\-]{20,}|xox[baprs]-[\w\-]{10,}|eyJ[\w\-]+\.[\w\-]+\.[\w\-]+)|(?:\b(?:api[ _-]?key|password|secret|token|bearer)|密码|密钥)(?:\s*[:=：]\s*|\s+)["']?[^\s"']{6,}"#
+      #"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|(?i)(?<![a-z0-9_])(?:sk-[a-z0-9_\-]{12,}|gh[pousr]_[a-z0-9_]{16,}|github_pat_[a-z0-9_]{16,}|AKIA[A-Z0-9]{16}|AIza[\w\-]{20,}|xox[baprs]-[\w\-]{10,}|eyJ[\w\-]+\.[\w\-]+\.[\w\-]+)"#
+      + #"|(?:(?:(?<![a-z0-9_])(?:api[ _-]?key|password|secret|token|bearer)|密码|密钥)(?:\s*[:=：]\s*|\s+)"#
+      + #"|(?<![a-z0-9_])(?:passw0rd|passw[o0]ra)\h*[:=：]\h*)["']?[^\s"']{6,}"#
   )
 
   // MARK: - Core Matching
