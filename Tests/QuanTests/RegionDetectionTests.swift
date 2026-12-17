@@ -363,8 +363,9 @@ final class RegionDetectionTests: XCTestCase {
     _ = NSApplication.shared
     let env = AppEnvironment.ephemeral(prefix: "RegionContinuity")
     defer { env.cleanup() }
-    let screenFrame = NSScreen.screens.first?.frame ?? CGRect(x: 0, y: 0, width: 1470, height: 956)
-    let top = screenFrame.maxY
+    // Keep both windows visible even on small CI displays, aligned to the Quartz origin.
+    let top = NSScreen.screens.first?.frame.maxY ?? 956
+    let screenFrame = CGRect(x: 0, y: top - 956, width: 1470, height: 956)
     let scale: CGFloat = 2
     let image = try XCTUnwrap(
       RenderPipeline.bitmap(Int(screenFrame.width * scale), Int(screenFrame.height * scale))?
